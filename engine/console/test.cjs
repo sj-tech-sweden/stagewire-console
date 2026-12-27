@@ -107,7 +107,10 @@ const start = async () => {
   console.log('PASS  an effect runs along the pixels');
 
   // From a press in the browser to the network
-  const lag = [], waits = [], engine = [];
+  const lag = [], waits = [], engine = [], slow = [];
+  // Does this computer stall by itself while we wait?
+  let beat = performance.now(), stall = 0;
+  const pulse = setInterval(() => { const t = performance.now(); stall = Math.max(stall, t - beat - 5); beat = t; }, 5);
   for (let i = 0; i < 30; i++) {
     const [text, value] = i % 2 ? ['1 at full', 255] : ['1 at 20', 51];
     await page.locator('#command-line').fill(text);
@@ -115,16 +118,24 @@ const start = async () => {
     const before = performance.now();
     await wait(20);
     waits.push(performance.now() - before);
+    stall = 0;
     const from = performance.now();
+    const sent = times.length;
     const came = new Promise((done) => { watch = [1, 1, value, done]; });
     await page.locator('#command-line').press('Enter');
     await came;
     const at = performance.now();
     lag.push(at - from);
     engine.push(performance.timeOrigin + at - await page.evaluate(() => window.sentAt));
+    if (at - from > 60) {
+      const frames = [from, ...times.slice(sent)].map((t, n, all) => Math.round(t - (all[n - 1] ?? t))).slice(1);
+      slow.push(`press ${i}: ${Math.round(at - from)} ms, ${Math.round(engine.at(-1))} after the screen; this computer stalled ${Math.round(stall)} ms; frames came after ${frames} ms`);
+    }
   }
   lag.sort((a, b) => a - b);
   // A computer that can't keep a plain 20 ms wait (GitHub's virtual Macs) says nothing about our timing
+  clearInterval(pulse);
+  if (slow.length) { console.log(`NOTE  ${slow.join('\nNOTE  ')}`); await wait(2100); } // and let the console print its times
   engine.sort((a, b) => a - b);
   console.log(`NOTE  of which from the screen to the network: usually ${engine[15].toFixed(0)} ms, slowest ${engine[29].toFixed(0)} ms`);
   const plain = waits.sort((a, b) => a - b)[28];

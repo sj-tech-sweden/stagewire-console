@@ -118,6 +118,18 @@ static void stayAwake()
     const id why = text(reinterpret_cast<id>(objc_getClass("NSString")), sel_registerName("stringWithUTF8String:"), "Sending DMX to the lights");
     const uint64_t userInitiated = 0x00FFFFFF, latencyCritical = 0xFF00000000;
     get(begin(info, sel_registerName("beginActivityWithOptions:reason:"), userInitiated | latencyCritical, why), sel_registerName("retain"));
+#elif defined(Q_OS_WIN)
+    SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+#ifdef PROCESS_POWER_THROTTLING_CURRENT_VERSION
+    // Full speed and exact timers, not the power saving that background programs get
+    PROCESS_POWER_THROTTLING_STATE power = {};
+    power.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    power.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+#ifdef PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
+    power.ControlMask |= PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+#endif
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &power, sizeof(power));
+#endif
 #endif
 }
 
