@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <cstdio>
+#include <functional>
 
 #include "doc.h"
 #include "fadechannel.h"
@@ -91,6 +92,19 @@ struct Executor
 static QByteArray sent;
 static int failed = 0;
 
+// Signals of the engine have to be connected by name: on Windows the address of a signal is another
+// one inside the engine's DLL than here, so Qt would not find it.
+class Listener : public QObject
+{
+    Q_OBJECT
+public:
+    std::function<void(quint32, uchar)> moved;
+
+public slots:
+    void written(quint32 universe, const QByteArray &data) { if (universe == 0) sent = data; }
+    void input(quint32 universe, quint32 channel, uchar value) { if (universe == 1 && moved) moved(channel, value); }
+};
+
 static void wait(int ms)
 {
     QElapsedTimer t;
@@ -155,8 +169,10 @@ int main(int argc, char **argv)
     };
     auto motor = [&] { return QList<int>{faders->property("motors").toMap().value(QString::number(fader1), -1).toInt()}; };
     auto move = [&](int value) { QMetaObject::invokeMethod(faders, "move", Q_ARG(int, fader1), Q_ARG(int, value)); };
-    QObject::connect(io, &InputOutputMap::universeWritten, &app,
-                     [](quint32 universe, const QByteArray &data) { if (universe == 0) sent = data; });
+    Listener listener;
+    if (!QObject::connect(io, SIGNAL(universeWritten(quint32,QByteArray)), &listener, SLOT(written(quint32,QByteArray)))
+        || !QObject::connect(io, SIGNAL(inputValueChanged(quint32,quint32,uchar,QString)), &listener, SLOT(input(quint32,quint32,uchar))))
+        return fprintf(stderr, "could not connect to the engine\n"), 1;
     io->startUniverses();
     doc->masterTimer()->start();
 
@@ -176,13 +192,12 @@ int main(int argc, char **argv)
     Executor blue{Layer(doc, Universe::Override), look(100, 0, 0, 255), 64};
     Executor *page = &red;
     QElapsedTimer moved;
-    QObject::connect(io, &InputOutputMap::inputValueChanged, &app,
-                     [&](quint32 universe, quint32 channel, uchar value, const QString &) {
-        if (universe != 1 || int(channel) != fader1)
+    listener.moved = [&](quint32 channel, uchar value) {
+        if (int(channel) != fader1)
             return;
         page->level = value;
         page->apply();
-    });
+    };
     auto turnTo = [&](Executor *next) {
         page = next;
         io->sendFeedBack(1, quint32(fader1), next->level, QVariant());
@@ -244,3 +259,5 @@ int main(int argc, char **argv)
     fflush(stdout);
     _Exit(failed ? 1 : 0); // QLC+'s Doc is not torn down, as in engine_test
 }
+
+#include "main.moc"

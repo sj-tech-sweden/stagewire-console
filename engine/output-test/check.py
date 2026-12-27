@@ -172,5 +172,13 @@ for u in frames:
     rate = len(got) / (end["soak"] - start["soak"])
     print(f"universe {u}: {len(got)} frames, {rate:.1f}/s, gap median {gaps[len(gaps)//2]:.1f} ms, "
           f"99.9% {gaps[int(len(gaps)*.999)]:.1f} ms, longest {gaps[-1]:.1f} ms, frames lost {lost}, priority {got[0][2]}")
+# How well this computer keeps time at all: a virtual one can be too slow to judge the engine by.
+waits = []
+for _ in range(150):
+    t = time.perf_counter()
+    time.sleep(0.02)
+    waits.append((time.perf_counter() - t) * 1000)
+waits.sort()
+note("a plain wait of 20 ms on this computer, median and longest", (round(waits[75], 1), round(waits[-1], 1)))
 print(f"{sum(results)} of {len(results)} checks passed")
 sys.exit(0 if all(results) else 1)
