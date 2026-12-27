@@ -38,7 +38,7 @@ artnet.on('message', (m) => m.toString('latin1', 0, 7) === 'Art-Net' && m.readUI
 
 let program;
 const start = async () => {
-  program = spawn(binary, ['--port', PORT, '--app', app, '--data', data], { stdio: ['ignore', 'pipe', 'inherit'] });
+  program = spawn(binary, ['--port', PORT, '--app', app, '--data', data, '--times'], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((done, fail) => { program.stdout.once('data', done); program.once('exit', (code) => fail(new Error(`the console stopped with code ${code}`))); });
 };
 

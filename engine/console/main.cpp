@@ -30,12 +30,15 @@
 #include <QWebSocket>
 #include <QWebSocketCorsAuthenticator>
 #include <QWebSocketServer>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <string>
 #include <thread>
+#include <vector>
 
 #ifdef Q_OS_WIN
 #define NOMINMAX
@@ -81,6 +84,38 @@ static double seconds()
 {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
+
+// How long things take, printed every other second with --times: name, times, usual and longest in ms
+class Times
+{
+public:
+    bool on = false;
+    void add(const char *name, double since)
+    {
+        if (!on)
+            return;
+        const double now = seconds();
+        QMutexLocker locker(&m_mutex);
+        m_took[name].push_back((now - since) * 1000);
+        if (now - m_printed < 2)
+            return;
+        m_printed = now;
+        fprintf(stderr, "TIMES");
+        for (auto &[what, took] : m_took)
+        {
+            std::sort(took.begin(), took.end());
+            fprintf(stderr, "  %s %dx %.1f/%.1f", what.c_str(), int(took.size()), took[took.size() / 2], took.back());
+        }
+        fprintf(stderr, "\n");
+        m_took.clear();
+    }
+
+private:
+    QMutex m_mutex;
+    std::map<std::string, std::vector<double>> m_took;
+    double m_printed = 0;
+};
+static Times times;
 
 static QByteArray readFile(const QString &path)
 {
@@ -135,9 +170,10 @@ public:
 
     QJsonObject status()
     {
+        const QStringList there = addresses(); // slow on some computers, so the sender doesn't wait for it
         QMutexLocker locker(&m_mutex);
         // A network that comes or goes changes the numbers of the plugin's outputs
-        if (addresses() != m_addresses)
+        if (there != m_addresses)
             reopen();
         QJsonObject out = m_set;
         out["networks"] = m_networks;
@@ -226,6 +262,7 @@ private:
             // The Art-Net plugin only sends what changed. Say so ten times a second anyway, because a
             // packet that gets lost would otherwise leave a light at the wrong level.
             const bool repeat = frame % 5 == 0;
+            const double from = seconds();
             {
                 QMutexLocker locker(&m_mutex);
                 for (const auto &patch : m_patches)
@@ -236,11 +273,14 @@ private:
                 }
                 m_count += !m_patches.empty();
             }
+            times.add("send", from);
             next += std::chrono::milliseconds(FRAME_MS);
             // After a pause, such as a computer that slept, start again instead of catching up
             if (next < std::chrono::steady_clock::now())
                 next = std::chrono::steady_clock::now();
+            const double due = seconds() + std::chrono::duration<double>(next - std::chrono::steady_clock::now()).count();
             std::this_thread::sleep_until(next);
+            times.add("late", due);
         }
     }
 
@@ -305,7 +345,9 @@ int main(int argc, char **argv)
     options.addOptions({{"port", "Port of the screen", "port", "7790"},
                         {"app", "Folder with index.html, host.js and plugins", "folder", QCoreApplication::applicationDirPath()},
                         {"data", "Folder for the show and the settings", "folder", QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)}});
+    options.addOption({"times", "Print how long things take"});
     options.process(app);
+    times.on = options.isSet("times");
     const QDir files(options.value("app")), data(options.value("data"));
     const QString address = QString("http://127.0.0.1:%1").arg(options.value("port"));
 
@@ -347,7 +389,9 @@ int main(int argc, char **argv)
     if (!check(host, "start"))
         return 1;
     auto call = [&](const char *name, const QJSValueList &args) {
+        const double from = seconds();
         const QJSValue result = host.property(name).callWithInstance(host, args);
+        times.add(name, from);
         check(result, name);
         return result;
     };
