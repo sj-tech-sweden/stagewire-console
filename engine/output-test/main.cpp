@@ -11,6 +11,12 @@
 #include <cstdio>
 #include <functional>
 
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#include <windows.h>
+#include <mmsystem.h>
+#endif
+
 #include "doc.h"
 #include "efx.h"
 #include "efxfixture.h"
@@ -91,6 +97,10 @@ private:
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+#ifdef Q_OS_WIN
+    // Windows times in steps of 16 ms unless a program asks for better. QLC+ asks for 20 ms.
+    timeBeginPeriod(1);
+#endif
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &, const QString &text) {
         if (type >= QtWarningMsg)
             fprintf(stderr, "%s\n", qPrintable(text));
