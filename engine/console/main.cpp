@@ -46,7 +46,10 @@
 #include <mmsystem.h>
 #endif
 #ifdef Q_OS_MACOS
+#include <mach/mach.h>
+#include <mach/mach_time.h>
 #include <objc/message.h>
+#include <pthread.h>
 #include <pthread/qos.h>
 #endif
 
@@ -66,7 +69,39 @@ static void keepTime()
 #endif
 }
 
-// The same for the whole program. It also keeps the Mac from going to sleep by itself during a show.
+// The sender gets what sound programs get: a promise from macOS to wake it on time. An ordinary
+// sleep came up to 76 ms late on GitHub's Macs.
+static void keepBeat()
+{
+#ifdef Q_OS_MACOS
+    mach_timebase_info_data_t base;
+    mach_timebase_info(&base);
+    const double perMs = 1e6 * base.denom / base.numer;
+    thread_time_constraint_policy_data_t want;
+    want.period = uint32_t(FRAME_MS * perMs);
+    want.computation = uint32_t(1 * perMs);
+    want.constraint = uint32_t(4 * perMs);
+    want.preemptible = 1;
+    if (thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+                          reinterpret_cast<thread_policy_t>(&want), THREAD_TIME_CONSTRAINT_POLICY_COUNT) != KERN_SUCCESS)
+        fprintf(stderr, "macOS refused exact timing for the sender\n");
+#endif
+}
+
+static void waitUntil(std::chrono::steady_clock::time_point when)
+{
+#ifdef Q_OS_MACOS
+    mach_timebase_info_data_t base;
+    mach_timebase_info(&base);
+    const double ns = std::chrono::duration<double, std::nano>(when - std::chrono::steady_clock::now()).count();
+    if (ns > 0)
+        mach_wait_until(mach_absolute_time() + uint64_t(ns * base.denom / base.numer));
+#else
+    std::this_thread::sleep_until(when);
+#endif
+}
+
+// Exact timers for the whole program, also when its window is hidden. It also keeps the Mac from going to sleep by itself during a show.
 static void stayAwake()
 {
 #ifdef Q_OS_MACOS
@@ -255,7 +290,7 @@ private:
 
     void loop()
     {
-        keepTime();
+        keepBeat();
         auto next = std::chrono::steady_clock::now();
         for (int frame = 0; m_running; frame++)
         {
@@ -279,7 +314,7 @@ private:
             if (next < std::chrono::steady_clock::now())
                 next = std::chrono::steady_clock::now();
             const double due = seconds() + std::chrono::duration<double>(next - std::chrono::steady_clock::now()).count();
-            std::this_thread::sleep_until(next);
+            waitUntil(next);
             times.add("late", due);
         }
     }
