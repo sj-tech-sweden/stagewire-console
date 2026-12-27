@@ -41,6 +41,8 @@ On Ubuntu 24.04:
     sudo apt install cmake ninja-build pkg-config g++ libasound2-dev libudev-dev \
         qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-tools-dev qt6-l10n-tools
 
+GitHub runs the same tests on Linux, Mac and Windows when `engine/` changes.
+
 QLC+ turns multicast loopback off, so on one computer the output test uses unicast.
 `sudo engine/output-test/multicast_linux.sh` runs it over multicast on Linux.
 
