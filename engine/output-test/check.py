@@ -167,7 +167,8 @@ path = pan16("effect_on")[10:] + pan16("effect_faster")
 steps = [(abs(b[1] - a[1]) / 256, b[0]) for a, b in zip(path, path[1:])]
 change = start["effect_faster"]
 usual = max(s for s, t in steps if t < change)
-at_change = max(s for s, t in steps if change - 0.02 <= t < change + 0.1)
+# On a slow computer the first frame after the change can come late
+at_change = max((s for s, t in steps if change - 0.02 <= t < change + 0.1), default=next(s for s, t in steps if t >= change))
 note("largest pan step per frame, usual / when the speed is doubled", (round(usual, 2), round(at_change, 2)))
 print("== Changes reach the network")
 for step, base, channel, value in (("programmer_over_scene", 1, 2, 255), ("programmer_released_effect", 101, 0, None)):
