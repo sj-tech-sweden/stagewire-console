@@ -184,6 +184,7 @@ const start = async () => {
     throw new Error(`no Art-Net on ${JSON.stringify(cards)}: ${await again.locator('.q-dialog').innerText()}`);
   });
   await again.getByRole('button', { name: 'Close' }).click();
+  await again.locator('.q-dialog').waitFor({ state: 'detached' }); // it gives the focus back when it is gone
   await type(again, '101 at full');
   await until(() => levels.artnet[1]?.[1], 255);
   console.log('PASS  it comes back after a crash, and Art-Net works too');

@@ -33,9 +33,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -165,11 +167,60 @@ static bool writeFile(const QString &path, const QByteArray &data)
     return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
 }
 
+// Writes files in a thread of its own. A slow disk can take a second, and the effects must go on.
+class Saver
+{
+public:
+    Saver() : m_thread([this] { loop(); }) {}
+    ~Saver() // what is waiting is still written
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_running = false;
+        }
+        m_wake.notify_one();
+        m_thread.join();
+    }
+    void save(const QString &path, const QByteArray &data)
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_waiting[path] = data; // only the newest counts
+        }
+        m_wake.notify_one();
+    }
+
+private:
+    void loop()
+    {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        for (;;)
+        {
+            m_wake.wait(lock, [this] { return !m_running || !m_waiting.empty(); });
+            if (m_waiting.empty())
+                return;
+            const auto next = m_waiting.extract(m_waiting.begin());
+            lock.unlock();
+            const double from = seconds();
+            if (!writeFile(next.key(), next.mapped()))
+                fprintf(stderr, "could not save %s\n", qPrintable(next.key()));
+            times.add("write", from);
+            lock.lock();
+        }
+    }
+
+    std::mutex m_mutex;
+    std::condition_variable m_wake;
+    std::map<QString, QByteArray> m_waiting;
+    bool m_running = true;
+    std::thread m_thread; // last, so that everything it uses is there when it starts
+};
+
 // Sends the levels to the lights, through QLC+'s sACN or Art-Net plugin.
 class Lights
 {
 public:
-    Lights(IOPluginCache *plugins, const QString &settings) : m_plugins(plugins), m_file(settings)
+    Lights(IOPluginCache *plugins, const QString &settings, Saver *saver) : m_plugins(plugins), m_file(settings), m_saver(saver)
     {
         m_set = QJsonDocument::fromJson(readFile(settings)).object();
         m_thread = std::thread([this] { loop(); });
@@ -198,7 +249,7 @@ public:
     void set(const QJsonObject &wanted)
     {
         m_set = wanted;
-        writeFile(m_file, QJsonDocument(wanted).toJson());
+        m_saver->save(m_file, QJsonDocument(wanted).toJson());
         QMutexLocker locker(&m_mutex);
         reopen();
     }
@@ -321,6 +372,7 @@ private:
 
     IOPluginCache *m_plugins;
     QString m_file;
+    Saver *m_saver;
     QJsonObject m_set;
     QMutex m_mutex;
     QMap<int, QByteArray> m_levels, m_sent;
@@ -339,7 +391,7 @@ class Outside : public QObject
 {
     Q_OBJECT
 public:
-    Outside(Lights *lights, const QString &file) : m_lights(lights), m_file(file) {}
+    Outside(Lights *lights, const QString &file, Saver *saver) : m_lights(lights), m_file(file), m_saver(saver) {}
     QMap<int, QWebSocket *> screens;
 
     Q_INVOKABLE void send(int screen, const QString &text)
@@ -349,8 +401,7 @@ public:
     }
     Q_INVOKABLE void save(const QString &show)
     {
-        if (!writeFile(m_file, show.toUtf8()))
-            fprintf(stderr, "could not save the show to %s\n", qPrintable(m_file));
+        m_saver->save(m_file, show.toUtf8());
     }
     Q_INVOKABLE QString lights(const QString &set)
     {
@@ -362,6 +413,7 @@ public:
 private:
     Lights *m_lights;
     QString m_file;
+    Saver *m_saver;
 };
 
 int main(int argc, char **argv)
@@ -401,8 +453,9 @@ int main(int argc, char **argv)
 
     Doc doc(&app);
     doc.ioPluginCache()->load(QDir(files.filePath("plugins")));
-    Lights lights(doc.ioPluginCache(), data.filePath("lights.json"));
-    Outside outside(&lights, data.filePath("show.json"));
+    Saver saver;
+    Lights lights(doc.ioPluginCache(), data.filePath("lights.json"), &saver);
+    Outside outside(&lights, data.filePath("show.json"), &saver);
     QJSEngine::setObjectOwnership(&outside, QJSEngine::CppOwnership);
 
     QJSEngine js;

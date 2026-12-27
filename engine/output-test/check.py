@@ -127,13 +127,16 @@ print("== Our own latest-wins layers")
 expect("red look", seen("layer_red", PARS, RGB), [(200, 255, 0, 0)])
 expect("blue over red, lower dimmer wins", seen("layer_blue_over_red", PARS, RGB), [(100, 0, 0, 255)])
 expect("red comes back when blue is released", seen("layer_blue_released", PARS, RGB), [(200, 255, 0, 0)])
-fade = [tuple(f[3][0:4]) for f in during("layer_fade_to_blue", 1, 0) if f[3][0:4] != bytes((200, 255, 0, 0))]
+came = [(f[0], tuple(f[3][0:4])) for f in during("layer_fade_to_blue", 1, 0) if f[3][0:4] != bytes((200, 255, 0, 0))]
+fade = [v for t, v in came]
+# The red goes from 255 to 0 in a second. A frame may be two frames late or early.
+smooth = all(a[1] - b[1] <= 255 * (u - t + 0.04) for (t, a), (u, b) in zip(came, came[1:]))
 even = all(a[0] >= b[0] and a[1] >= b[1] and a[3] <= b[3] for a, b in zip(fade, fade[1:]))
 # In every frame the dimmer and the blue are as far along as the red is
 along = [(255 - v[1]) / 255 for v in fade]
 together = all(abs(v[0] - (200 - 100 * x)) < 4 and abs(v[3] - 255 * x) < 6 for v, x in zip(fade, along))
 expect("our layer fades red to blue without a jump or a dip",
-       [(even, len(set(fade)) > 40 or not judged, together, fade[-1])],
+       [(even, smooth or not judged, together, fade[-1])],
        [(True, True, True, (100, 0, 0, 255))])
 expect("dark when all are released", seen("layers_released", PARS, RGB), [(0, 0, 0, 0)])
 print("== Palettes")
