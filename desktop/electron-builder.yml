@@ -1,0 +1,20 @@
+appId: se.sj-tech.stagewire-console
+productName: StageWire Console
+directories: { output: out }
+files: [main.cjs, package.json]
+extraResources:
+  - { from: console, to: console }
+artifactName: StageWire-Console-${os}-${arch}.${ext}
+mac:
+  target: [{ target: dmg, arch: [arm64, x64] }]
+  category: public.app-category.music
+  # Signed for this computer only. A real certificate comes with a public release.
+  identity: "-"
+  hardenedRuntime: false
+  extendInfo:
+    NSLocalNetworkUsageDescription: Sends DMX to the lights over the network.
+win:
+  target: [{ target: nsis, arch: [x64] }]
+nsis:
+  oneClick: true
+  perMachine: false

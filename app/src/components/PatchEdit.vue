@@ -28,7 +28,14 @@
         :model-value="one.pos[i]" @update:model-value="(value) => change('patchMove', { id: one.id, [axis.id]: value })"
       />
     </div>
-    <q-checkbox v-if="fixtures.some((f) => f.pixels > 1)" label="Turned around: the first pixel is to the right" :model-value="fixtures.every((f) => f.flip)" @update:model-value="(flip) => change('patchFlip', { ids, flip })" />
+    <q-checkbox v-if="fixtures.some((f) => f.pixels > 1)" label="Turned around: the first pixel is to the right" :model-value="fixtures.every((f) => f.flip)" @update:model-value="(flip) => change('patchHang', { ids, flip })" />
+    <template v-if="fixtures.some((f) => f.attrs.includes('pan'))">
+      <q-select outlined dense emit-value map-options label="Pan zero points" :options="TURNS" :model-value="shared('turn') ?? 0" @update:model-value="(turn) => change('patchHang', { ids, turn })" />
+      <div class="form__row">
+        <q-checkbox label="Turn pan the other way" :model-value="fixtures.every((f) => f.panInvert)" @update:model-value="(panInvert) => change('patchHang', { ids, panInvert })" />
+        <q-checkbox label="Turn tilt the other way" :model-value="fixtures.every((f) => f.tiltInvert)" @update:model-value="(tiltInvert) => change('patchHang', { ids, tiltInvert })" />
+      </div>
+    </template>
     <q-btn no-caps flat color="primary" icon="open_with" class="form__left" @click="emit('arrange')">Drag them on the stage instead</q-btn>
 
     <template v-if="changing">
@@ -63,6 +70,7 @@ import { NUMBER, confirmDelete, engine, refresh, state } from '../useConsole.js'
 
 const props = defineProps({ ids: { type: Array, required: true } });
 const emit = defineEmits(['arrange', 'renumbered']);
+const TURNS = [[0, 'To the audience'], [90, 'To the right'], [180, 'To the back'], [-90, 'To the left']].map(([value, label]) => ({ value, label }));
 const AXES = [
   { id: 'x', name: 'Sideways', min: -STAGE.width, max: STAGE.width },
   { id: 'y', name: 'Forwards', min: -10, max: 10 },

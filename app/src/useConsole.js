@@ -5,9 +5,11 @@ import { Dialog } from 'quasar';
 import EcConfirmDialog from '@sj-tech-sweden/ui/vue/EcConfirmDialog.vue';
 import EcPromptDialog from '@sj-tech-sweden/ui/vue/EcPromptDialog.vue';
 import { createEngine } from './engine/engine.js';
+import { connect, GONE, hosted, link, now } from './link.js';
 import { runCommand } from './engine/command.js';
 import { demoShow } from './engine/demo.js';
 import { emptyShow, isShow, readShow } from './engine/show.js';
+import { withLibrary } from './library.js';
 import { TYPES, typeOf } from './engine/rig.js';
 
 const SAVED = 'stagewire-console.show.v1';
@@ -15,12 +17,12 @@ const SAVED = 'stagewire-console.show.v1';
 function load() {
   try {
     const show = JSON.parse(localStorage.getItem(SAVED));
-    if (isShow(show)) return readShow(show, demoShow);
+    if (isShow(show)) return withLibrary(readShow(show, demoShow));
   } catch { /* no storage here, or something else in it */ }
   return demoShow();
 }
 
-export const engine = createEngine(load(), { wrap: reactive });
+export const engine = createEngine(load(), { wrap: reactive, now });
 export const state = engine.state;
 export const frame = shallowRef(engine.output());
 
@@ -37,6 +39,7 @@ export const choosing = ref(false); // picking the shape of a new effect
 export const naming = ref(''); // the kind of preset that is about to be saved
 export const patching = ref(false); // the patch is open
 export const arranging = ref(false); // dragging moves fixtures instead of picking them
+export const lightsOpen = ref(false); // where the DMX goes
 export const cuesOf = ref(null); // the executor whose cue list is open
 
 export const pickedIds = computed(() => new Set(state.selection));
@@ -64,7 +67,7 @@ export function run(command, args) {
 }
 
 export function typed(text) {
-  const problem = runCommand(engine, text);
+  const problem = link.value === 'lost' ? GONE : runCommand(engine, text);
   refresh();
   say(problem, true);
   return !problem;
@@ -164,11 +167,13 @@ export async function openFile(file) {
   let show;
   try { ({ show } = JSON.parse(await file.text())); } catch { /* not our kind of file */ }
   if (!isShow(show)) return say(`"${file.name}" is not a show from this console`, true);
-  change(`Open "${show.name}"?`, 'Open', () => run('openShow', { show: readShow(show, demoShow) }));
+  change(`Open "${show.name}"?`, 'Open', () => run('openShow', { show: withLibrary(readShow(show, demoShow)) }));
 }
 
+// The console program keeps the show itself
 let saving;
 watch(() => state.show, () => {
+  if (hosted) return;
   clearTimeout(saving);
   saving = setTimeout(() => {
     try { localStorage.setItem(SAVED, JSON.stringify(state.show)); } catch { /* full or not allowed */ }
@@ -179,7 +184,8 @@ watch(() => state.show, () => {
 function startDemo() {
   for (const exec of [1, 2, 3, 4]) engine.run('go', { exec });
 }
-startDemo();
+if (!hosted) startDemo();
+connect(engine, refresh);
 
 let drawn = 0;
 function loop(at) {

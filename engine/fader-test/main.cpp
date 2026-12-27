@@ -7,8 +7,6 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
-#include <QThread>
-#include <algorithm>
 #include <cstdio>
 #include <functional>
 
@@ -262,21 +260,8 @@ int main(int argc, char **argv)
         total += ms;
         worst = qMax(worst, ms);
     }
-    // A computer that can't keep a plain 20 ms wait (GitHub's virtual Macs) says nothing about the engine's timing.
-    QList<double> waits;
-    for (int i = 0; i < 50; i++)
-    {
-        moved.start();
-        QThread::msleep(20);
-        waits << moved.nsecsElapsed() / 1e6;
-    }
-    std::sort(waits.begin(), waits.end());
-    const bool judged = waits[25] < 30;
-    failed += judged && worst >= 60;
-    printf("%s  fader to output: average %.0f ms, slowest %.0f ms\n", !judged ? "NOTE" : worst < 60 ? "PASS" : "FAIL",
-           total / 40, worst);
-    if (!judged)
-        printf("NOTE  timing is not judged: a plain wait of 20 ms takes %.0f ms on this computer\n", waits[25]);
+    // Not judged: this is QLC+'s own clock, which the console does not send by. console/test.cjs has the limit.
+    printf("NOTE  fader to output: average %.0f ms, slowest %.0f ms\n", total / 40, worst);
 
     red.layer.release();
     blue.layer.release();

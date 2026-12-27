@@ -6,7 +6,7 @@
   "description": "Busking lighting console for StageWire",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.host.config.js",
     "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {

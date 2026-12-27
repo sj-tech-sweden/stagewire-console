@@ -353,3 +353,4 @@ body.body--light .window__edit { background: rgb(255 255 255 / 0.78); }
 .cues .cues__unit { min-width: 44px; padding: 0 4px; font-size: var(--ec-size-xs); text-align: left; color: var(--ec-text-secondary); }
 .console .key--edit[aria-pressed='true'] { background: var(--ec-text-info); border-color: var(--ec-text-info); color: #0c1114; }
 .exec.is-tool .exec__head { background: color-mix(in srgb, var(--ec-text-info) 16%, var(--ec-surface)); }
+.chip-lights { padding: 0; background: none; border: 0; cursor: pointer; }

@@ -7,6 +7,18 @@ export const libraryOptions = rows.map(([maker, model, kind], value) => ({ label
 
 // Its modes, as types that the patch can take
 export const libraryModes = (row) => {
-  const [maker, model, , modes, channels] = rows[row];
-  return modes.map(([mode, order, pixels]) => ({ maker, model, mode, channels: order.map((i) => [...channels[i]]), ...(pixels ? { pixels } : {}) }));
+  const [maker, model, , modes, channels, range] = rows[row];
+  return modes.map(([mode, order, pixels]) => ({ maker, model, mode, channels: order.map((i) => [...channels[i]]), ...(pixels ? { pixels } : {}), ...(range.some(Boolean) ? { range } : {}) }));
 };
+
+// Shows from before the library knew what channel values mean get that for the types they use.
+export function withLibrary(show) {
+  const roles = (type) => type.channels.map(([, role]) => role).join();
+  const known = (type) => {
+    if (type.own || type.range || type.channels.some((c) => c.length > 2)) return type;
+    const row = rows.findIndex(([maker, model]) => maker === type.maker && model === type.model);
+    const same = row >= 0 && libraryModes(row).find((m) => m.mode === type.mode && roles(m) === roles(type));
+    return same ? { ...type, ...same } : type;
+  };
+  return { ...show, types: show.types.map(known) };
+}

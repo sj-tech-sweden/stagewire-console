@@ -686,6 +686,24 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     baseValues,
     executor,
     tracked,
+    // Everything another engine needs to go on from here
+    snapshot: () => clone({ state: raw, order, beat, clocks, moves }),
+    restore(from) {
+      for (const [key, value] of Object.entries(from.state)) state[key] = value;
+      ({ order, beat } = from);
+      for (const [mine, theirs] of [[clocks, from.clocks], [moves, from.moves]]) {
+        for (const key of Object.keys(mine)) delete mine[key];
+        Object.assign(mine, theirs);
+      }
+      last = now();
+    },
+    beat: () => beat,
+    // Goes in step with another engine's beat
+    follow(theirs) {
+      const by = theirs - beat;
+      beat = theirs;
+      for (const clock of Object.values(clocks)) if (clock.beats) clock.rounds += (by / clock.beats) * clock.speed * speedAt(raw.speed);
+    },
     run(command, args = {}) {
       if (!commands[command]) throw new Error(`unknown command ${command}`);
       return commands[command](args);
