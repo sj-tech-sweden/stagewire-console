@@ -236,6 +236,7 @@ int main(int argc, char **argv)
     // 3. Page change: the motor moves, the light does not
     turnTo(&blue);
     becomes("page 2: motor moves to that executor's level", motor, {64});
+    wait(200); // time enough to change if it would
     expect("page 2: light unchanged by the page change", par(), {200, 255, 0, 0});
     turnTo(&red);
     becomes("back on page 1: motor returns", motor, {255});
