@@ -138,6 +138,16 @@ static void expect(const char *what, QList<int> got, QList<int> wanted)
     printf("\n");
 }
 
+// Gives a slow computer up to 3 seconds to get there. What must not change is checked with expect() instead.
+static void becomes(const char *what, const std::function<QList<int>()> &get, QList<int> wanted)
+{
+    QElapsedTimer t;
+    t.start();
+    while (get() != wanted && t.elapsed() < 3000)
+        wait(5);
+    expect(what, get(), wanted);
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -214,37 +224,31 @@ int main(int argc, char **argv)
     };
     red.apply();
     turnTo(&red);
-    wait(200);
-    expect("our executor over the QLC+ scene", par(), {200, 255, 0, 0});
-    expect("motor goes to our level", motor(), {255});
+    becomes("our executor over the QLC+ scene", par, {200, 255, 0, 0});
+    becomes("motor goes to our level", motor, {255});
     move(128);
-    wait(200);
-    expect("fader at half dims, colour stays", par(), {100, 255, 0, 0});
+    becomes("fader at half dims, colour stays", par, {100, 255, 0, 0});
     move(0);
-    wait(200);
-    expect("fader at zero", par(), {0, 255, 0, 0});
+    becomes("fader at zero", par, {0, 255, 0, 0});
     move(255);
-    wait(200);
+    becomes("fader back at full", par, {200, 255, 0, 0});
 
     // 3. Page change: the motor moves, the light does not
     turnTo(&blue);
-    wait(200);
-    expect("page 2: motor moves to that executor's level", motor(), {64});
+    becomes("page 2: motor moves to that executor's level", motor, {64});
     expect("page 2: light unchanged by the page change", par(), {200, 255, 0, 0});
     turnTo(&red);
-    wait(100);
-    expect("back on page 1: motor returns", motor(), {255});
+    becomes("back on page 1: motor returns", motor, {255});
 
     // 4. The programmer holds while the fader moves underneath
     Layer programmer(doc, Universe::Flashing);
     programmer.set(look(50, 0, 255, 255));
-    wait(100);
+    becomes("programmer over the executor", par, {50, 0, 255, 255});
     move(128);
     wait(200);
     expect("programmer holds while the fader moves", par(), {50, 0, 255, 255});
     programmer.release();
-    wait(200);
-    expect("released: the fader's new level is there", par(), {100, 255, 0, 0});
+    becomes("released: the fader's new level is there", par, {100, 255, 0, 0});
 
     // 5. From hand to output, 40 moves
     double total = 0, worst = 0;
