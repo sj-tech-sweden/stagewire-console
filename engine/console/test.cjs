@@ -16,8 +16,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const until = async (read, want) => {
   const end = performance.now() + 3000;
   for (;;) {
-    const got = await read();
-    try { return assert.deepEqual(got, want); } catch (e) { if (performance.now() > end) throw e; }
+    try { return assert.deepEqual(await read(), want); } catch (e) { if (performance.now() > end) throw e; }
     await wait(10);
   }
 };
