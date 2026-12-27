@@ -62,6 +62,10 @@ jobs:
       - run: python3 engine/test.py "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
       - run: npm ci && npm run dist
         working-directory: desktop
+        env:
+          # Without it a pull request gets no signature at all, and then macOS calls the app damaged.
+          # It is signed without a certificate, so there is no secret to keep.
+          CSC_FOR_PULL_REQUEST: true
       # As a person would: out of the .dmg, then opened
       - run: |
           hdiutil attach -nobrowse -mountpoint /tmp/dmg desktop/out/StageWire-Console-mac-arm64.dmg
