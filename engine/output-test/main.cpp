@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdio>
 #include <functional>
+#include <vector>
 
 #ifdef Q_OS_WIN
 #define NOMINMAX
@@ -223,10 +224,22 @@ int main(int argc, char **argv)
         headOverride << Value{f, Pan, 200} << Value{f, Tilt, 30};
 
     int level = -1;
-    double at = 500;
+    // Each step starts the wait for the next one, so that they can't pile up when the computer stalls
+    struct Step { int ms; const char *name; std::function<void()> action; };
+    std::vector<Step> steps;
     auto step = [&](double seconds, const char *name, std::function<void()> action) {
-        QTimer::singleShot(int(at), Qt::PreciseTimer, &app, [=]() { mark(name); action(); });
-        at += seconds * 1000;
+        steps.push_back({int(seconds * 1000), name, action});
+    };
+    std::function<void(size_t)> take = [&](size_t i) {
+        if (i == steps.size())
+        {
+            timer->stop();
+            app.quit();
+            return;
+        }
+        mark(steps[i].name);
+        steps[i].action();
+        QTimer::singleShot(steps[i].ms, Qt::PreciseTimer, &app, [&, i] { take(i + 1); });
     };
 
     step(1, "idle", [&] {});
@@ -264,7 +277,7 @@ int main(int argc, char **argv)
     step(0.5, "end", [&] {
         circle->stop(us); headCue->stop(us); red.release(); base.release();
     });
-    QTimer::singleShot(int(at), &app, [&] { timer->stop(); app.quit(); });
+    QTimer::singleShot(500, &app, [&] { take(0); });
 
     const int code = app.exec();
     mark("exit");

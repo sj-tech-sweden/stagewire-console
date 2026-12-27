@@ -63,11 +63,13 @@
 static const int FRAME_MS = 20;
 
 // A Mac puts the timers of a program without a window together to save power, and may let it nap.
-// Ask for exact timers on this thread.
+// Ask for exact timers on this thread. On Windows, go before other programs when it is busy.
 static void keepTime()
 {
 #ifdef Q_OS_MACOS
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#elif defined(Q_OS_WIN)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 #endif
 }
 
@@ -87,6 +89,8 @@ static void keepBeat()
     if (thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
                           reinterpret_cast<thread_policy_t>(&want), THREAD_TIME_CONSTRAINT_POLICY_COUNT) != KERN_SUCCESS)
         fprintf(stderr, "macOS refused exact timing for the sender\n");
+#elif defined(Q_OS_WIN)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 #endif
 }
 

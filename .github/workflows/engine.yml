@@ -90,7 +90,7 @@ jobs:
             mingw-w64-clang-x86_64-pkgconf
             mingw-w64-clang-x86_64-python
       - shell: msys2 {0}
-        run: python engine/test.py -DCMAKE_PREFIX_PATH="$(cygpath -m "$QT_ROOT_DIR")"
+        run: python engine/test.py --build-only -DCMAKE_PREFIX_PATH="$(cygpath -m "$QT_ROOT_DIR")"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -101,6 +101,8 @@ jobs:
       - shell: msys2 {0}
         run: python engine/package.py
       - run: node engine/console/test.cjs desktop/console/console.exe desktop/console
+      - shell: msys2 {0}
+        run: python engine/test.py -DCMAKE_PREFIX_PATH="$(cygpath -m "$QT_ROOT_DIR")"
       - run: npm ci && npm run dist
         working-directory: desktop
       - uses: actions/upload-artifact@v7

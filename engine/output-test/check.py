@@ -54,8 +54,21 @@ def listen():
             frames[universe].append((t, data[111], data[108], data[126:638]))
 
 
-thread = threading.Thread(target=listen)
-thread.start()
+# How well this computer keeps time at all, during the test: a virtual one can be too slow to judge the
+# engine by (GitHub's Macs are), or stall for a moment.
+waits = []  # (time, ms)
+
+
+def pulse():
+    while running:
+        t = time.perf_counter()
+        time.sleep(0.02)
+        waits.append((t, (time.perf_counter() - t) * 1000))
+
+
+threads = [threading.Thread(target=listen), threading.Thread(target=pulse)]
+for thread in threads:
+    thread.start()
 command = [*args.through.split(), args.binary, args.source, args.plugins, args.ip, args.soak]
 if not args.multicast:
     command.append("unicast")
@@ -65,7 +78,8 @@ with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as run:
     for line in run.stdout:
         marks.append({**json.loads(line), "t": time.perf_counter()})
 running = False
-thread.join()
+for thread in threads:
+    thread.join()
 if run.returncode:
     sys.exit(f"output_test failed with code {run.returncode}")
 start = {m["step"]: m["t"] for m in marks}
@@ -103,15 +117,8 @@ def note(name, value):
     print(f"NOTE  {name}: {value}")
 
 
-# How well this computer keeps time at all: a virtual one can be too slow to judge the engine by
-# (GitHub's Macs are).
-waits = []
-for _ in range(150):
-    t = time.perf_counter()
-    time.sleep(0.02)
-    waits.append((time.perf_counter() - t) * 1000)
-waits.sort()
-judged = waits[75] < 30
+plain = sorted(ms for t, ms in waits)
+judged = plain[len(plain) // 2] < 30
 RGB = [0, 1, 2, 3]
 print("== QLC+'s own scenes, our programmer on top")
 fade = [f[3][0] for f in during("scene_red_fade", 1, 0)]
@@ -187,7 +194,10 @@ for u in frames:
     rate = len(got) / (end["soak"] - start["soak"])
     print(f"universe {u}: {len(got)} frames, {rate:.1f}/s, gap median {gaps[len(gaps)//2]:.1f} ms, "
           f"99.9% {gaps[int(len(gaps)*.999)]:.1f} ms, longest {gaps[-1]:.1f} ms, frames lost {lost}, priority {got[0][2]}")
-note("a plain wait of 20 ms on this computer, median and longest", (round(waits[75], 1), round(waits[-1], 1)))
+note("a plain wait of 20 ms on this computer, median and longest", (round(plain[len(plain) // 2], 1), round(plain[-1], 1)))
+note("longest waits, as (seconds into the test, ms)", [(round(t - marks[0]["t"], 1), round(ms)) for t, ms in sorted(waits, key=lambda w: -w[1])[:4]])
+gaps = sorted((((b[0] - a[0]) * 1000, a[0]) for a, b in zip(frames[1], frames[1][1:])), reverse=True)[:4]
+note("longest gaps between frames, the same way", [(round(t - marks[0]["t"], 1), round(ms)) for ms, t in gaps])
 if not judged:
     note("timing is not judged", "this computer can't keep a plain wait")
 print(f"{sum(results)} of {len(results)} checks passed")
