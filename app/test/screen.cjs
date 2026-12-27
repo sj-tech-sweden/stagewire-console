@@ -1,0 +1,201 @@
+// Opens the built screen in Chromium and uses it like an operator. node test/screen.cjs [folder for pictures]
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+const page$ = 'file://' + path.resolve(__dirname, '../dist/index.html');
+const shots = process.argv[2];
+// A size can be given too, to run them side by side: node test/screen.cjs [folder] [size]
+const all = { desktop: [1440, 900], laptop: [1280, 720], tablet: [820, 1180], phone: [390, 844] };
+const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : all;
+
+(async () => {
+  const browser = await chromium.launch();
+  const problems = [];
+  for (const [name, [width, height]] of Object.entries(sizes)) {
+    const small = width < 900;
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: small, isMobile: small });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
+    page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(`${name}: ${m.text()}`));
+    const shot = (what) => shots && page.screenshot({ path: `${shots}/${name}-${what}.png` });
+    const part = async (label) => { if (small) await page.locator('.sections button', { hasText: label }).tap(); };
+    const press = (locator) => (small ? locator.tap() : locator.click());
+    const mark = (id) => page.locator(`.mark[data-id="${id}"]`);
+    await page.goto(page$);
+    await page.waitForTimeout(2500);
+    await shot('1-open');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: page is wider than the screen`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), `${name}: page is higher than the screen`);
+
+    // a group, a colour, a value
+    await part('Groups');
+    await press(page.locator('.groups .cell', { hasText: 'Spots odd' }));
+    assert.equal(await page.locator('.mark.is-picked').count(), 3);
+    await part('Presets');
+    await press(page.locator('.presets .cell', { hasText: 'Red' }));
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator('.presets .cell.is-on').innerText().then((t) => /Red/.test(t)), true);
+    await part('Values');
+    const tilt = page.locator('.encoder--tilt');
+    const before = await tilt.innerText();
+    const box = await tilt.boundingBox();
+    if (!small) {
+      await page.mouse.move(box.x + 20, box.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 60, box.y + 20, { steps: 5 });
+      await page.mouse.up();
+      await page.waitForTimeout(80);
+      assert.notEqual(await tilt.innerText(), before);
+    }
+    await shot('2-programmer');
+
+    // store it in executor 8, let go, and run it
+    await press(page.getByRole('button', { name: 'Store', exact: true }));
+    await part('Faders');
+    const strip = page.locator('.exec').nth(7);
+    await strip.scrollIntoViewIfNeeded();
+    await press(strip.locator('.exec__head'));
+    await page.locator('.q-dialog input').fill('Red spots');
+    await shot('3-store');
+    await press(page.getByRole('button', { name: 'Save' }));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+    const clear = page.getByRole('button', { name: 'Clear', exact: true });
+    await press(clear);
+    await press(clear);
+    assert.equal(await page.locator('.mark__level.from-programmer').count(), 0);
+    await press(strip.locator('.key--go'));
+    await page.waitForTimeout(150);
+    assert.ok(await strip.evaluate((e) => e.classList.contains('is-running')));
+    assert.match(await strip.innerText(), /Red spots/);
+    await shot('4-faders');
+
+    // command line, number keys, cue list, undo
+    await page.locator('#command-line').fill('1 thru 4 at 35');
+    await page.locator('#command-line').press('Enter');
+    await page.waitForTimeout(80);
+    assert.equal(await mark(2).locator('.mark__level').textContent(), '35');
+    await page.locator('#command-line').fill('77');
+    await page.locator('#command-line').press('Enter');
+    assert.match(await page.locator('.command__message').innerText(), /no fixture 77/);
+    await page.locator('#command-line').fill('');
+    await press(page.getByRole('button', { name: 'Number keys' }));
+    for (const k of ['5', 'Thru', '8', 'At', 'Full']) await press(page.locator('.pad .key', { hasText: new RegExp(`^${k}$`) }));
+    assert.equal(await page.locator('#command-line').inputValue(), '5 thru 8 at full');
+    await shot('5-keys');
+    await press(page.locator('.pad .key--enter'));
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator('.mark.is-picked').count(), 4);
+    await page.mouse.click(width / 2, 80);
+    await page.locator('.pad').waitFor({ state: 'detached' });
+    await press(page.locator('.exec').nth(2).locator('.exec__head'));
+    await page.locator('.cues li').first().waitFor();
+    assert.equal(await page.locator('.cues li').count(), 4);
+    await page.waitForTimeout(400);
+    await shot('6-cues');
+    await press(page.getByRole('button', { name: 'Close' }));
+    await page.waitForTimeout(400);
+    await press(page.getByRole('button', { name: 'Sheet' }));
+    await page.waitForTimeout(100);
+    await shot('7-sheet');
+    await press(page.getByRole('button', { name: 'Sheet' }));
+
+    // fader, flash
+    if (!small) {
+      const cap = await page.locator('.exec').nth(5).locator('.fader').boundingBox();
+      await page.mouse.move(cap.x + cap.width / 2, cap.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(cap.x + cap.width / 2, cap.y + 60, { steps: 4 });
+      await page.mouse.up();
+      assert.doesNotMatch(await page.locator('.exec').nth(5).locator('.exec__level').innerText(), /^100/);
+      const bolt = await page.locator('.exec').nth(5).locator('.key--flash').boundingBox();
+      await page.mouse.move(bolt.x + 8, bolt.y + 8);
+      await page.mouse.down();
+      await page.waitForTimeout(80);
+      assert.equal(await page.locator('.exec').nth(5).evaluate((e) => e.classList.contains('is-running')), true);
+      await page.mouse.up();
+      await page.waitForTimeout(80);
+      assert.equal(await page.locator('.exec').nth(5).evaluate((e) => e.classList.contains('is-running')), false);
+      // swipe over the spots
+      await press(clear);
+      const [a, b] = [await mark(101).locator('.mark__body').boundingBox(), await mark(106).locator('.mark__body').boundingBox()];
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 40 });
+      await page.mouse.up();
+      assert.equal(await page.locator('.mark.is-picked').count(), 6);
+    }
+
+    // it is all there after a restart
+    await page.waitForTimeout(500);
+    await page.reload();
+    await page.waitForTimeout(400);
+    assert.match(await page.locator('.executors').innerHTML(), /Red spots/);
+    const small44 = await page.$$eval('button', (all) => all.filter((b) => b.offsetWidth && (b.offsetWidth < 28 || b.offsetHeight < 28)).map((b) => b.ariaLabel || b.innerText));
+    assert.deepEqual(small44, [], `${name}: too small to hit`);
+    if (!small) {
+      const tab = (label) => page.locator('.layouts__list button', { hasText: label });
+      for (const label of ['Pools', 'Program', 'Playback']) {
+        await tab(label).click();
+        await page.waitForTimeout(250);
+        await shot(`9-${label.toLowerCase()}`);
+        const cut = await page.$$eval('.window', (all) => all.filter((w) => w.offsetWidth < 60 || w.offsetHeight < 40).length);
+        assert.equal(cut, 0, `${name} ${label}: a window is too small`);
+      }
+      // make a copy, change it, and get it back after a restart
+      await tab('Playback').click();
+      const change = page.getByRole('button', { name: 'Change this layout' });
+      await change.click();
+      await page.getByRole('button', { name: 'Make a copy' }).click();
+      await page.locator('#layout-name').fill('My gig');
+      const windows = page.locator('.window');
+      assert.equal(await windows.count(), 3);
+      await windows.nth(1).getByRole('button', { name: 'Add a window below' }).click();
+      assert.equal(await windows.count(), 4);
+      await windows.nth(2).locator('select').selectOption('groups');
+      const wide = (await windows.nth(0).boundingBox()).width;
+      const line = await page.locator('.split--row > .split__line').first().boundingBox();
+      await page.mouse.move(line.x + 4, line.y + 60);
+      await page.mouse.down();
+      await page.mouse.move(line.x - 146, line.y + 60, { steps: 6 });
+      await page.mouse.up();
+      assert.ok(Math.abs(wide - (await windows.nth(0).boundingBox()).width - 150) < 4);
+      await shot('9-edit');
+      const [from, to] = [await windows.nth(0).boundingBox(), await windows.nth(3).boundingBox()];
+      await page.mouse.move(from.x + 20, from.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(to.x + 30, to.y + 20, { steps: 6 });
+      await page.mouse.up();
+      assert.equal(await windows.nth(0).locator('select').inputValue(), 'faders');
+      await page.getByRole('button', { name: 'Done' }).click();
+      await page.reload();
+      await page.waitForTimeout(400);
+      assert.equal(await page.locator('.layouts__list [aria-pressed=true]').innerText(), 'My gig');
+      assert.equal(await page.locator('.window').nth(0).locator('.executors').count(), 1);
+      // leaving with Cancel changes nothing
+      await change.click();
+      await windows.nth(0).getByRole('button', { name: 'Remove this window' }).click();
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      assert.equal(await windows.count(), 4);
+      await tab('Busk').click();
+    }
+    if (name === 'desktop') {
+      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByText('Light', { exact: true }).click();
+      await page.waitForTimeout(400);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+      await shot('8-light');
+      const ms = await page.evaluate(() => new Promise((done) => {
+        let n = 0; const start = performance.now();
+        const next = () => (++n === 90 ? done((performance.now() - start) / 90) : requestAnimationFrame(next));
+        requestAnimationFrame(next);
+      }));
+      console.log(`frame time ${ms.toFixed(1)} ms`);
+    }
+    console.log(`${name} passed`);
+    await context.close();
+  }
+  await browser.close();
+  assert.deepEqual(problems, []);
+})().catch((e) => { console.error(e.message.slice(0, 1500)); process.exit(1); });

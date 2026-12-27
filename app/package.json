@@ -1,0 +1,24 @@
+{
+  "name": "stagewire-console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Busking lighting console for StageWire",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@quasar/extras": "^2.0.0",
+    "@sj-tech-sweden/ui": "^0.12.0",
+    "quasar": "^2.24.0",
+    "vue": "^3.5.11"
+  },
+  "devDependencies": {
+    "@quasar/vite-plugin": "^2.0.2",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "vite": "^8.0.0",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

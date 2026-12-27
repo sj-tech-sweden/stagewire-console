@@ -1,0 +1,8 @@
+node_modules/
+dist/
+# Made by engine/test.py
+/engine/build/
+/engine/qlcplus/
+# QLC+'s build writes its config header next to the top CMakeLists.txt
+/engine/engine/
+__pycache__/

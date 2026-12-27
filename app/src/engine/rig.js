@@ -1,0 +1,47 @@
+// The attributes the console controls, and geometry for aiming. Values are in the units an operator
+// reads (percent, degrees, 0-255), never DMX: the engine turns them into channels per fixture type.
+
+export const ATTRS = {
+  dim: { name: 'Dimmer', type: 'dimmer', min: 0, max: 100, step: 1, unit: '%', def: 0 },
+  strobe: { name: 'Strobe', type: 'dimmer', min: 0, max: 20, step: 0.5, unit: ' Hz', def: 0 },
+  pan: { name: 'Pan', type: 'position', min: -270, max: 270, step: 1, unit: '°', def: 0 },
+  tilt: { name: 'Tilt', type: 'position', min: -120, max: 120, step: 1, unit: '°', def: 0 },
+  r: { name: 'Red', type: 'colour', min: 0, max: 255, step: 2, unit: '', def: 255 },
+  g: { name: 'Green', type: 'colour', min: 0, max: 255, step: 2, unit: '', def: 255 },
+  b: { name: 'Blue', type: 'colour', min: 0, max: 255, step: 2, unit: '', def: 255 },
+  gobo: { name: 'Gobo', type: 'gobo', min: 0, max: 5, step: 1, unit: '', def: 0, snap: true },
+  zoom: { name: 'Zoom', type: 'beam', min: 4, max: 50, step: 1, unit: '°', def: 20 },
+};
+
+// Effects run on top of the value underneath. Each kind is one more "attribute" that cues can hold.
+export const FX_ATTRS = { fxDim: 'dimmer', fxPos: 'position', fxCol: 'colour' };
+
+export const TYPES = [
+  { id: 'dimmer', name: 'Dimmer', icon: 'light_mode' },
+  { id: 'colour', name: 'Colour', icon: 'palette' },
+  { id: 'position', name: 'Position', icon: 'open_with' },
+  { id: 'gobo', name: 'Gobo', icon: 'texture' },
+  { id: 'beam', name: 'Beam', icon: 'filter_tilt_shift' },
+  { id: 'effect', name: 'Effects', icon: 'autorenew' },
+];
+
+export const FX = {
+  chase: { name: 'Chase', attr: 'fxDim' },
+  wave: { name: 'Dimmer wave', attr: 'fxDim' },
+  circle: { name: 'Circle', attr: 'fxPos' },
+  sway: { name: 'Sway', attr: 'fxPos' },
+  rainbow: { name: 'Rainbow', attr: 'fxCol' },
+};
+
+export const typeOf = (attr) => (attr in FX_ATTRS ? 'effect' : ATTRS[attr].type);
+export const has = (fixture, attr) => fixture.attrs.includes(attr in FX_ATTRS ? { fxDim: 'dim', fxPos: 'pan', fxCol: 'r' }[attr] : attr);
+
+const deg = 180 / Math.PI;
+
+// Pan and tilt that point a hanging head at a place on stage. x is to the right, y towards the
+// audience and z up, in metres. Pan 0 and tilt 0 is straight down.
+export function aim(fixture, target) {
+  const [dx, dy, dz] = [0, 1, 2].map((i) => target[i] - fixture.pos[i]);
+  const flat = Math.hypot(dx, dy);
+  return { pan: flat < 0.01 ? 0 : Math.round(Math.atan2(dx, dy) * deg), tilt: Math.round(Math.atan2(flat, -dz) * deg) };
+}
