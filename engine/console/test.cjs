@@ -12,6 +12,15 @@ const [binary, app, shots] = process.argv.slice(2);
 const PORT = 7791;
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'console-'));
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+// Waits until it is right. How fast things go has a test of its own.
+const until = async (read, want) => {
+  const end = performance.now() + 3000;
+  for (;;) {
+    const got = await read();
+    try { return assert.deepEqual(got, want); } catch (e) { if (performance.now() > end) throw e; }
+    await wait(10);
+  }
+};
 
 // What arrives, as a lighting node would hear it
 const levels = { sacn: {}, artnet: {} };
@@ -77,12 +86,10 @@ const start = async () => {
   await wait(300);
 
   await type(page, '1 at full');
-  await wait(100);
-  assert.deepEqual([...levels.sacn[1].subarray(0, 8)], [255, 255, 255, 255, 0, 0, 0, 255]);
+  await until(() => [...levels.sacn[1].subarray(0, 8)], [255, 255, 255, 255, 0, 0, 0, 255]);
   await page.locator('.types button', { hasText: 'Colour' }).click();
   await page.locator('.presets .cell', { hasText: 'Red' }).click();
-  await wait(100);
-  assert.deepEqual([...levels.sacn[1].subarray(0, 4)], [255, 255, 0, 0]);
+  await until(() => [...levels.sacn[1].subarray(0, 4)], [255, 255, 0, 0]);
   console.log('PASS  levels and colours arrive on the right channels');
 
   // An effect runs along the pixels of the LED bars, on universe 3
@@ -121,13 +128,11 @@ const start = async () => {
   const other = await open();
   await other.locator('.mark.is-picked[data-id="1"]').waitFor();
   await type(other, '3 at 40');
-  await wait(100);
-  assert.equal(await page.locator('.mark[data-id="3"] .mark__level').textContent(), '40');
-  assert.equal(channel(1, 13), 102);
+  await until(() => page.locator('.mark[data-id="3"] .mark__level').textContent(), '40');
+  await until(() => channel(1, 13), 102);
   await page.getByRole('button', { name: 'Undo' }).click();
-  await wait(150);
-  assert.equal(await other.locator('.mark[data-id="3"] .mark__level').textContent(), '0');
-  assert.equal(channel(1, 13), 0);
+  await until(() => other.locator('.mark[data-id="3"] .mark__level').textContent(), '0');
+  await until(() => channel(1, 13), 0);
   await other.close();
   console.log('PASS  two screens stay the same, undo included');
 
@@ -152,8 +157,7 @@ const start = async () => {
   program.kill('SIGKILL');
   levels.sacn = {};
   await start();
-  await wait(500);
-  assert.ok(levels.sacn[1]);
+  await until(() => !!levels.sacn[1], true);
   const again = await open();
   await again.getByRole('button', { name: /sACN, 3/ }).click();
   await again.getByRole('combobox', { name: 'Send DMX as' }).click();
@@ -167,8 +171,7 @@ const start = async () => {
   await wait(300);
   await again.getByRole('button', { name: 'Close' }).click();
   await type(again, '101 at full');
-  await wait(200);
-  assert.equal(levels.artnet[1]?.[1], 255);
+  await until(() => levels.artnet[1]?.[1], 255);
   console.log('PASS  it comes back after a crash, and Art-Net works too');
 
   // The screen says so when the engine is gone
@@ -176,7 +179,7 @@ const start = async () => {
   program.kill('SIGKILL');
   await again.getByRole('button', { name: 'Engine not answering' }).waitFor();
   await type(again, '101 at 10');
-  assert.match(await again.locator('.command__message').innerText(), /does not answer/);
+  await until(async () => /does not answer/.test(await again.locator('.command__message').innerText()), true);
   await start();
   await again.getByRole('button', { name: /Art-Net, 3/ }).waitFor();
   console.log('PASS  the screen says when the engine is gone, and finds it again');
