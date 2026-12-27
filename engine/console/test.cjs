@@ -51,6 +51,11 @@ const start = async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(8000);
     page.on('pageerror', (e) => problems.push(e.message));
+    // When the screen sent its last command
+    await page.addInitScript(() => {
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (text) { if (text.includes('"command"')) window.sentAt = performance.timeOrigin + performance.now(); return send.call(this, text); };
+    });
     await page.goto(`http://127.0.0.1:${PORT}/`);
     await page.getByRole('button', { name: 'Lights off' }).or(page.getByRole('button', { name: /sACN/ })).waitFor();
     return page;
@@ -102,7 +107,7 @@ const start = async () => {
   console.log('PASS  an effect runs along the pixels');
 
   // From a press in the browser to the network
-  const lag = [], waits = [];
+  const lag = [], waits = [], engine = [];
   for (let i = 0; i < 30; i++) {
     const [text, value] = i % 2 ? ['1 at full', 255] : ['1 at 20', 51];
     await page.locator('#command-line').fill(text);
@@ -114,10 +119,14 @@ const start = async () => {
     const came = new Promise((done) => { watch = [1, 1, value, done]; });
     await page.locator('#command-line').press('Enter');
     await came;
-    lag.push(performance.now() - from);
+    const at = performance.now();
+    lag.push(at - from);
+    engine.push(performance.timeOrigin + at - await page.evaluate(() => window.sentAt));
   }
   lag.sort((a, b) => a - b);
   // A computer that can't keep a plain 20 ms wait (GitHub's virtual Macs) says nothing about our timing
+  engine.sort((a, b) => a - b);
+  console.log(`NOTE  of which from the screen to the network: usually ${engine[15].toFixed(0)} ms, slowest ${engine[29].toFixed(0)} ms`);
   const plain = waits.sort((a, b) => a - b)[28];
   const judged = plain < 35;
   console.log(`NOTE  a plain wait of 20 ms takes up to ${plain.toFixed(0)} ms on this computer${judged ? '' : ', so timing is not judged'}`);
@@ -169,6 +178,11 @@ const start = async () => {
   await again.getByRole('combobox', { name: 'Network' }).click();
   await again.locator('.q-menu .q-item', { hasText: cards[0].address }).click();
   await wait(300);
+  levels.artnet = {};
+  // Nothing changes now, and it still repeats what the levels are
+  await until(() => !!levels.artnet[2], true).catch(async () => {
+    throw new Error(`no Art-Net on ${JSON.stringify(cards)}: ${await again.locator('.q-dialog').innerText()}`);
+  });
   await again.getByRole('button', { name: 'Close' }).click();
   await type(again, '101 at full');
   await until(() => levels.artnet[1]?.[1], 255);

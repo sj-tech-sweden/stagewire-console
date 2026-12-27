@@ -221,14 +221,17 @@ private:
     {
         keepTime();
         auto next = std::chrono::steady_clock::now();
-        while (m_running)
+        for (int frame = 0; m_running; frame++)
         {
+            // The Art-Net plugin only sends what changed. Say so ten times a second anyway, because a
+            // packet that gets lost would otherwise leave a light at the wrong level.
+            const bool repeat = frame % 5 == 0;
             {
                 QMutexLocker locker(&m_mutex);
                 for (const auto &patch : m_patches)
                 {
                     const QByteArray &now = m_levels[patch.first];
-                    patch.second->dump(quint32(patch.first - 1), now, m_sent.value(patch.first) != now);
+                    patch.second->dump(quint32(patch.first - 1), now, repeat || m_sent.value(patch.first) != now);
                     m_sent[patch.first] = now;
                 }
                 m_count += !m_patches.empty();
