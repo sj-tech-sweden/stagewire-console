@@ -1,0 +1,278 @@
+// The patch: which fixture is which type, on what address, and where it hangs. No StageWire job is
+// needed. A type is { id, maker, model, mode, channels: [[name, role], ...] } and is kept in the show,
+// so a show file has everything it needs.
+
+import { ATTRS } from './rig.js';
+
+export const UNIVERSE = 512;
+export const MAX_UNIVERSE = 63999; // what sACN allows
+
+// What a channel does. The console drives the ones in DRIVEN; the others are patched and left alone.
+export const ROLES = {
+  dim: 'Dimmer', dimFine: 'Dimmer fine', strobe: 'Strobe or shutter',
+  pan: 'Pan', panFine: 'Pan fine', tilt: 'Tilt', tiltFine: 'Tilt fine',
+  r: 'Red', g: 'Green', b: 'Blue', w: 'White', a: 'Amber', uv: 'UV', lime: 'Lime', indigo: 'Indigo',
+  c: 'Cyan', m: 'Magenta', y: 'Yellow', wheel: 'Colour wheel', gobo: 'Gobo wheel', zoom: 'Zoom',
+  focus: 'Focus', prism: 'Prism', '': 'Something else',
+};
+const LIGHT = ['r', 'g', 'b', 'w', 'a', 'uv', 'lime', 'indigo', 'c', 'm', 'y'];
+const NOT_YET = ['wheel', 'focus', 'prism'];
+
+// Where fixtures usually hang. x is spread out from the middle; metres as in rig.js.
+export const PLACES = [
+  { name: 'Back truss', y: -2, z: 4.6, reach: 4.6 },
+  { name: 'Middle truss', y: -1.5, z: 3.3, reach: 3.6 },
+  { name: 'Front truss', y: 4, z: 5.8, reach: 2.6 },
+  { name: 'Floor', y: -2.4, z: 0.2, reach: 4.2 },
+];
+export const STAGE = { width: 5.6, height: 6.3 }; // how far from the middle and how high a fixture can be
+
+// The values the console can control on a type. LEDs without a dimmer channel get one from the console.
+export function attrsOf(channels) {
+  const has = (role) => channels.some(([, r]) => r === role);
+  const colour = ['r', 'g', 'b'].every(has) || ['c', 'm', 'y'].every(has);
+  const can = {
+    dim: has('dim') || LIGHT.some(has), strobe: has('strobe'), pan: has('pan'), tilt: has('tilt'),
+    r: colour, g: colour, b: colour, gobo: has('gobo'), zoom: has('zoom'),
+  };
+  return Object.keys(ATTRS).filter((attr) => can[attr]);
+}
+export function notYet(channels) {
+  return NOT_YET.filter((role) => channels.some(([, r]) => r === role)).map((role) => ROLES[role]);
+}
+
+// How the stage picture draws it
+export function kindOf(attrs, [, y, z]) {
+  if (attrs.includes('pan')) return 'head';
+  return z < 1 ? 'floor' : y > 2 ? 'front' : 'par';
+}
+
+export function typeName(type) {
+  if (!type) return 'No type';
+  return type.maker && !type.model.startsWith(type.maker) ? `${type.maker} ${type.model}` : type.model;
+}
+export const typeIn = (show, fixture) => show.types?.find((t) => t.id === fixture.type);
+export const sizeOf = (show, fixture) => typeIn(show, fixture)?.channels.length ?? 0;
+export const addressText = (fixture) => (fixture.address ? `${fixture.universe}.${String(fixture.address).padStart(3, '0')}` : 'Not patched');
+
+const ranges = (show, without = []) => show.fixtures
+  .filter((f) => f.address && !without.includes(f.id))
+  .map((f) => ({ id: f.id, universe: f.universe, from: f.address, to: f.address + Math.max(1, sizeOf(show, f)) - 1 }));
+
+// Fixture id -> the others that listen to some of the same channels. Two that are meant to do the
+// same can share an address, so this is a warning and nothing is refused.
+export function clashes(show) {
+  const out = new Map();
+  const all = ranges(show).sort((a, b) => a.universe - b.universe || a.from - b.from);
+  all.forEach((a, i) => {
+    for (const b of all.slice(i + 1)) {
+      if (b.universe !== a.universe || b.from > a.to) break;
+      out.set(a.id, [...(out.get(a.id) ?? []), b.id]);
+      out.set(b.id, [...(out.get(b.id) ?? []), a.id]);
+    }
+  });
+  return out;
+}
+
+// Universe -> how many of its channels are used
+export function usage(show) {
+  const out = new Map();
+  for (const r of ranges(show)) {
+    if (!out.has(r.universe)) out.set(r.universe, new Set());
+    for (let c = r.from; c <= r.to; c++) out.get(r.universe).add(c);
+  }
+  return [...out].sort((a, b) => a[0] - b[0]).map(([universe, used]) => ({ universe, used: used.size }));
+}
+
+// The first place with room for `count` fixtures of `size` channels in a row, from this universe on.
+export function freeAddress(show, size, count = 1, universe = 1) {
+  const all = ranges(show);
+  const need = Math.min(size * count, Math.floor(UNIVERSE / size) * size);
+  for (let u = universe; ; u++) {
+    let at = 1;
+    for (const r of all.filter((x) => x.universe === u).sort((a, b) => a.from - b.from)) {
+      if (r.from - at >= need) break;
+      at = Math.max(at, r.to + 1);
+    }
+    if (at + need - 1 <= UNIVERSE) return { universe: u, address: at };
+  }
+}
+
+// Addresses in a row. One that does not fit in the universe starts the next one.
+export function inARow({ universe, address }, sizes) {
+  return sizes.map((size) => {
+    if (address + size - 1 > UNIVERSE) [universe, address] = [universe + 1, 1];
+    const found = { universe, address };
+    address += size;
+    return found;
+  });
+}
+
+export function freeNumber(show, count = 1) {
+  const taken = new Set(show.fixtures.map((f) => f.id));
+  const last = Math.max(0, ...taken);
+  for (let id = 1; id <= last; id++) if (Array.from({ length: count }, (_, i) => id + i).every((n) => !taken.has(n))) return id;
+  return last + 1;
+}
+
+// Spread over the place, and between what already hangs there.
+export function spread(show, place, count) {
+  const taken = show.fixtures.filter((f) => Math.abs(f.pos[2] - place.z) < 0.3).map((f) => f.pos[0]);
+  const reach = Math.min(place.reach, count * 0.9);
+  const row = Array.from({ length: count }, (_, i) => (count < 2 ? 0 : -reach + (2 * reach * i) / (count - 1)));
+  const free = (move) => row.every((x) => Math.abs(x + move) <= STAGE.width && taken.every((t) => Math.abs(t - x - move) > 0.45));
+  const move = [0, 0.3, -0.3, 0.5, -0.5, 0.7, -0.7, 1, -1, 1.5, -1.5, 2, -2, 3, -3, 4, -4, 5, -5].find(free) ?? 0;
+  return row.map((x) => Math.round((x + move) * 10) / 10);
+}
+
+// The commands that change the patch. Each one answers with a text when it could not do it.
+export function patchCommands({ state, remember }) {
+  const get = (id) => state.show.fixtures.find((f) => f.id === id);
+  const sort = () => state.show.fixtures.sort((a, b) => a.id - b.id);
+
+  // The same type is kept once, however many fixtures use it.
+  function keepType(type) {
+    state.show.types ??= [];
+    if (type.id) return state.show.types.find((t) => t.id === type.id);
+    const { maker = '', model, mode = '', channels, own = false } = type;
+    const same = state.show.types.find((t) => t.maker === maker && t.model === model && t.mode === mode && JSON.stringify(t.channels) === JSON.stringify(channels));
+    if (same) return same;
+    const id = Math.max(0, ...state.show.types.map((t) => t.id)) + 1;
+    state.show.types.push({ id, maker, model, mode, channels, own });
+    return state.show.types.at(-1);
+  }
+  function giveType(fixture, type) {
+    fixture.type = type.id;
+    fixture.attrs = attrsOf(type.channels);
+    fixture.kind = kindOf(fixture.attrs, fixture.pos);
+  }
+  const dropUnusedTypes = () => {
+    state.show.types = state.show.types.filter((t) => t.own || state.show.fixtures.some((f) => f.type === t.id));
+  };
+  function badType(type) {
+    if (!type?.model?.trim()) return 'The type needs a name';
+    if (!type.channels?.length) return 'The type needs at least one channel';
+    if (type.channels.length > UNIVERSE) return 'A type can have 512 channels at most';
+    return '';
+  }
+  function badAddress(universe, address, size) {
+    if (!(Number.isInteger(universe) && universe >= 1 && universe <= MAX_UNIVERSE)) return `Universes go from 1 to ${MAX_UNIVERSE}`;
+    if (!(Number.isInteger(address) && address >= 1 && address <= UNIVERSE)) return 'Addresses go from 1 to 512';
+    if (address + size - 1 > UNIVERSE) return `It has ${size} channels, so the last address it can start on is ${UNIVERSE - size + 1}`;
+    return '';
+  }
+
+  // Everything that names a fixture by its number, for renumbering and deleting.
+  function everyValues() {
+    return [state.programmer, ...state.show.presets.map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values)),
+      ...Object.values(state.running).map((r) => r.prev).filter(Boolean)];
+  }
+
+  return {
+    patchAdd({ type, count = 1, first, name = '', universe, address, place = PLACES[0].name, group }) {
+      const size = type?.channels?.length;
+      const problem = badType(type) || (address ? badAddress(universe, address, size) : '');
+      if (problem) return problem;
+      if (!(Number.isInteger(count) && count >= 1 && count <= 200)) return 'Add 1 to 200 at a time';
+      if (!(Number.isInteger(first) && first >= 1)) return 'Fixture numbers start at 1';
+      const ids = Array.from({ length: count }, (_, i) => first + i);
+      const taken = ids.find(get);
+      if (taken) return `Fixture ${taken} is there already. ${freeNumber(state.show, count)} is the first free number`;
+      remember();
+      const kept = keepType(type);
+      const where = PLACES.find((p) => p.name === place) ?? PLACES[0];
+      const xs = spread(state.show, where, count);
+      const at = address ? inARow({ universe, address }, ids.map(() => size)) : [];
+      ids.forEach((id, i) => {
+        const text = name.trim() || kept.model;
+        const fixture = { id, name: count > 1 ? `${text} ${i + 1}` : text, place: where.name, pos: [xs[i], where.y, where.z], universe: at[i]?.universe ?? 1, address: at[i]?.address ?? null };
+        giveType(fixture, kept);
+        state.show.fixtures.push(fixture);
+      });
+      sort();
+      if (group) {
+        const id = Math.max(0, ...state.show.groups.map((g) => g.id)) + 1;
+        state.show.groups.push({ id, name: name.trim() || kept.model, fixtures: ids });
+      }
+    },
+
+    patchName({ id, name }) {
+      if (!name.trim()) return 'A fixture needs a name';
+      remember();
+      get(id).name = name.trim();
+    },
+
+    // A new number follows into groups, presets, cues and the programmer.
+    patchNumber({ id, to }) {
+      if (to === id) return;
+      if (!(Number.isInteger(to) && to >= 1)) return 'Fixture numbers start at 1';
+      if (get(to)) return `Fixture ${to} is there already`;
+      remember();
+      const swap = (list) => list.map((one) => (one === id ? to : one));
+      get(id).id = to;
+      for (const g of state.show.groups) g.fixtures = swap(g.fixtures);
+      state.selection = swap(state.selection);
+      for (const values of everyValues()) {
+        if (!(id in values)) continue;
+        values[to] = values[id];
+        delete values[id];
+      }
+      sort();
+    },
+
+    // Several fixtures get addresses in a row, in the order of `ids`. No address takes them off.
+    patchAddress({ ids, universe, address }) {
+      const fixtures = ids.map(get).filter(Boolean);
+      if (address) {
+        const problem = badAddress(universe, address, sizeOf(state.show, fixtures[0]));
+        if (problem) return problem;
+      }
+      remember();
+      const at = address ? inARow({ universe, address }, fixtures.map((f) => Math.max(1, sizeOf(state.show, f)))) : [];
+      fixtures.forEach((f, i) => Object.assign(f, at[i] ?? { address: null }));
+    },
+
+    // Values that the new type has too stay in cues and presets. The first address stays.
+    patchType({ ids, type }) {
+      const problem = badType(type);
+      if (problem) return problem;
+      const size = type.channels.length;
+      const over = ids.map(get).find((f) => f.address && f.address + size - 1 > UNIVERSE);
+      if (over) return `Fixture ${over.id} would go past address 512. Give it another address first`;
+      remember();
+      const kept = keepType(type);
+      for (const id of ids) giveType(get(id), kept);
+      dropUnusedTypes();
+    },
+
+    patchPlace({ ids, place }) {
+      const where = PLACES.find((p) => p.name === place);
+      remember();
+      const fixtures = ids.map(get).filter(Boolean);
+      const others = { fixtures: state.show.fixtures.filter((f) => !ids.includes(f.id)) };
+      const xs = spread(others, where, fixtures.length);
+      fixtures.forEach((f, i) => {
+        Object.assign(f, { place, pos: [xs[i], where.y, where.z] });
+        f.kind = kindOf(f.attrs, f.pos);
+      });
+    },
+
+    patchMove({ id, x, y, z, quiet }) {
+      if (!quiet) remember();
+      const f = get(id);
+      const limit = (value, min, max) => Math.min(max, Math.max(min, Math.round(value * 10) / 10));
+      f.pos = [limit(x ?? f.pos[0], -STAGE.width, STAGE.width), limit(y ?? f.pos[1], -10, 10), limit(z ?? f.pos[2], 0, STAGE.height)];
+      f.kind = kindOf(f.attrs, f.pos);
+    },
+
+    patchRemove({ ids }) {
+      remember();
+      const gone = new Set(ids);
+      state.show.fixtures = state.show.fixtures.filter((f) => !gone.has(f.id));
+      for (const g of state.show.groups) g.fixtures = g.fixtures.filter((id) => !gone.has(id));
+      state.selection = state.selection.filter((id) => !gone.has(id));
+      for (const values of everyValues()) for (const id of ids) delete values[id];
+      dropUnusedTypes();
+    },
+  };
+}

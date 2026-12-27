@@ -6,15 +6,24 @@ import EcConfirmDialog from '@sj-tech-sweden/ui/vue/EcConfirmDialog.vue';
 import EcPromptDialog from '@sj-tech-sweden/ui/vue/EcPromptDialog.vue';
 import { createEngine } from './engine/engine.js';
 import { runCommand } from './engine/command.js';
-import { demoShow } from './engine/demo.js';
+import { demoShow, emptyShow } from './engine/demo.js';
 import { TYPES, typeOf } from './engine/rig.js';
 
 const SAVED = 'stagewire-console.show.v1';
 
+const isShow = (show) => [show?.fixtures, show?.groups, show?.presets, show?.executors].every(Array.isArray);
+
+// Shows from before there was a patch hold the demo rig, so they get the demo's patch.
+function withPatch(show) {
+  if (show.types) return show;
+  const demo = demoShow();
+  return { ...show, types: demo.types, fixtures: show.fixtures.map((f) => ({ ...demo.fixtures.find((d) => d.id === f.id), ...f })) };
+}
+
 function load() {
   try {
     const show = JSON.parse(localStorage.getItem(SAVED));
-    if (show?.fixtures && show.executors) return show;
+    if (isShow(show)) return withPatch(show);
   } catch { /* no storage here, or something else in it */ }
   return demoShow();
 }
@@ -28,6 +37,8 @@ export const armed = ref(''); // 'store' or 'delete': the next tap picks the tar
 export const message = ref('');
 export const failed = ref(false);
 export const storeTo = ref(null); // the executor that a filled programmer is about to go into
+export const patching = ref(false); // the patch is open
+export const arranging = ref(false); // dragging moves fixtures instead of picking them
 export const cuesOf = ref(null); // the executor whose cue list is open
 
 export const pickedIds = computed(() => new Set(state.selection));
@@ -38,15 +49,23 @@ export function say(text, bad = false) {
   failed.value = bad && !!text;
 }
 
+// What the shared number fields say
+export const NUMBER = { help: 'You can type a sum, such as 24+6', invalid: 'Not a number', range: ({ min, max }) => (max === Infinity ? `At least ${min}` : `Between ${min} and ${max}`) };
+
+// The picture is drawn from the last frame, so it has to know a changed rig before it is drawn again.
+export const refresh = () => { frame.value = engine.output(); };
+
 // Runs a command. The engine answers with a text when it could not do it.
 export function run(command, args) {
   const problem = engine.run(command, args);
+  refresh();
   say(problem, true);
   return !problem;
 }
 
 export function typed(text) {
   const problem = runCommand(engine, text);
+  refresh();
   say(problem, true);
   return !problem;
 }
@@ -107,17 +126,35 @@ export function newPreset(wanted) {
   ask(`New ${kind} preset`, 'Name', 'New preset', (name) => run('storePreset', { type: wanted, name }));
 }
 
-export function resetShow() {
+// ── Shows ──
+function change(title, okLabel, done) {
   Dialog.create({
     component: EcConfirmDialog,
-    componentProps: { title: 'Load the demo show again?', message: 'Your changes to this show are lost.', okLabel: 'Load demo', cancelLabel: 'Cancel', danger: true },
-  }).onOk(() => {
-    for (const id of Object.keys(state.running)) delete state.running[id];
-    state.show = demoShow();
-    state.selection = [];
-    state.programmer = {};
-    startDemo();
-  });
+    componentProps: { title, message: `"${state.show.name}" is replaced. You can undo this until you close the console.`, okLabel, cancelLabel: 'Cancel' },
+  }).onOk(done);
+}
+export const resetShow = () => change('Load the demo show?', 'Load demo', () => {
+  run('openShow', { show: demoShow() });
+  startDemo();
+});
+export const newShow = () => change('Start a new, empty show?', 'New show', () => {
+  run('openShow', { show: emptyShow() });
+  patching.value = true;
+});
+export const renameShow = () => ask('Rename the show', 'Name', state.show.name, (name) => run('nameShow', { name }));
+
+export function saveFile() {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'stagewire-console', version: 1, show: state.show })], { type: 'application/json' }));
+  link.download = `${state.show.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'show'}.console.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+export async function openFile(file) {
+  let show;
+  try { ({ show } = JSON.parse(await file.text())); } catch { /* not our kind of file */ }
+  if (!isShow(show)) return say(`"${file.name}" is not a show from this console`, true);
+  change(`Open "${show.name}"?`, 'Open', () => run('openShow', { show: withPatch(show) }));
 }
 
 let saving;

@@ -4,6 +4,7 @@
 // `run(command, args)` and `output()`.
 
 import { ATTRS, FX, FX_ATTRS, has, typeOf } from './rig.js';
+import { patchCommands } from './patch.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -204,6 +205,22 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const nextId = (list) => Math.max(0, ...list.map((item) => item.id)) + 1;
 
   const commands = {
+    ...patchCommands({ state, remember }),
+
+    // Another show takes over: a new one, or one from a file. Undo brings the old one back.
+    openShow({ show: next }) {
+      remember();
+      for (const id of Object.keys(state.running)) delete state.running[id];
+      state.show = next;
+      state.selection = [];
+      state.programmer = {};
+    },
+    nameShow({ name }) {
+      if (!name.trim()) return 'A show needs a name';
+      remember();
+      state.show.name = name.trim();
+    },
+
     select({ ids, mode = 'toggle' }) {
       const known = ids.filter(fixture);
       if (mode === 'only') state.selection = [...known];

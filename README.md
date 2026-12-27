@@ -46,5 +46,12 @@ GitHub runs the same tests on Linux, Mac and Windows when `engine/` changes.
 QLC+ turns multicast loopback off, so on one computer the output test uses unicast.
 `sudo engine/output-test/multicast_linux.sh` runs it over multicast on Linux.
 
+## The patch and the fixture library
+
+The console patches a rig by itself; a StageWire job is one way to fill it, not a condition. The show
+holds the fixtures and the types they use, so a show file is complete. The library to pick from,
+`app/src/library.json`, is made from QLC+'s fixture definitions by `python3 engine/make_library.py`.
+
 QLC+ is Apache 2.0, copyright Heikki Junnila, Massimo Callegari and contributors. None of its code
-is copied into this repository.
+is copied into this repository. `app/src/library.json` holds names and channel orders from its
+fixture library, in another form.

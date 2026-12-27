@@ -6,6 +6,7 @@
         <ec-status-chip label="No lights connected" tone="neutral" />
       </template>
       <layout-tabs v-if="wide" />
+      <q-btn v-if="wide" flat dense no-caps class="patch-button" icon="cable" label="Patch" @click="patching = true" />
       <q-btn flat dense no-caps class="bpm" aria-label="Tap tempo" @click="run('tap')">
         <q-icon name="touch_app" size="20px" /><b>{{ state.bpm }}</b><span class="gt-xs">BPM</span>
       </q-btn>
@@ -14,6 +15,12 @@
           <q-list style="min-width: 220px">
             <ec-theme-options :model-value="theme" :labels="{ light: 'Light', dark: 'Dark', auto: 'Auto' }" @update:model-value="setTheme" />
             <q-separator />
+            <q-item v-close-popup clickable @click="patching = true"><q-item-section>Patch</q-item-section></q-item>
+            <q-separator />
+            <q-item v-close-popup clickable @click="newShow"><q-item-section>New show</q-item-section></q-item>
+            <q-item v-close-popup clickable @click="file.click()"><q-item-section>Open a show file</q-item-section></q-item>
+            <q-item v-if="canSave" v-close-popup clickable @click="saveFile"><q-item-section>Save to a file</q-item-section></q-item>
+            <q-item v-close-popup clickable @click="renameShow"><q-item-section>Rename the show</q-item-section></q-item>
             <q-item v-close-popup clickable @click="resetShow"><q-item-section>Load the demo show</q-item-section></q-item>
           </q-list>
         </q-menu>
@@ -41,6 +48,8 @@
       </q-page>
     </q-page-container>
 
+    <input ref="file" type="file" accept=".json,application/json" hidden aria-label="Show file" @change="chosen">
+    <patch-dialog />
     <store-dialog />
     <cue-list-dialog />
   </q-layout>
@@ -62,10 +71,11 @@ import ExecutorBar from './components/ExecutorBar.vue';
 import LayoutBar from './components/LayoutBar.vue';
 import LayoutNode from './components/LayoutNode.vue';
 import LayoutTabs from './components/LayoutTabs.vue';
+import PatchDialog from './components/PatchDialog.vue';
 import StoreDialog from './components/StoreDialog.vue';
 import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, layout } from './useLayouts.js';
-import { arm, armed, resetShow, run, state } from './useConsole.js';
+import { arm, armed, arranging, newShow, openFile, patching, renameShow, resetShow, run, saveFile, state } from './useConsole.js';
 
 const $q = useQuasar();
 const theme = ref('dark');
@@ -84,9 +94,18 @@ const sections = [
 ];
 const section = ref('presets');
 
+const file = ref(null);
+const canSave = !window.claude; // a page on claude.ai can't hand out files
+function chosen(event) {
+  const [picked] = event.target.files;
+  event.target.value = ''; // the same file can be opened again
+  if (picked) openFile(picked);
+}
+
 function onKey(event) {
   if (event.key !== 'Escape' || document.querySelector('.q-dialog, .q-menu')) return;
   if (editing.value) cancel();
+  else if (arranging.value) arranging.value = false;
   else if (armed.value) arm(armed.value);
   else run('clear');
 }
