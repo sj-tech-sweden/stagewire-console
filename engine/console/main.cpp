@@ -42,6 +42,10 @@
 #include <windows.h>
 #include <mmsystem.h>
 #endif
+#ifdef Q_OS_MACOS
+#include <objc/message.h>
+#include <pthread/qos.h>
+#endif
 
 #include "doc.h"
 #include "ioplugincache.h"
@@ -49,6 +53,29 @@
 #include "qlcioplugin.h"
 
 static const int FRAME_MS = 20;
+
+// A Mac puts the timers of a program without a window together to save power, and may let it nap.
+// Ask for exact timers on this thread.
+static void keepTime()
+{
+#ifdef Q_OS_MACOS
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
+}
+
+// The same for the whole program. It also keeps the Mac from going to sleep by itself during a show.
+static void stayAwake()
+{
+#ifdef Q_OS_MACOS
+    const auto get = reinterpret_cast<id (*)(id, SEL)>(objc_msgSend);
+    const auto text = reinterpret_cast<id (*)(id, SEL, const char *)>(objc_msgSend);
+    const auto begin = reinterpret_cast<id (*)(id, SEL, uint64_t, id)>(objc_msgSend);
+    const id info = get(reinterpret_cast<id>(objc_getClass("NSProcessInfo")), sel_registerName("processInfo"));
+    const id why = text(reinterpret_cast<id>(objc_getClass("NSString")), sel_registerName("stringWithUTF8String:"), "Sending DMX to the lights");
+    const uint64_t userInitiated = 0x00FFFFFF, latencyCritical = 0xFF00000000;
+    get(begin(info, sel_registerName("beginActivityWithOptions:reason:"), userInitiated | latencyCritical, why), sel_registerName("retain"));
+#endif
+}
 
 static double seconds()
 {
@@ -192,6 +219,7 @@ private:
 
     void loop()
     {
+        keepTime();
         auto next = std::chrono::steady_clock::now();
         while (m_running)
         {
@@ -392,6 +420,8 @@ int main(int argc, char **argv)
         }
     });
 
+    keepTime();
+    stayAwake();
     QTimer frames;
     frames.setTimerType(Qt::PreciseTimer);
     QObject::connect(&frames, &QTimer::timeout, &app, [&] { lights.show(call("frame", {seconds()})); });

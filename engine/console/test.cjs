@@ -95,10 +95,14 @@ const start = async () => {
   console.log('PASS  an effect runs along the pixels');
 
   // From a press in the browser to the network
-  const lag = [];
+  const lag = [], waits = [];
   for (let i = 0; i < 30; i++) {
     const [text, value] = i % 2 ? ['1 at full', 255] : ['1 at 20', 51];
     await page.locator('#command-line').fill(text);
+    // How well this computer keeps a plain 20 ms wait, at the same moments
+    const before = performance.now();
+    await wait(20);
+    waits.push(performance.now() - before);
     const from = performance.now();
     const came = new Promise((done) => { watch = [1, 1, value, done]; });
     await page.locator('#command-line').press('Enter');
@@ -107,11 +111,9 @@ const start = async () => {
   }
   lag.sort((a, b) => a - b);
   // A computer that can't keep a plain 20 ms wait (GitHub's virtual Macs) says nothing about our timing
-  const waits = [];
-  for (let i = 0; i < 25; i++) { const from = performance.now(); await wait(20); waits.push(performance.now() - from); }
-  const plain = waits.sort((a, b) => a - b)[12];
+  const plain = waits.sort((a, b) => a - b)[28];
   const judged = plain < 35;
-  if (!judged) console.log(`NOTE  timing is not judged: a plain wait of 20 ms takes ${plain.toFixed(0)} ms on this computer`);
+  console.log(`NOTE  a plain wait of 20 ms takes up to ${plain.toFixed(0)} ms on this computer${judged ? '' : ', so timing is not judged'}`);
   assert.ok(!judged || lag[28] < 60, `from the Enter key to the network took ${lag.slice(-5).map(Math.round)} ms`);
   console.log(`${judged ? 'PASS' : 'NOTE'}  from the Enter key to the network: usually ${lag[15].toFixed(0)} ms, slowest ${lag[29].toFixed(0)} ms`);
 
