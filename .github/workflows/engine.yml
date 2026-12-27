@@ -62,6 +62,15 @@ jobs:
       - run: python3 engine/test.py "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
       - run: npm ci && npm run dist
         working-directory: desktop
+      # As a person would: out of the .dmg, then opened
+      - run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg desktop/out/StageWire-Console-mac-arm64.dmg
+          cp -R "/tmp/dmg/StageWire Console.app" /tmp/
+          hdiutil detach /tmp/dmg
+          codesign --verify --deep --strict "/tmp/StageWire Console.app"
+          node desktop/test.cjs "/tmp/StageWire Console.app/Contents/MacOS/StageWire Console" desktop.png
+      - uses: actions/upload-artifact@v7
+        with: { name: mac picture, path: desktop.png }
       - uses: actions/upload-artifact@v7
         with:
           name: mac
@@ -105,6 +114,15 @@ jobs:
         run: python engine/test.py -DCMAKE_PREFIX_PATH="$(cygpath -m "$QT_ROOT_DIR")"
       - run: npm ci && npm run dist
         working-directory: desktop
+      # As a person would: installed, then opened
+      - shell: pwsh
+        run: |
+          Start-Process desktop/out/StageWire-Console-win-x64.exe /S -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "StageWire Console.exe" | Select-Object -First 1
+          node desktop/test.cjs $app.FullName desktop.png
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        with: { name: windows picture, path: desktop.png }
       - uses: actions/upload-artifact@v7
         with:
           name: windows
@@ -125,6 +143,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
+          pattern: "@(mac|windows)"
           merge-multiple: true
       - run: |
           gh release delete try --cleanup-tag --yes || true
