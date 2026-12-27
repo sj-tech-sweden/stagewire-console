@@ -8,5 +8,5 @@ export const libraryOptions = rows.map(([maker, model, kind], value) => ({ label
 // Its modes, as types that the patch can take
 export const libraryModes = (row) => {
   const [maker, model, , modes, channels] = rows[row];
-  return modes.map(([mode, order]) => ({ maker, model, mode, channels: order.map((i) => [...channels[i]]) }));
+  return modes.map(([mode, order, pixels]) => ({ maker, model, mode, channels: order.map((i) => [...channels[i]]), ...(pixels ? { pixels } : {}) }));
 };

@@ -1,6 +1,7 @@
 <template>
   <section class="command" aria-label="Commands">
     <button type="button" class="key key--store" :aria-pressed="armed === 'store'" @click="arm('store')">Store</button>
+    <button type="button" class="key key--edit" :aria-pressed="armed === 'edit'" @click="arm('edit')">Edit</button>
     <button type="button" class="key key--delete" :aria-pressed="armed === 'delete'" @click="arm('delete')">Delete</button>
     <button type="button" class="key" :class="{ 'has-values': holding }" :disabled="!holding && !state.selection.length" @click="run('clear')">Clear</button>
     <button type="button" class="key" :disabled="!state.canUndo" aria-label="Undo" @click="run('undo')"><q-icon name="undo" size="20px" /><span class="wide">Undo</span></button>

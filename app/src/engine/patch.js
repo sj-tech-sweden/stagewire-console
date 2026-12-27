@@ -1,5 +1,5 @@
 // The patch: which fixture is which type, on what address, and where it hangs. No StageWire job is
-// needed. A type is { id, maker, model, mode, channels: [[name, role], ...] } and is kept in the show,
+// needed. A type is { id, maker, model, mode, channels: [[name, role], ...], pixels } and is kept in the show,
 // so a show file has everything it needs.
 
 import { ATTRS } from './rig.js';
@@ -22,6 +22,7 @@ const NOT_YET = ['wheel', 'focus', 'prism'];
 export const PLACES = [
   { name: 'Back truss', y: -2, z: 4.6, reach: 4.6 },
   { name: 'Middle truss', y: -1.5, z: 3.3, reach: 3.6 },
+  { name: 'Low truss', y: -2.2, z: 2.1, reach: 3.9 },
   { name: 'Front truss', y: 4, z: 5.8, reach: 2.6 },
   { name: 'Floor', y: -2.4, z: 0.2, reach: 4.2 },
 ];
@@ -36,6 +37,12 @@ export function attrsOf(channels) {
     r: colour, g: colour, b: colour, gobo: has('gobo'), zoom: has('zoom'),
   };
   return Object.keys(ATTRS).filter((attr) => can[attr]);
+}
+// How many parts of it light up by themselves, as on an LED bar. QLC+'s library says so for most types.
+// For the others it is how often the colours come back in the channel list.
+export function pixelsOf({ channels, pixels }) {
+  const count = (role) => channels.filter(([, r]) => r === role).length;
+  return pixels ?? Math.max(1, Math.min(...['r', 'g', 'b'].map(count)), Math.min(...['c', 'm', 'y'].map(count)));
 }
 export function notYet(channels) {
   return NOT_YET.filter((role) => channels.some(([, r]) => r === role)).map((role) => ROLES[role]);
@@ -135,15 +142,17 @@ export function patchCommands({ state, remember }) {
     state.show.types ??= [];
     if (type.id) return state.show.types.find((t) => t.id === type.id);
     const { maker = '', model, mode = '', channels, own = false } = type;
-    const same = state.show.types.find((t) => t.maker === maker && t.model === model && t.mode === mode && JSON.stringify(t.channels) === JSON.stringify(channels));
+    const pixels = pixelsOf(type);
+    const same = state.show.types.find((t) => t.maker === maker && t.model === model && t.mode === mode && pixelsOf(t) === pixels && JSON.stringify(t.channels) === JSON.stringify(channels));
     if (same) return same;
     const id = Math.max(0, ...state.show.types.map((t) => t.id)) + 1;
-    state.show.types.push({ id, maker, model, mode, channels, own });
+    state.show.types.push({ id, maker, model, mode, channels, pixels, own });
     return state.show.types.at(-1);
   }
   function giveType(fixture, type) {
     fixture.type = type.id;
     fixture.attrs = attrsOf(type.channels);
+    fixture.pixels = pixelsOf(type);
     fixture.kind = kindOf(fixture.attrs, fixture.pos);
   }
   const dropUnusedTypes = () => {
@@ -210,7 +219,8 @@ export function patchCommands({ state, remember }) {
       remember();
       const swap = (list) => list.map((one) => (one === id ? to : one));
       get(id).id = to;
-      for (const g of state.show.groups) g.fixtures = swap(g.fixtures);
+      for (const g of [...state.show.groups, ...state.show.presets]) if (g.fixtures) g.fixtures = swap(g.fixtures);
+      for (const run of Object.values(state.toggles)) run.ids = swap(run.ids);
       state.selection = swap(state.selection);
       for (const values of everyValues()) {
         if (!(id in values)) continue;
@@ -265,11 +275,18 @@ export function patchCommands({ state, remember }) {
       f.kind = kindOf(f.attrs, f.pos);
     },
 
+    // A bar that hangs the other way round
+    patchFlip({ ids, flip }) {
+      remember();
+      for (const id of ids) get(id).flip = flip;
+    },
+
     patchRemove({ ids }) {
       remember();
       const gone = new Set(ids);
       state.show.fixtures = state.show.fixtures.filter((f) => !gone.has(f.id));
-      for (const g of state.show.groups) g.fixtures = g.fixtures.filter((id) => !gone.has(id));
+      for (const g of [...state.show.groups, ...state.show.presets]) if (g.fixtures) g.fixtures = g.fixtures.filter((id) => !gone.has(id));
+      for (const run of Object.values(state.toggles)) run.ids = run.ids.filter((id) => !gone.has(id));
       state.selection = state.selection.filter((id) => !gone.has(id));
       for (const values of everyValues()) for (const id of ids) delete values[id];
       dropUnusedTypes();

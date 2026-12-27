@@ -23,7 +23,7 @@ test('command line picks fixtures and sets levels', () => {
   type('at -30');
   assert.equal(look(106).dim, 70);
   type('101 thru');
-  assert.equal(engine.state.selection.length, 8);
+  assert.equal(engine.state.selection.length, 12);
   assert.match(type('99'), /no fixture 99/);
   assert.match(type('1 at 200'), /0 to 100/);
   assert.match(type('banana'), /not a command/);

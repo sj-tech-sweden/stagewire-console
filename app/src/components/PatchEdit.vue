@@ -28,6 +28,7 @@
         :model-value="one.pos[i]" @update:model-value="(value) => change('patchMove', { id: one.id, [axis.id]: value })"
       />
     </div>
+    <q-checkbox v-if="fixtures.some((f) => f.pixels > 1)" label="Turned around: the first pixel is to the right" :model-value="fixtures.every((f) => f.flip)" @update:model-value="(flip) => change('patchFlip', { ids, flip })" />
     <q-btn no-caps flat color="primary" icon="open_with" class="form__left" @click="emit('arrange')">Drag them on the stage instead</q-btn>
 
     <template v-if="changing">
@@ -74,7 +75,7 @@ const shared = (key) => (fixtures.value.every((f) => f[key] === fixtures.value[0
 const channels = computed(() => (one.value && typeIn(state.show, one.value)?.channels) || []);
 const typeText = computed(() => {
   const found = typeIn(state.show, one.value);
-  return found ? `${typeName(found)}${found.mode ? `, ${found.mode}` : ''}` : 'No type';
+  return found ? `${typeName(found)}${found.mode ? `, ${found.mode}` : ''}${one.value.pixels > 1 ? `, ${one.value.pixels} pixels` : ''}` : 'No type';
 });
 const driven = (role) => role && !['wheel', 'focus', 'prism'].includes(role);
 

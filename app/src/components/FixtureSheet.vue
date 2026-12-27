@@ -20,7 +20,8 @@
 <script setup>
 import { computed } from 'vue';
 import { frame, pickedIds, rgb, run, state } from '../useConsole.js';
-import { ATTRS, FX, FX_ATTRS, has } from '../engine/rig.js';
+import { ATTRS, FX_ATTRS, has } from '../engine/rig.js';
+import { FX } from '../engine/effects.js';
 
 const columns = [
   { id: 'dim', name: 'Dimmer' }, { id: 'r', name: 'Colour' }, { id: 'pan', name: 'Pan' }, { id: 'tilt', name: 'Tilt' },

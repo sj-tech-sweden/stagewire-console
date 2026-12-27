@@ -23,6 +23,18 @@ engine is only proven by tests. The two are not connected.
 `src/engine/` holds the console's rules behind two calls, `run(command, args)` and `output()`. The
 rules will move into the C++ engine; the screen, and later a Companion module, keep the same calls.
 
+## Presets, effects and buttons
+
+- A **preset** goes to the selected fixtures, or to fixtures of its own. A **look** holds different
+  colours, positions and effects per fixture and needs no selection.
+- An **effect** is a preset too, so changing it changes every cue that uses it. A pool button can set
+  values, be a toggle, or be on while it is held.
+- **Pixels:** on an LED bar an effect can run through all the pixels of all the bars, do the same on
+  every bar, or treat a bar as one light. Picking single pixels by hand is not possible yet.
+- **Fade times** are kept per kind of value, in seconds or in beats that follow the tempo. They can be
+  set from presets or from a fader.
+- Each **executor** has a fader and three buttons that can be set up (`app/src/engine/desk.js`).
+
 ## The engine
 
     python3 engine/test.py

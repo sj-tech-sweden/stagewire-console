@@ -1,0 +1,254 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createEngine } from '../src/engine/engine.js';
+import { demoShow } from '../src/engine/demo.js';
+import { applyEffects, FX, newEffect } from '../src/engine/effects.js';
+import { buttonsOf, faderOf } from '../src/engine/desk.js';
+import { readShow } from '../src/engine/show.js';
+import { inOther, stepTime, timeAt, timeFader, timeText } from '../src/engine/time.js';
+
+function setup() {
+  let time = 100;
+  const engine = createEngine(demoShow(), { now: () => time });
+  return {
+    engine, run: engine.run, state: engine.state,
+    wait: (s) => { for (let left = s; left > 0.0001; left -= 0.05) { time += Math.min(0.05, left); engine.tick(); engine.output(); } },
+    look: (id) => engine.output().out[id],
+    preset: (type, name) => engine.state.show.presets.find((p) => p.type === type && p.name === name),
+    exec: (id) => engine.state.show.executors.find((x) => x.id === id),
+  };
+}
+
+test('a colour fades in the time that is set, and follows the tempo', () => {
+  const { run, wait, look, preset, state } = setup();
+  run('bpm', { value: 120 });
+  run('setFade', { of: 'colour', time: { beats: 4 } }); // 2 seconds
+  run('select', { ids: [1], mode: 'only' });
+  run('pressPreset', { id: preset('colour', 'Red').id });
+  assert.equal(Math.round(look(1).g), 255);
+  wait(1);
+  assert.ok(Math.abs(look(1).g - 127.5) < 2);
+  wait(1);
+  assert.equal(Math.round(look(1).g), 0);
+  run('bpm', { value: 60 }); // now 4 seconds
+  run('pressPreset', { id: preset('colour', 'White').id });
+  wait(2);
+  assert.ok(Math.abs(look(1).g - 127.5) < 2);
+  run('pressPreset', { id: preset('dimmer', 'Full').id }); // has no fade
+  assert.equal(look(1).dim, 100);
+  // what is stored is where it is going, not where it is
+  run('storePreset', { type: 'colour', name: 'Kept' });
+  assert.equal(state.show.presets.at(-1).any.g, 255);
+});
+
+test('a preset can have its own fade and its own fixtures', () => {
+  const { run, wait, look, preset } = setup();
+  const red = preset('colour', 'Red').id;
+  assert.match(run('pressPreset', { id: red }), /Select fixtures/);
+  run('setPreset', { id: red, fixtures: [5, 6], fade: 2 });
+  run('select', { ids: [1], mode: 'only' });
+  assert.equal(run('pressPreset', { id: red }), undefined);
+  wait(1);
+  assert.ok(Math.abs(look(5).b - 127.5) < 3);
+  assert.equal(look(1).b, 255);
+  run('setPreset', { id: red, fade: null, fixtures: null });
+  run('clearAll');
+  assert.match(run('pressPreset', { id: red }), /Select fixtures/);
+});
+
+test('an effect button goes on and off, and a changed effect changes everywhere', () => {
+  const { run, wait, look, preset, state } = setup();
+  const chase = preset('effect', 'Chase').id;
+  run('select', { ids: [1, 2, 3, 4], mode: 'only' });
+  run('set', { attr: 'dim', value: 100 });
+  run('pressPreset', { id: chase });
+  wait(0.05);
+  const lit = () => [1, 2, 3, 4].map((id) => Math.round(look(id).dim));
+  assert.equal(lit().filter((d) => d === 100).length, 1);
+  assert.equal(state.programmer[1].fxDim, undefined); // the button runs by itself
+  run('setEffect', { id: chase, size: 50 });
+  assert.equal(lit().filter((d) => d === 50).length, 3);
+  run('setEffect', { id: chase, block: 2 });
+  assert.equal(lit().filter((d) => d === 100).length, 2);
+  assert.match(run('setEffect', { id: chase, shape: 'circle' }), /new effect/);
+  run('pressPreset', { id: chase });
+  wait(0.05);
+  assert.deepEqual(lit(), [100, 100, 100, 100]);
+  assert.deepEqual(state.toggles, {});
+});
+
+test('buttons can be on while held, or set values that can be stored', () => {
+  const { run, wait, look, preset, state, exec } = setup();
+  const blue = preset('colour', 'Blue').id;
+  run('setPreset', { id: blue, button: 'hold', fixtures: [1] });
+  run('pressPreset', { id: blue });
+  assert.equal(look(1).r, 0);
+  run('pressPreset', { id: blue, down: false });
+  wait(0.05);
+  assert.equal(look(1).r, 255);
+  const wave = preset('effect', 'Wave').id;
+  run('setPreset', { id: wave, button: 'select' });
+  run('select', { ids: [1, 2], mode: 'only' });
+  run('pressPreset', { id: wave });
+  assert.deepEqual(state.programmer[2].fxDim, { p: wave, i: 1, n: 2 });
+  run('storeCue', { exec: 12, name: 'Wave' });
+  assert.equal(exec(12).cues[0].values[1].fxDim.p, wave);
+  run('pressPreset', { id: wave });
+  assert.deepEqual(state.programmer, {});
+});
+
+test('a look brings its fixtures, colours and effects with one tap', () => {
+  const { run, wait, look, preset, state } = setup();
+  run('select', { ids: [1, 2, 3, 4], mode: 'only' });
+  run('pressPreset', { id: preset('colour', 'Red').id });
+  run('pressPreset', { id: preset('dimmer', 'Full').id });
+  run('pressPreset', { id: preset('effect', 'Chase').id });
+  run('select', { ids: [101, 102], mode: 'only' });
+  run('pressPreset', { id: preset('colour', 'Blue').id });
+  run('pressPreset', { id: preset('effect', 'Circle').id });
+  assert.equal(run('storeLook', { name: 'Mine' }), undefined);
+  run('clearAll');
+  run('togglesOff');
+  wait(0.1);
+  const mine = state.show.presets.at(-1);
+  assert.equal(look(1).dim, 0);
+  assert.equal(run('pressPreset', { id: mine.id }), undefined); // nothing is selected
+  wait(0.3);
+  assert.equal([1, 2, 3, 4].filter((id) => look(id).dim === 100).length, 1);
+  assert.deepEqual([look(1).g, look(101).r], [0, 0]);
+  assert.notEqual(look(101).pan, look(101).base.pan);
+  // it is linked, and can go in a cue and outlive its presets
+  run('setPreset', { id: preset('colour', 'Red').id, any: { r: 200, g: 10, b: 10 } });
+  assert.equal(look(1).r, 200);
+  run('storeCue', { exec: 12, name: 'Look' });
+  run('remove', { kind: 'presets', id: preset('colour', 'Red').id });
+  run('remove', { kind: 'presets', id: mine.id });
+  run('go', { exec: 12 });
+  wait(2.1);
+  assert.equal(look(1).r, 200);
+  assert.equal([1, 2, 3, 4].filter((id) => look(id).dim === 100).length, 1);
+});
+
+test('a fader can be a fade time or the speed of effects, and its buttons can change', () => {
+  const { run, wait, look, state, exec } = setup();
+  assert.match(run('setExec', { exec: 1, kind: 'fade' }), /has cues/);
+  run('setExec', { exec: 12, kind: 'fade', of: 'position' });
+  run('fader', { exec: 12, value: 50 });
+  assert.equal(state.show.fades.position, 2.5);
+  assert.equal(faderOf(state, exec(12)).text, '2.5 s');
+  run('press', { exec: 12, button: 0 }); // to beats
+  assert.deepEqual(state.show.fades.position, { beats: 4 });
+  run('fader', { exec: 12, value: 100 });
+  assert.deepEqual(state.show.fades.position, { beats: 32 });
+  run('press', { exec: 12, button: 1 });
+  assert.equal(timeText(state.show.fades.position), 'Snap');
+  assert.match(run('storeCue', { exec: 12 }) ?? '', /empty/);
+  run('setExec', { exec: 1, buttons: ['toggle', 'temp', 'none'] });
+  run('press', { exec: 1, button: 0 });
+  assert.equal(state.running[1].off, false);
+  run('press', { exec: 1, button: 0 });
+  wait(1.1);
+  assert.equal(state.running[1], undefined);
+  run('press', { exec: 1, button: 1 });
+  wait(1);
+  assert.ok(look(201).dim > 35 && look(201).dim < 45);
+  run('press', { exec: 1, button: 1, down: false });
+  wait(2.1);
+  assert.equal(state.running[1], undefined);
+  run('remove', { kind: 'executors', id: 12 });
+  assert.deepEqual(buttonsOf(exec(12)), ['go', 'off', 'flash']);
+});
+
+test('a change of speed does not make an effect jump', () => {
+  const { run, wait, look } = setup();
+  run('go', { exec: 4 });
+  wait(2.3);
+  const before = look(101).pan;
+  run('effectSpeed', { value: 100 });
+  assert.ok(Math.abs(look(101).pan - before) < 0.01);
+  run('setExec', { exec: 4, fader: 'speed' });
+  wait(0.05);
+  run('fader', { exec: 4, value: 0 });
+  assert.equal(faderOf({ ...{ show: {} } }, { fader: 'speed', speed: 0 }).text, '0.25×');
+});
+
+test('every shape stays in range, in every direction', () => {
+  for (const shape of Object.keys(FX)) {
+    for (const dir of ['forward', 'back', 'bounce']) {
+      for (const more of [{}, { mirror: true }, { block: 3 }, { spread: 0 }]) {
+        for (let k = 0; k < 40; k++) {
+          for (let i = 0; i < 7; i++) {
+            const o = { dim: 80, pan: 0, tilt: 0, r: 10, g: 20, b: 30, [FX[shape].attr]: { ...newEffect(shape), dir, ...more, i, n: 7 } };
+            applyEffects(o, () => k * 0.13);
+            assert.ok(o.dim >= 0 && o.dim <= 80 && Math.abs(o.pan) <= 25 && Math.abs(o.tilt) <= 25, shape);
+            for (const c of 'rgb') assert.ok(o[c] >= 0 && o[c] <= 255, shape);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('times go from fader to text and between seconds and beats', () => {
+  assert.equal(timeText(timeAt(100, false)), '10 s');
+  assert.equal(timeText({ beats: 0.5 }), '½ beat');
+  for (const time of [0, 0.4, 2.5, { beats: 1 }, { beats: 16 }]) assert.deepEqual(timeAt(timeFader(time), typeof time !== 'number'), time);
+  assert.deepEqual(inOther(2, 120), { beats: 4 });
+  assert.equal(inOther({ beats: 4 }, 120), 2);
+  assert.deepEqual(stepTime({ beats: 0.25 }, -1, 0.1), { beats: 0.25 });
+});
+
+test('a show from before this opens with its effects as they were', () => {
+  const old = demoShow();
+  delete old.fades;
+  old.presets = old.presets.filter((p) => !['effect', 'time', 'look'].includes(p.type));
+  old.presets.push({ id: 99, type: 'effect', name: 'Mine', values: { 1: { fxDim: { shape: 'chase', size: 80, rate: 2, spread: 1, i: 0, n: 2 } } } });
+  old.executors[3].cues[0].values = { 101: { fxPos: { fx: { shape: 'circle', size: 25, rate: 1, spread: 1, i: 0, n: 1 } } } };
+  const show = readShow(JSON.parse(JSON.stringify(old)), demoShow);
+  assert.deepEqual(show.executors[3].cues[0].values[101].fxPos.fx.time, { beats: 4 });
+  assert.deepEqual(show.presets.find((p) => p.id === 99).any.fxDim.time, { beats: 2 });
+  assert.ok(show.presets.some((p) => p.type === 'time'));
+  assert.equal(new Set(show.presets.map((p) => p.id)).size, show.presets.length);
+  const engine = createEngine(show, { now: () => 5 });
+  engine.run('go', { exec: 4 });
+  assert.ok(engine.output().out[101].fxPos);
+});
+
+test('effects run along the pixels of LED bars', () => {
+  const { run, wait, look, preset, state } = setup();
+  const runner = preset('effect', 'Runner').id;
+  const lit = () => [301, 302, 303, 304].map((id) => look(id).pixels.map((p) => (p.dim > 50 ? 1 : 0)).join(''));
+  run('select', { ids: [301, 302, 303, 304], mode: 'only' });
+  run('set', { attr: 'dim', value: 100 });
+  assert.deepEqual(lit(), Array(4).fill('11111111'));
+  run('setEffect', { id: runner, width: 0, time: 32 });
+  run('pressPreset', { id: runner });
+  wait(0.05);
+  assert.deepEqual(lit(), ['10000000', '00000000', '00000000', '00000000']);
+  wait(9.4);
+  assert.deepEqual(lit(), ['00000000', '01000000', '00000000', '00000000']);
+  assert.equal(look(302).dim, 12.5); // the fixture itself shows the average
+  run('setEffect', { id: runner, over: 'each' });
+  assert.deepEqual(lit(), Array(4).fill('00100000'));
+  run('patchFlip', { ids: [301], flip: true });
+  assert.deepEqual(lit()[0], '00000100');
+  run('setEffect', { id: runner, over: 'whole' });
+  assert.deepEqual(lit(), ['00000000', '11111111', '00000000', '00000000']);
+  // together with fixtures that have no pixels
+  run('togglesOff');
+  wait(0.1);
+  run('setEffect', { id: runner, over: 'line', time: 10 });
+  run('select', { ids: [1, 301], mode: 'only' });
+  run('set', { attr: 'dim', value: 100 });
+  run('pressPreset', { id: runner });
+  const count = () => (look(1).dim > 50 ? 1 : 0) + look(301).pixels.filter((p) => p.dim > 50).length;
+  for (let i = 0; i < 9; i++) { wait(1.1); assert.equal(count(), 1); }
+  // colours per pixel, and a cue that keeps its place in the line when the type changes
+  run('pressPreset', { id: preset('effect', 'Rainbow').id });
+  assert.equal(new Set(look(301).pixels.map((p) => `${p.r} ${p.g} ${p.b}`)).size, 8);
+  run('storeCue', { exec: 12, name: 'Bars' });
+  const type = state.show.types.find((t) => t.pixels === 8);
+  run('patchType', { ids: [301], type: { model: 'Four', channels: type.channels.slice(0, 12) } });
+  assert.equal(state.show.fixtures.find((f) => f.id === 301).pixels, 4);
+  assert.equal(look(301).pixels.length, 4);
+});

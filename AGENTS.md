@@ -8,6 +8,9 @@
   the C++ engine and a Companion module can take over behind it. Add rules and their tests there.
 - **Values are latest-wins, on dimmers too.** QLC+ mixes colours highest-wins, so the console needs its
   own layer on top (see `Layer` in `engine/output-test/main.cpp`).
+- **Entries are links.** Cues, looks and the programmer hold `{ p }`, a link to a preset, so a changed preset
+  changes them all. Effects also keep the place of the fixture in the row, in pixels too (`placesOf`).
+- **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).
 - **StageWire is optional.** Everything about the rig can be made and changed in the console (`app/src/engine/patch.js`).
 - **Layouts** are split trees (`app/src/layout.js`): windows can't overlap or leave holes. They are kept
   per computer, apart from the show.

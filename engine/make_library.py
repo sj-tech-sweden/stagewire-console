@@ -2,7 +2,8 @@
 
   python3 engine/make_library.py
 
-One line per fixture: [maker, model, kind, [[mode, [channel, ...]], ...], [[channel name, role], ...]].
+One line per fixture: [maker, model, kind, [[mode, [channel, ...], pixels], ...], [[channel name, role], ...]].
+Pixels is how many parts light up by themselves, and is only there when QLC+ says that it is more than one.
 A role says which of the console's values drives the channel. Only the names and the order of the
 channels are taken, not what every value of a channel does: the engine reads that from QLC+ itself.
 """
@@ -58,6 +59,12 @@ def role(channel):
     return GROUPS.get(kind, "")
 
 
+def pixels(mode, roles):
+    """Heads that share all their channels are one light, and a head without light is none."""
+    heads = {tuple(sorted(int(c.text) for c in head.findall(NS + "Channel"))) for head in mode.findall(NS + "Head")}
+    return sum(any(i < len(roles) and (roles[i] == "dim" or roles[i] in COLOURS.values()) for i in head) for head in heads)
+
+
 rows = []
 for path in sorted(fixtures.glob("*/*.qxf")):
     root = ET.parse(path).getroot()
@@ -67,7 +74,9 @@ for path in sorted(fixtures.glob("*/*.qxf")):
     for mode in root.findall(NS + "Mode"):
         inside = sorted(mode.findall(NS + "Channel"), key=lambda c: int(c.get("Number")))
         if inside:
-            modes.append([mode.get("Name"), [index[c.text] for c in inside]])
+            order = [index[c.text] for c in inside]
+            count = pixels(mode, [role(channels[i]) for i in order])
+            modes.append([mode.get("Name"), order] + ([count] if count > 1 else []))
     if modes:
         rows.append([root.findtext(NS + "Manufacturer"), root.findtext(NS + "Model"), root.findtext(NS + "Type"),
                      modes, [[c.get("Name"), role(c)] for c in channels]])

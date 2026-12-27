@@ -16,6 +16,7 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     const small = width < 900;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: small, isMobile: small });
     const page = await context.newPage();
+    page.setDefaultTimeout(8000);
     page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
     page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(`${name}: ${m.text()}`));
     const shot = (what) => shots && page.screenshot({ path: `${shots}/${name}-${what}.png` });
@@ -134,16 +135,16 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     const small44 = await page.$$eval('button', (all) => all.filter((b) => b.offsetWidth && (b.offsetWidth < 28 || b.offsetHeight < 28)).map((b) => b.ariaLabel || b.innerText));
     assert.deepEqual(small44, [], `${name}: too small to hit`);
     if (!small) {
-      const tab = (label) => page.locator('.layouts__list button', { hasText: label });
+      const layout = (label) => page.locator('.layouts__list button', { hasText: label });
       for (const label of ['Pools', 'Program', 'Playback']) {
-        await tab(label).click();
+        await layout(label).click();
         await page.waitForTimeout(250);
         await shot(`9-${label.toLowerCase()}`);
         const cut = await page.$$eval('.window', (all) => all.filter((w) => w.offsetWidth < 60 || w.offsetHeight < 40).length);
         assert.equal(cut, 0, `${name} ${label}: a window is too small`);
       }
       // make a copy, change it, and get it back after a restart
-      await tab('Playback').click();
+      await layout('Playback').click();
       const change = page.getByRole('button', { name: 'Change this layout' });
       await change.click();
       await page.getByRole('button', { name: 'Make a copy' }).click();
@@ -177,8 +178,73 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       await windows.nth(0).getByRole('button', { name: 'Remove this window' }).click();
       await page.getByRole('button', { name: 'Cancel' }).click();
       assert.equal(await windows.count(), 4);
-      await tab('Busk').click();
+      await layout('Busk').click();
     }
+    // a look needs no selection; effects are toggles that can be edited; faders and buttons can be chosen
+    const cell = (label) => page.locator('.presets .cell', { hasText: label });
+    const tab = (label) => press(page.locator('.types button', { hasText: label }));
+    const pick = async (field, option) => {
+      await press(page.locator('.q-dialog').getByRole('combobox', { name: field }));
+      await press(page.locator('.q-menu .q-item', { hasText: option }));
+      await page.locator('.q-menu').waitFor({ state: 'detached' });
+    };
+    const empty = async () => { while (await clear.isEnabled()) { await press(clear); await page.waitForTimeout(50); } };
+    const closed = () => page.locator('.q-dialog').waitFor({ state: 'detached' });
+    const lit = (locator) => locator.evaluate((e) => e.ariaPressed === 'true');
+    await empty();
+    await part('Presets');
+    await tab('Looks');
+    await press(cell('Fire'));
+    await page.waitForTimeout(150);
+    assert.equal(await lit(cell('Fire')), true);
+    await shot('14-looks');
+    await press(cell('Fire'));
+    await page.waitForTimeout(150);
+    assert.equal(await lit(cell('Fire')), false);
+    // an effect runs along the pixels of the LED bars
+    await press(cell('Pixel run'));
+    await page.waitForTimeout(200);
+    const colours = await mark(301).locator('rect').evaluateAll((all) => new Set(all.map((r) => r.getAttribute('fill'))).size);
+    assert.ok(colours > 6, `${name}: ${colours} colours on a bar`);
+    await shot('14-pixels');
+    await press(cell('Pixel run'));
+    await part('Groups');
+    await press(page.locator('.groups .cell', { hasText: 'Truss pars' }));
+    await part('Presets');
+    await tab('Effects');
+    await press(cell('Chase'));
+    await page.waitForTimeout(150);
+    assert.equal(await lit(cell('Chase')), true);
+    await press(page.getByRole('button', { name: 'Edit', exact: true }));
+    await press(cell('Chase'));
+    await page.waitForTimeout(400);
+    await page.locator('.q-dialog').getByLabel('Name', { exact: true }).fill('Slow chase');
+    await pick('Direction', 'Backwards');
+    await press(page.locator('.q-dialog').getByText('It has its own fixtures', { exact: false }));
+    await shot('15-effect');
+    await press(page.locator('.q-dialog').getByRole('button', { name: 'Done' }));
+    await closed();
+    await press(cell('Slow chase'));
+    await empty();
+    await press(cell('Slow chase'));
+    await page.waitForTimeout(150);
+    assert.equal(await lit(cell('Slow chase')), true, `${name}: an effect with its own fixtures needs no selection`);
+    await press(cell('Slow chase'));
+    await tab('Fades');
+    await press(cell('4 beats'));
+    await page.waitForTimeout(100);
+    assert.match(await page.locator('.presets').innerText(), /Colour\s+4 beats/);
+    await shot('16-fades');
+    await part('Faders');
+    await press(page.getByRole('button', { name: 'Next page' }));
+    await press(page.locator('.exec').nth(3).locator('.exec__head'));
+    await pick('What it is', 'Fade time');
+    await pick('Middle', 'Tap tempo');
+    await shot('17-buttons');
+    await press(page.locator('.q-dialog').getByRole('button', { name: 'Done' }));
+    await closed();
+    assert.match(await page.locator('.exec').nth(3).innerText(), /fade/i);
+    await press(page.getByRole('button', { name: 'Previous page' }));
     // a new show, patched without StageWire
     const more = async (item) => {
       await press(page.getByRole('button', { name: 'More' }));
@@ -242,14 +308,14 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await more('Load the demo show');
     await press(page.getByRole('button', { name: 'Load demo' }));
     await page.waitForTimeout(200);
-    assert.equal(await page.locator('.mark').count(), 16);
+    assert.equal(await page.locator('.mark').count(), 20);
     await page.locator('input[type=file]').setInputFiles({ name: 'my.console.json', mimeType: 'application/json', buffer: require('node:fs').readFileSync(saved) });
     await press(page.getByRole('button', { name: 'Open', exact: true }));
     await page.waitForTimeout(200);
     assert.equal(await page.locator('.mark').count(), 5);
     await press(page.getByRole('button', { name: 'Undo' }));
     await page.waitForTimeout(100);
-    assert.equal(await page.locator('.mark').count(), 16);
+    assert.equal(await page.locator('.mark').count(), 20);
 
     if (name === 'desktop') {
       await page.getByRole('button', { name: 'More' }).click();
@@ -270,4 +336,4 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
   }
   await browser.close();
   assert.deepEqual(problems, []);
-})().catch((e) => { console.error(e.message.slice(0, 1500)); process.exit(1); });
+})().catch((e) => { console.error(e.stack.slice(0, 1500)); process.exit(1); });

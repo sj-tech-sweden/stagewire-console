@@ -23,6 +23,7 @@
 
     <p v-if="type" class="note">
       The console controls {{ controls || 'nothing on it yet' }}.
+      <template v-if="pixels > 1">It has {{ pixels }} pixels, and effects can run along them.</template>
       <template v-if="missing.length">It can’t control {{ list(missing) }} yet.</template>
     </p>
   </div>
@@ -32,7 +33,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import EcSelect from '@sj-tech-sweden/ui/vue/EcSelect.vue';
 import { libraryModes, libraryOptions } from '../library.js';
-import { attrsOf, notYet, ROLES, typeName } from '../engine/patch.js';
+import { attrsOf, notYet, pixelsOf, ROLES, typeName } from '../engine/patch.js';
 import { state } from '../useConsole.js';
 
 const type = defineModel({ type: Object, default: null });
@@ -68,5 +69,6 @@ const controls = computed(() => {
   const names = [['dim', 'dimmer'], ['r', 'colour'], ['pan', 'position'], ['gobo', 'gobo'], ['zoom', 'zoom'], ['strobe', 'strobe']].filter(([a]) => can.includes(a));
   return names.length ? list(names.map(([, name]) => name)) : '';
 });
+const pixels = computed(() => pixelsOf(type.value));
 const missing = computed(() => notYet(type.value.channels));
 </script>

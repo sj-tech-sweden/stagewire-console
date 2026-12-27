@@ -3,7 +3,10 @@
 // The same rules move into the C++ engine on top of QLC+, and the screen keeps talking to it through
 // `run(command, args)` and `output()`.
 
-import { ATTRS, FX, FX_ATTRS, has, typeOf } from './rig.js';
+import { ATTRS, FX_ATTRS, has, typeOf } from './rig.js';
+import { applyEffects, FX, newEffect, placesOf } from './effects.js';
+import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, kindOfExec, speedAt } from './desk.js';
+import { inOther, seconds, timeAt } from './time.js';
 import { patchCommands } from './patch.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -19,9 +22,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     selection: [], // fixture ids, in the order they were picked
     programmer: {}, // fixture id -> attribute -> entry
     running: {}, // executor id -> { cue, prev, start, fade, order, off, flash }
+    toggles: {}, // preset id -> { ids, start, fade, order, off }: buttons in the pools that are on
     master: 100,
     blackout: false,
     bpm: 120,
+    speed: 50, // of all effects, as a fader: 50 is normal
+    size: 100,
     canUndo: false,
   };
   const state = wrap(raw);
@@ -30,6 +36,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   let beat = 0;
   let last = now();
   let tapped = [];
+  const clocks = {}; // how many rounds every running effect has made
+  const moves = {}; // values in the programmer that are still on their way
 
   // ── Look things up ──
   const fixture = (id) => state.show.fixtures.find((f) => f.id === id);
@@ -39,13 +47,27 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   // An entry is { v } for a value, { p } for a link to a preset, { fx } for an effect, or null for
   // "nothing from here on". A link is read when it is used, so a changed preset changes every cue.
+  // A link to an effect also has the place of the fixture and how many there are, see effects.js.
   function read(entry, fixtureId, attr) {
     if (!entry) return undefined;
-    if (entry.p) {
-      const found = raw.show.presets.find((p) => p.id === entry.p);
-      return found?.values[fixtureId]?.[attr] ?? found?.any?.[attr];
+    if (!entry.p) return entry.fx ?? entry.v;
+    const found = raw.show.presets.find((p) => p.id === entry.p);
+    // a look holds entries of its own, which can be links to other presets
+    if (found?.type === 'look') return read(found.values[fixtureId]?.[attr], fixtureId, attr);
+    const value = found?.values[fixtureId]?.[attr] ?? found?.any?.[attr];
+    return value && attr in FX_ATTRS ? { ...value, i: entry.i ?? 0, n: entry.n ?? 1, at: entry.at, of: entry.of, px: entry.px, id: entry.p } : value;
+  }
+
+  // The links that a preset gives to these fixtures. An effect counts only the ones that can do it.
+  function linksTo(found, ids) {
+    const out = {};
+    const attrs = (id) => Object.keys(found.values[id] ?? found.any ?? {});
+    for (const attr of new Set(ids.flatMap(attrs))) {
+      const able = ids.filter((id) => fixture(id) && attrs(id).includes(attr) && has(fixture(id), attr));
+      const row = attr in FX_ATTRS ? placesOf(able.map(fixture)) : [];
+      able.forEach((id, i) => { (out[id] ??= {})[attr] = { p: found.id, ...row[i] }; });
     }
-    return entry.fx ?? entry.v;
+    return out;
   }
 
   // What a cue looks like with everything that tracks in from the cues before it.
@@ -67,7 +89,30 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     return from + (to - from) * t;
   }
 
-  function output(at = now()) {
+  // Everything that runs, in the order it was started. The last one is on top.
+  function layers(at, withToggles) {
+    const list = [];
+    for (const [id, run] of Object.entries(raw.running)) {
+      const exec = raw.show.executors.find((e) => e.id === +id);
+      if (!exec) continue;
+      list.push({
+        run, key: `x${id}`, target: run.off ? {} : tracked(exec, run.cue), before: run.prev ?? {},
+        level: run.flash ? 1 : exec.level / 100, speed: speedAt(exec.speed ?? 50), size: (exec.size ?? 100) / 100,
+      });
+    }
+    for (const [id, run] of withToggles ? Object.entries(raw.toggles) : []) {
+      const found = raw.show.presets.find((p) => p.id === +id);
+      if (!found) continue;
+      const links = linksTo(found, run.ids);
+      list.push({ run, key: `t${id}`, target: run.off ? {} : links, before: run.off ? links : {}, level: 1, speed: 1, size: 1 });
+    }
+    return list.sort((a, b) => a.run.order - b.run.order);
+  }
+
+  const progress = (run, at) => (run.fade > 0 ? clamp((at - run.start) / run.fade, 0, 1) : 1);
+
+  // settled: with the programmer's fades at their end. toggles: false leaves out the pool buttons.
+  function output(at = now(), { settled = false, toggles = true } = {}) {
     const out = {};
     const source = {};
     for (const f of raw.show.fixtures) {
@@ -76,18 +121,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       for (const attr of f.attrs) out[f.id][attr] = ATTRS[attr].def;
     }
 
-    const runs = Object.entries(raw.running).sort((a, b) => a[1].order - b[1].order);
-    for (const [id, run] of runs) {
-      const exec = raw.show.executors.find((e) => e.id === +id);
-      if (!exec) continue;
-      const level = run.flash ? 1 : exec.level / 100;
-      const t = run.fade > 0 ? clamp((at - run.start) / run.fade, 0, 1) : 1;
-      const target = run.off ? {} : tracked(exec, run.cue);
-      const before = run.prev ?? {};
+    for (const { run, key, target, before, level, speed, size } of layers(at, toggles)) {
+      const t = progress(run, at);
       const scale = (attr, value) => {
         if (value === undefined) return value;
         if (attr === 'dim') return value * level;
-        return attr in FX_ATTRS ? { ...value, amount: level } : value;
+        return attr in FX_ATTRS ? { ...value, amount: level * size, speed, by: speed === 1 ? '' : key } : value;
       };
       for (const f of raw.show.fixtures) {
         const a = before[f.id] ?? {};
@@ -108,48 +147,44 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         const value = read(entry, +id, attr);
         if (!out[id]) continue;
         source[id][attr] = 'programmer';
-        if (value !== undefined) out[id][attr] = value;
+        const move = settled ? null : moves[`${id} ${attr}`];
+        if (value !== undefined) out[id][attr] = move ? mix(attr, move.from, value, progress(move, at)) : value;
         else if (attr in FX_ATTRS) out[id][attr] = undefined;
       }
     }
 
     for (const f of raw.show.fixtures) {
       out[f.id].base = { ...out[f.id] };
-      applyEffects(out[f.id]);
-      out[f.id].level = raw.blackout ? 0 : (out[f.id].dim * raw.master) / 100;
+      applyEffects(out[f.id], roundsOf, f);
+      const shown = (dim) => (raw.blackout ? 0 : (dim * raw.master) / 100);
+      for (const pixel of out[f.id].pixels ?? []) pixel.level = shown(pixel.dim);
+      out[f.id].level = shown(out[f.id].dim);
     }
     return { out, source };
   }
 
-  function applyEffects(o) {
-    const phase = (fx) => (((beat * fx.rate) / 4 - (fx.i / fx.n) * fx.spread) % 1 + 1) % 1;
-    if (o.fxDim) {
-      const p = phase(o.fxDim);
-      const wave = o.fxDim.shape === 'chase' ? (p < Math.max(0.12, 1 / o.fxDim.n) ? 1 : 0) : 0.5 + 0.5 * Math.cos(p * 2 * Math.PI);
-      const depth = (o.fxDim.size / 100) * (o.fxDim.amount ?? 1);
-      o.dim *= 1 - depth + depth * wave;
-    }
-    if (o.fxPos) {
-      const p = phase(o.fxPos) * 2 * Math.PI;
-      const size = o.fxPos.size * (o.fxPos.amount ?? 1);
-      o.pan += Math.sin(p) * size * (o.fxPos.shape === 'circle' ? 0.8 : 1);
-      if (o.fxPos.shape === 'circle') o.tilt += Math.cos(p) * size * 0.35;
-    }
-    if (o.fxCol) {
-      const p = phase(o.fxCol);
-      const depth = (o.fxCol.size / 100) * (o.fxCol.amount ?? 1);
-      ['r', 'g', 'b'].forEach((c, i) => {
-        const h = (p * 6 + [0, 4, 2][i]) % 6;
-        const hue = 255 * clamp(Math.abs(h - 3) - 1, 0, 1);
-        o[c] = o[c] * (1 - depth) + hue * depth;
-      });
-    }
+  // Every effect counts its own rounds, so a change of speed goes on from where it is. A new one
+  // starts in step with the beat.
+  function roundsOf(fx) {
+    const { beats } = fx.time;
+    const key = `${fx.id ?? `${fx.shape} ${JSON.stringify(fx.time)}`} ${fx.by ?? ''}`;
+    clocks[key] ??= { rounds: beats ? beat / beats : 0 };
+    return Object.assign(clocks[key], { beats, seconds: beats ? 0 : fx.time, speed: fx.speed ?? 1, used: true }).rounds;
   }
 
   // Moves the effect clock on and drops executors that have finished fading out.
   function tick(at = now()) {
-    beat += (Math.min(at - last, 0.5) * state.bpm) / 60;
+    const passed = Math.min(at - last, 0.5);
+    const beats = (passed * state.bpm) / 60;
+    beat += beats;
     last = at;
+    for (const [key, clock] of Object.entries(clocks)) {
+      if (!clock.used) delete clocks[key];
+      else clock.rounds += (clock.beats ? beats / clock.beats : passed / Math.max(0.1, clock.seconds)) * clock.speed * speedAt(raw.speed);
+      clock.used = false;
+    }
+    for (const [key, move] of Object.entries(moves)) if (at >= move.start + move.fade) delete moves[key];
+    for (const [id, run] of Object.entries(state.toggles)) if (run.off && at >= run.start + run.fade) delete state.toggles[id];
     for (const [id, run] of Object.entries(state.running)) {
       if (run.off && at >= run.start + run.fade) delete state.running[id];
     }
@@ -165,6 +200,30 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   function put(id, attr, entry) {
     if (!state.programmer[id]) state.programmer[id] = {};
     state.programmer[id][attr] = entry;
+    delete moves[`${id} ${attr}`];
+  }
+
+  const fadeOf = (type, preset) => seconds(preset?.fade ?? state.show.fades[type === 'look' ? 'colour' : type] ?? 0, state.bpm);
+
+  // Puts entries in the programmer that go there in the fade time of their kind.
+  function putAll(values, preset) {
+    const { out } = output();
+    for (const [id, entries] of Object.entries(values)) {
+      for (const [attr, entry] of Object.entries(entries)) {
+        put(id, attr, entry);
+        const fade = fadeOf(typeOf(attr), preset);
+        if (fade > 0) moves[`${id} ${attr}`] = { from: out[id].base[attr], start: now(), fade };
+      }
+    }
+  }
+
+  // A pool button goes on or off. When it was still on its way it turns around from there.
+  function toggle(found, on, ids) {
+    const run = state.toggles[found.id];
+    const fade = fadeOf(found.type, found);
+    const done = run ? progress(run, now()) : 1;
+    if (on) state.toggles[found.id] = { ids: [...ids], start: now() - (run ? (1 - done) * fade : 0), fade, order: ++order, off: false };
+    else if (run && !run.off) Object.assign(run, { start: now() - (1 - done) * fade, fade, off: true });
   }
 
   function start(id, cue, fade) {
@@ -175,7 +234,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       cue,
       prev: run && !run.off ? tracked(exec, run.cue) : null,
       start: now(),
-      fade: fade ?? exec.cues[cue].fade,
+      fade: fade ?? seconds(exec.cues[cue].fade, state.bpm),
       // a running list keeps its place, one that starts goes on top
       order: run && !run.off ? run.order : ++order,
       off: false,
@@ -202,6 +261,15 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     return out;
   }
 
+  // For a cue: also what the pool buttons that are on hold, with the programmer on top.
+  function everythingHeld() {
+    const out = {};
+    const on = Object.entries(state.toggles).filter(([, run]) => !run.off).sort((a, b) => a[1].order - b[1].order);
+    const all = [...on.map(([id, run]) => linksTo(preset(+id), run.ids)), held()];
+    for (const values of all) for (const [id, entries] of Object.entries(values)) out[id] = { ...out[id], ...entries };
+    return out;
+  }
+
   const nextId = (list) => Math.max(0, ...list.map((item) => item.id)) + 1;
 
   const commands = {
@@ -212,6 +280,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       remember();
       for (const id of Object.keys(state.running)) delete state.running[id];
       state.show = next;
+      state.toggles = {};
       state.selection = [];
       state.programmer = {};
     },
@@ -235,7 +304,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
     set({ attr, value, quiet }) {
       if (!quiet) remember();
-      for (const f of selected()) if (has(f, attr)) put(f.id, attr, { v: clamp(value, ATTRS[attr].min, ATTRS[attr].max) });
+      const entry = () => ({ [attr]: { v: clamp(value, ATTRS[attr].min, ATTRS[attr].max) } });
+      putAll(Object.fromEntries(selected().filter((f) => has(f, attr)).map((f) => [f.id, entry()])));
     },
 
     // Turn an encoder: every selected fixture moves by the same amount from where it is.
@@ -249,39 +319,94 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const found = preset(id);
       if (!found) return;
       remember();
-      for (const f of selected()) {
-        const values = found.values[f.id] ?? found.any ?? {};
-        for (const attr of Object.keys(values)) if (has(f, attr)) put(f.id, attr, { p: id });
-      }
+      putAll(linksTo(found, fixturesOf(found) ?? state.selection), found);
     },
 
-    effect({ shape, size, rate, spread }) {
-      const attr = FX[shape].attr;
-      const able = selected().filter((f) => has(f, attr));
-      if (!able.length) return;
-      remember();
-      able.forEach((f, i) => put(f.id, attr, {
-        fx: { shape, size: size ?? (attr === 'fxPos' ? 25 : 100), rate: rate ?? 1, spread: spread ?? 1, i, n: able.length },
-      }));
-    },
-
-    // Size, speed or spread of the effects the selected fixtures run now.
-    effectNudge({ key, by, min, max }) {
-      const base = baseValues();
-      for (const f of selected()) {
-        for (const attr of Object.keys(FX_ATTRS)) {
-          const fx = base[f.id][attr];
-          if (!fx) continue;
-          const { amount, ...rest } = fx;
-          put(f.id, attr, { fx: { ...rest, [key]: clamp(Math.round((fx[key] + by) * 100) / 100, min, max) } });
+    // A button in a pool. Each one does what it was set up to do; `down` false is letting go of it.
+    pressPreset({ id, down = true, of = 'colour' }) {
+      const found = preset(id);
+      if (!found) return;
+      const how = howOf(found);
+      if (found.type === 'time') return down ? commands.setFade({ of: found.of ?? of, time: found.time }) : undefined;
+      if (how === 'select') {
+        if (!down) return;
+        const ids = fixturesOf(found) ?? state.selection;
+        if (!ids.length) return 'Select fixtures or a group first';
+        const links = linksTo(found, ids);
+        const pairs = Object.entries(links).flatMap(([fid, entries]) => Object.keys(entries).map((attr) => [fid, attr]));
+        if (!pairs.length) return `These fixtures can't do "${found.name}"`;
+        if (!['effect', 'look'].includes(found.type) || !pairs.every(([fid, attr]) => state.programmer[fid]?.[attr]?.p === id)) {
+          remember();
+          return putAll(links, found);
         }
+        // one that is there already goes off again
+        remember();
+        for (const [fid, attr] of pairs) delete state.programmer[fid][attr];
+        for (const [fid, entries] of Object.entries(state.programmer)) if (!Object.keys(entries).length) delete state.programmer[fid];
+        return;
+      }
+      const run = state.toggles[id];
+      const on = !!run && !run.off;
+      if (how === 'hold' ? !down : on && down) return toggle(found, false);
+      if (!down || on) return;
+      const ids = fixturesOf(found) ?? state.selection;
+      if (!ids.length) return `Select fixtures first, or give "${found.name}" fixtures of its own`;
+      if (!Object.keys(linksTo(found, ids)).length) return `These fixtures can't do "${found.name}"`;
+      toggle(found, true, ids);
+    },
+    togglesOff({ type } = {}) {
+      for (const id of Object.keys(state.toggles)) if (!type || preset(+id)?.type === type) toggle(preset(+id), false);
+    },
+
+    // How a pool button behaves: { name, button, fixtures, fade, of, time }
+    setPreset({ id, ...changes }) {
+      remember();
+      const found = preset(id);
+      if ('button' in changes) toggle(found, false);
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === null || value === undefined) delete found[key];
+        else found[key] = clone(value);
       }
     },
 
+    newEffect({ shape, name }) {
+      remember();
+      state.show.presets.push({ id: nextId(state.show.presets), type: 'effect', name: name || FX[shape].name, values: {}, any: { [FX[shape].attr]: newEffect(shape) } });
+    },
+    newTime({ name, time }) {
+      remember();
+      state.show.presets.push({ id: nextId(state.show.presets), type: 'time', name, time: clone(time), values: {} });
+    },
+    copyPreset({ id }) {
+      remember();
+      state.show.presets.push({ ...clone(preset(id)), id: nextId(state.show.presets), name: `${preset(id).name} copy` });
+    },
+    // Changes an effect everywhere it is used. The shape stays of the same kind, so cues keep working.
+    setEffect({ id, quiet, ...changes }) {
+      const found = preset(id);
+      const [attr] = Object.keys(found.any);
+      if (changes.shape && FX[changes.shape].attr !== attr) return 'Make a new effect for that';
+      if (!quiet) remember();
+      Object.assign(found.any[attr], changes);
+    },
+
+    // Takes effects off the selected fixtures, and every effect button that is on.
     effectOff() {
       remember();
-      for (const f of selected()) for (const attr of Object.keys(FX_ATTRS)) if (has(f, attr)) put(f.id, attr, null);
+      commands.togglesOff({ type: 'effect' });
+      const under = () => output(now(), { toggles: false }).out;
+      for (const f of selected()) for (const attr of Object.keys(FX_ATTRS)) if (state.programmer[f.id]) delete state.programmer[f.id][attr];
+      const left = under();
+      for (const f of selected()) for (const attr of Object.keys(FX_ATTRS)) if (left[f.id].base[attr]) put(f.id, attr, null);
+      for (const [fid, entries] of Object.entries(state.programmer)) if (!Object.keys(entries).length) delete state.programmer[fid];
     },
+
+    // How long new values of a kind take: seconds, or { beats }.
+    setFade({ of, time }) {
+      for (const type of of === 'all' ? FADES : [of]) state.show.fades[type] = clone(time);
+    },
+    effectSpeed({ value }) { state.speed = clamp(value, 0, 100); },
+    effectSize({ value }) { state.size = clamp(value, 0, 100); },
 
     // First press lets go of the selection, the next one of the values.
     clear() {
@@ -308,9 +433,61 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const count = executor(exec)?.cues.length ?? 0;
       if (run && !run.off) start(exec, (run.cue - 1 + count) % count);
     },
+    // Everything on an executor strip: what a button or fader does is set up per executor. A MIDI
+    // controller and Companion use the same two commands.
+    press({ exec, button, down = true }) {
+      const x = executor(exec);
+      const what = buttonsOf(x)[button];
+      if (!BUTTONS[what]?.hold && !down) return;
+      const run = state.running[exec];
+      const on = !!run && !run.off;
+      const fade = x.of === 'all' ? 'colour' : x.of;
+      return {
+        go: () => commands.go({ exec }),
+        back: () => commands.back({ exec }),
+        toggle: () => (on ? stop(exec) : start(exec, 0)),
+        off: () => stop(exec),
+        flash: () => commands.flash({ exec, down }),
+        temp: () => {
+          if (down && !on) {
+            start(exec, 0);
+            if (state.running[exec]) state.running[exec].borrowed = true;
+          } else if (!down && run?.borrowed) stop(exec, seconds(x.cues[run.cue].fade, state.bpm));
+        },
+        beats: () => commands.setFade({ of: x.of, time: inOther(state.show.fades[fade], state.bpm) }),
+        snap: () => commands.setFade({ of: x.of, time: typeof state.show.fades[fade] === 'number' ? 0 : { beats: 0 } }),
+        normal: () => (x.kind === 'speed' ? commands.effectSpeed({ value: 50 }) : commands.effectSize({ value: 100 })),
+        tap: () => commands.tap(),
+      }[what]?.();
+    },
+    fader({ exec, value }) {
+      const x = executor(exec);
+      const kind = kindOfExec(x);
+      const now_ = state.show.fades[x.of === 'all' ? 'colour' : x.of];
+      if (kind === 'fade') commands.setFade({ of: x.of, time: timeAt(clamp(value, 0, 100), typeof now_ !== 'number') });
+      else if (kind === 'speed') commands.effectSpeed({ value });
+      else if (kind === 'size') commands.effectSize({ value });
+      else if (x.fader === 'speed' || x.fader === 'size') x[x.fader] = clamp(value, 0, 100);
+      else commands.level({ exec, value });
+    },
+    // { kind, of, fader, buttons, name }
+    setExec({ exec, ...changes }) {
+      const x = executor(exec);
+      if (changes.kind && changes.kind !== 'cues' && x.cues.length) return `"${x.name}" has cues. Use an empty executor for this, or delete it first`;
+      remember();
+      if (changes.kind && changes.kind !== kindOfExec(x)) for (const key of ['buttons', 'of', 'fader']) delete x[key];
+      Object.assign(x, clone(changes));
+      if (kindOfExec(x) === 'fade') x.of ??= 'colour';
+      if (x.kind === 'cues') delete x.kind;
+      if ('fader' in changes) for (const key of ['speed', 'size']) if (x.fader !== key) delete x[key];
+    },
+
     goto({ exec, cue }) { start(exec, cue); },
     off({ exec, fade }) { stop(exec, fade); },
-    allOff() { for (const id of Object.keys(state.running)) stop(+id, 1); },
+    allOff() {
+      for (const id of Object.keys(state.running)) stop(+id, 1);
+      commands.togglesOff();
+    },
 
     flash({ exec, down }) {
       const run = state.running[exec];
@@ -345,7 +522,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       tapped = [...tapped.filter((t) => at - t < 6), at].slice(-6);
       if (tapped.length > 1 && at - tapped.at(-2) > 2) tapped = [at];
       if (tapped.length > 1) commands.bpm({ value: (60 * (tapped.length - 1)) / (at - tapped[0]) });
-      beat = Math.round(beat);
+      const by = Math.round(beat) - beat;
+      beat += by;
+      for (const clock of Object.values(clocks)) if (clock.beats) clock.rounds += by / clock.beats;
     },
 
     storeGroup({ id, name }) {
@@ -356,8 +535,26 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       else state.show.groups.push({ id: nextId(state.show.groups), name: name || 'New group', fixtures: [...state.selection] });
     },
 
+    // A look keeps everything that is held now, colours and effects and all, with its fixtures. Links
+    // to presets stay links, so a changed colour or effect changes the look too.
+    storeLook({ id, name }) {
+      const values = everythingHeld();
+      if (!Object.keys(values).length) return 'Set some values or start an effect first';
+      const found = preset(id);
+      // a link to another look becomes what that look holds
+      for (const [fid, entries] of Object.entries(values)) {
+        for (const [attr, entry] of Object.entries(entries)) {
+          const from = entry?.p && preset(entry.p);
+          if (from?.type === 'look') entries[attr] = clone(from.values[fid]?.[attr] ?? null);
+        }
+      }
+      remember();
+      if (found) found.values = values;
+      else state.show.presets.push({ id: nextId(state.show.presets), type: 'look', name: name || 'New look', values });
+    },
+
     // A preset keeps one value per fixture. When all are the same, any fixture can use it.
-    storePreset({ id, type, name }) {
+    storePreset({ id, type, name, include }) {
       const picked = held(type);
       const values = {};
       const base = baseValues();
@@ -367,29 +564,29 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         for (const attr of whole) {
           const value = base[fid][attr];
           if (value === undefined) continue;
-          const { amount, ...fx } = attr in FX_ATTRS ? value : {};
-          (values[fid] ??= {})[attr] = attr in FX_ATTRS ? fx : value;
+          (values[fid] ??= {})[attr] = value;
         }
       }
       const all = Object.values(values);
       if (!all.length) return 'Change something of this kind first';
       remember();
-      const same = type !== 'position' && type !== 'effect' && all.every((v) => JSON.stringify(v) === JSON.stringify(all[0]));
+      const same = type !== 'position' && all.every((v) => JSON.stringify(v) === JSON.stringify(all[0]));
       const found = preset(id);
       if (found) {
         if (same) Object.assign(found, { any: { ...found.any, ...all[0] }, values: {} });
         else for (const [fid, entries] of Object.entries(values)) found.values[fid] = { ...found.values[fid], ...entries };
         return;
       }
-      state.show.presets.push({ id: nextId(state.show.presets), type, name: name || 'New preset', values: same ? {} : values, ...(same ? { any: all[0] } : {}) });
+      state.show.presets.push({ id: nextId(state.show.presets), type, name: name || 'New preset', values: same ? {} : values, ...(same ? { any: all[0] } : {}), ...(include ? { fixtures: Object.keys(values).map(Number) } : {}) });
     },
 
     // how: 'new' adds a cue at the end, 'merge' adds to the current cue, 'overwrite' replaces it.
     storeCue({ exec, how = 'new', name, keepNext }) {
-      const values = held();
-      if (!Object.keys(values).length) return 'The programmer is empty';
-      remember();
+      const values = everythingHeld();
       const found = executor(exec);
+      if (!Object.keys(values).length) return 'The programmer is empty';
+      if (found.kind) return `Executor ${exec} is a fader for something else. Pick another one`;
+      remember();
       const index = state.running[exec] && !state.running[exec].off ? state.running[exec].cue : found.cues.length - 1;
       if (!found.cues.length || how === 'new') {
         const no = Math.floor(found.cues.at(-1)?.no ?? 0) + 1;
@@ -417,7 +614,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       remember();
       const found = executor(exec).cues[cue];
       if (name !== undefined) found.name = name;
-      if (fade !== undefined) found.fade = Math.max(0, fade);
+      if (fade !== undefined) found.fade = typeof fade === 'number' ? Math.max(0, fade) : { beats: Math.max(0, fade.beats) };
     },
     rename({ kind, id, name }) {
       remember();
@@ -428,10 +625,14 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       remember();
       if (kind === 'executors') {
         delete state.running[id];
-        Object.assign(executor(id), { name: '', cues: [], level: 100 });
+        const at = state.show.executors.indexOf(executor(id));
+        state.show.executors[at] = { id, name: '', cues: [], level: 100 };
         return;
       }
-      if (kind === 'presets') keepValuesOf(id);
+      if (kind === 'presets') {
+        keepValuesOf(id);
+        delete state.toggles[id];
+      }
       state.show[kind] = state.show[kind].filter((item) => item.id !== id);
     },
     removeCue({ exec, cue }) {
@@ -448,6 +649,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       state.canUndo = undo.length > 0;
       if (!step) return;
       Object.assign(state, step);
+      for (const id of Object.keys(state.toggles)) if (!preset(+id)) delete state.toggles[id];
       for (const [id, run] of Object.entries(state.running)) {
         const count = executor(+id)?.cues.length ?? 0;
         if (!count) delete state.running[id];
@@ -458,12 +660,13 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   // Cues and the programmer that used a preset keep its values when it is deleted.
   function keepValuesOf(id) {
-    const maps = [state.programmer, ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values))];
+    const maps = [state.programmer, ...state.show.presets.filter((p) => p.type === 'look' && p.id !== id).map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values))];
     for (const map of maps) {
       for (const [fid, entries] of Object.entries(map)) {
         for (const [attr, entry] of Object.entries(entries)) {
           if (entry?.p !== id) continue;
-          const value = clone(read(entry, +fid, attr) ?? null);
+          const { id: gone, ...fx } = attr in FX_ATTRS ? read(entry, +fid, attr) ?? {} : {};
+          const value = attr in FX_ATTRS ? (fx.shape ? clone(fx) : null) : clone(read(entry, +fid, attr) ?? null);
           entries[attr] = value === null ? null : attr in FX_ATTRS ? { fx: value } : { v: value };
         }
       }
@@ -472,7 +675,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   // Values without the movement of effects: what an encoder shows and turns from.
   function baseValues() {
-    const { out } = output();
+    const { out } = output(now(), { settled: true });
     return Object.fromEntries(raw.show.fixtures.map((f) => [f.id, out[f.id].base]));
   }
 

@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createEngine } from '../src/engine/engine.js';
-import { demoShow, emptyShow } from '../src/engine/demo.js';
-import { attrsOf, clashes, freeAddress, freeNumber, ROLES, usage } from '../src/engine/patch.js';
+import { demoShow } from '../src/engine/demo.js';
+import { emptyShow } from '../src/engine/show.js';
+import { attrsOf, clashes, freeAddress, freeNumber, pixelsOf, ROLES, usage } from '../src/engine/patch.js';
 
 const rgb = { model: 'My par', own: true, channels: [['Red', 'r'], ['Green', 'g'], ['Blue', 'b']] };
 const head = { maker: 'X', model: 'Head', mode: 'Short', channels: [['Pan', 'pan'], ['Tilt', 'tilt'], ['Dimmer', 'dim'], ['Cyan', 'c'], ['Magenta', 'm'], ['Yellow', 'y']] };
@@ -92,7 +93,7 @@ test('another show opens, and undo brings the old one back', () => {
   assert.equal(show().fixtures.length, 0);
   assert.deepEqual(engine.output().out, {});
   run('undo');
-  assert.equal(show().fixtures.length, 16);
+  assert.equal(show().fixtures.length, 20);
 });
 
 test('the library has only known roles, and every mode has channels', () => {
@@ -105,4 +106,15 @@ test('the library has only known roles, and every mode has channels', () => {
   }
   const mode = rows.find((r) => r[1] === 'Rogue R2 Spot');
   assert.deepEqual(attrsOf(mode[4]), ['dim', 'strobe', 'pan', 'tilt', 'gobo']);
+});
+
+test('pixels come from the library, or from how often the colours come back', () => {
+  const rgb = [['Red', 'r'], ['Green', 'g'], ['Blue', 'b']];
+  assert.equal(pixelsOf({ channels: [['Dimmer', 'dim'], ...rgb] }), 1);
+  assert.equal(pixelsOf({ channels: [...rgb, ...rgb, ...rgb] }), 3);
+  assert.equal(pixelsOf({ channels: [...rgb, ...rgb], pixels: 1 }), 1);
+  const library = JSON.parse(readFileSync(new URL('../src/library.json', import.meta.url)));
+  const find = (model, mode) => library.find((row) => row[1] === model)[3].find(([name]) => name === mode);
+  assert.equal(find('LED Light Bar 8', 'd-P4')[2], 8);
+  assert.equal(find('Pixel Bar 12', '36 Channels')[2], 12);
 });

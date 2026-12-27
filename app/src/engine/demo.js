@@ -1,40 +1,19 @@
 // A made-up rig and show, shaped like what StageWire's API gives, so the screen opens in use.
 
 import { aim } from './rig.js';
-import { attrsOf, inARow, kindOf } from './patch.js';
+import { attrsOf, inARow, kindOf, pixelsOf } from './patch.js';
+import { placesOf } from './effects.js';
+import { emptyShow, noExecutors, standardPresets } from './show.js';
 
 // Real fixtures from QLC+'s library, so the patch looks like one
 const TYPES = [
   { id: 1, maker: 'Chauvet', model: 'COLORdash Par-Quad 7', mode: '6-channel', own: false, channels: [['Dimmer', 'dim'], ['Red', 'r'], ['Green', 'g'], ['Blue', 'b'], ['Amber', 'a'], ['Strobe', 'strobe']] },
   { id: 2, maker: 'Martin', model: 'Mac Quantum Profile', mode: 'Basic', own: false, channels: [['Strobe/shutter effect', 'strobe'], ['Dimmer', 'dim'], ['Cyan', 'c'], ['Magenta', 'm'], ['Yellow', 'y'], ['Color wheel', 'wheel'], ['Gobo selection', 'gobo'], ['Gobo indexing', 'gobo'], ['Gobo rotation speed', ''], ['Static gobo wheel gobo selection, wheel rotation, random gobo', ''], ['Prism rotation', 'prism'], ['Iris', 'strobe'], ['Zoom', 'zoom'], ['Focus', 'focus'], ['Pan', 'pan'], ['Pan fine', 'panFine'], ['Tilt', 'tilt'], ['Tilt fine', 'tiltFine'], ['Control/Settings', '']] },
   { id: 3, maker: 'Generic', model: 'Generic RGB', mode: 'RGB Dimmer', own: false, channels: [['Red', 'r'], ['Green', 'g'], ['Blue', 'b'], ['Dimmer', 'dim']] },
+  { id: 4, maker: 'Showtec', model: 'LED Light Bar 8', mode: 'd-P4', own: false, pixels: 8, channels: [...Array.from({ length: 8 }, (_, i) => [[`Red ${i + 1}`, 'r'], [`Green ${i + 1}`, 'g'], [`Blue ${i + 1}`, 'b']]).flat(), ['Strobe', 'strobe'], ['Dimmer', 'dim']] },
 ];
 
 const at = (from, to, count, i) => (count < 2 ? from : from + ((to - from) * i) / (count - 1));
-
-// Presets that suit any fixture, so a new show does not start with empty pools.
-export function standardPresets() {
-  const presets = [];
-  const preset = (type, name, any) => presets.push({ id: presets.length + 1, type, name, values: {}, any });
-  for (const [name, dim] of [['Full', 100], ['75 %', 75], ['Half', 50], ['25 %', 25], ['Zero', 0]]) preset('dimmer', name, { dim });
-  preset('dimmer', 'Strobe', { dim: 100, strobe: 10 });
-  preset('dimmer', 'Strobe off', { strobe: 0 });
-  for (const [name, r, g, b] of [
-    ['White', 255, 255, 255], ['Warm', 255, 176, 92], ['Amber', 255, 120, 0], ['Red', 255, 0, 0],
-    ['Pink', 255, 50, 140], ['Magenta', 255, 0, 230], ['Purple', 130, 20, 255], ['Blue', 0, 40, 255],
-    ['Cyan', 0, 210, 255], ['Mint', 60, 255, 170], ['Green', 0, 255, 40], ['Yellow', 255, 215, 0],
-  ]) preset('colour', name, { r, g, b });
-  for (const [name, zoom] of [['Narrow', 6], ['Medium', 20], ['Wide', 42]]) preset('beam', name, { zoom });
-  preset('gobo', 'Open', { gobo: 0 });
-  return presets;
-}
-
-const EXECUTORS = 16;
-const noExecutors = () => Array.from({ length: EXECUTORS }, (_, i) => ({ id: i + 1, name: '', level: 100, cues: [] }));
-
-export function emptyShow(name = 'New show') {
-  return { name, fade: 2, types: [], fixtures: [], groups: [], presets: standardPresets(), executors: noExecutors() };
-}
 
 export function demoShow() {
   const fixtures = [];
@@ -42,7 +21,7 @@ export function demoShow() {
     const { channels } = TYPES[type - 1];
     const patched = inARow(address, Array(count).fill(channels.length));
     for (let i = 0; i < count; i++) {
-      const fixture = { id: first + i, ...make(i), type, attrs: attrsOf(channels), ...patched[i] };
+      const fixture = { id: first + i, ...make(i), type, attrs: attrsOf(channels), pixels: pixelsOf(TYPES[type - 1]), ...patched[i] };
       fixtures.push({ ...fixture, kind: kindOf(fixture.attrs, fixture.pos) });
     }
   };
@@ -51,16 +30,19 @@ export function demoShow() {
   add(101, 6, 2, { universe: 2, address: 1 }, (i) => ({ name: `Spot ${i + 1}`, place: 'Back truss', pos: [at(-4.6, 4.6, 6, i), -2, 4.6] }));
   add(201, 2, 3, { universe: 1, address: 101 }, (i) => ({ name: `Front wash ${i + 1}`, place: 'Front truss', pos: [at(-2.6, 2.6, 2, i), 4, 5.8] }));
 
+  add(301, 4, 4, { universe: 3, address: 1 }, (i) => ({ name: `LED bar ${i + 1}`, place: 'Low truss', pos: [at(-3.9, 3.9, 4, i), -2.2, 2.1] }));
+
   const ids = (test) => fixtures.filter(test).map((f) => f.id);
   const heads = fixtures.filter((f) => f.kind === 'head');
   const groups = [
     { id: 1, name: 'All spots', fixtures: heads.map((f) => f.id) },
     { id: 2, name: 'Spots odd', fixtures: [101, 103, 105] },
     { id: 3, name: 'Spots even', fixtures: [102, 104, 106] },
-    { id: 4, name: 'Truss pars', fixtures: ids((f) => f.kind === 'par') },
+    { id: 4, name: 'Truss pars', fixtures: ids((f) => f.type === 1 && f.kind === 'par') },
     { id: 5, name: 'Floor pars', fixtures: ids((f) => f.kind === 'floor') },
-    { id: 6, name: 'All pars', fixtures: ids((f) => f.kind === 'par' || f.kind === 'floor') },
+    { id: 6, name: 'All pars', fixtures: ids((f) => f.type === 1) },
     { id: 7, name: 'Front', fixtures: ids((f) => f.kind === 'front') },
+    { id: 8, name: 'LED bars', fixtures: ids((f) => f.pixels > 1) },
   ];
 
   const presets = standardPresets();
@@ -81,16 +63,26 @@ export function demoShow() {
       return Object.keys(found.any ?? found.values[f]).map((attr) => [attr, { p: id(type, name) }]);
     }),
   )]));
-  const effect = (fixtureIds, attr, fx) => Object.fromEntries(fixtureIds.map((f, i) => [f, { [attr]: { fx: { ...fx, i, n: fixtureIds.length } } }]));
+  const effect = (fixtureIds, attr, name) => {
+    const places = placesOf(fixtureIds.map((one) => fixtures.find((f) => f.id === one)));
+    return Object.fromEntries(fixtureIds.map((f, i) => [f, { [attr]: { p: id('effect', name), ...places[i] } }]));
+  };
   const join = (...maps) => {
     const out = {};
     for (const map of maps) for (const [f, entries] of Object.entries(map)) out[f] = { ...out[f], ...entries };
     return out;
   };
   const cue = (no, name, fade, ...maps) => ({ no, name, fade, values: join(...maps) });
-  const [spots, back, floor, pars, front] = [1, 4, 5, 6, 7].map((g) => groups[g - 1].fixtures);
+  const [spots, back, floor, pars, front, bars] = [1, 4, 5, 6, 7, 8].map((g) => groups[g - 1].fixtures);
   const colour = (name) => ['colour', name];
   const full = ['dimmer', 'Full'];
+
+  const look = (name, ...maps) => presets.push({ id: presets.length + 1, type: 'look', name, values: join(...maps) });
+  look('Blue wave', use(pars, colour('Blue')), effect(pars, 'fxDim', 'Wave'), use(spots, full, colour('Cyan'), ['position', 'Fan out']), effect(spots, 'fxPos', 'Circle'));
+  look('Fire', use(back, colour('Amber')), use(floor, colour('Red')), effect(pars, 'fxDim', 'Sparkle'), use(spots, full, colour('Warm'), ['position', 'Straight down']));
+  look('Rainbow spots', use(spots, full, ['position', 'Cross'], ['beam', 'Narrow']), effect(spots, 'fxCol', 'Rainbow'), effect(spots, 'fxPos', 'Side to side'));
+
+  look('Pixel run', use(bars, full), effect(bars, 'fxCol', 'Rainbow'), effect(bars, 'fxDim', 'Runner'));
 
   const filled = [
     ['Front wash', 80, [cue(1, 'Warm', 2, use(front, full, colour('Warm')))]],
@@ -106,13 +98,17 @@ export function demoShow() {
       cue(3, 'Singer, warm', 3, use(spots, colour('Warm'), ['position', 'Singer'], ['beam', 'Medium'])),
       cue(4, 'Audience, white', 2, use(spots, colour('White'), ['position', 'Audience'], ['gobo', 'Breakup'])),
     ]],
-    ['Spot circle', 100, [cue(1, 'Circle', 1, effect(spots, 'fxPos', { shape: 'circle', size: 25, rate: 1, spread: 1 }))]],
-    ['Par chase', 100, [cue(1, 'Chase', 0, effect(pars, 'fxDim', { shape: 'chase', size: 100, rate: 2, spread: 1 }))]],
+    ['Spot circle', 100, [cue(1, 'Circle', 1, effect(spots, 'fxPos', 'Circle'))]],
+    ['Par chase', 100, [cue(1, 'Chase', 0, effect(pars, 'fxDim', 'Chase'))]],
     ['Blinder', 100, [cue(1, 'All white', 0, use([...pars, ...front], full, colour('White')))]],
     ['Strobe', 100, [cue(1, 'Strobe', 0, use([...pars, ...spots], ['dimmer', 'Strobe']))]],
   ];
   const executors = noExecutors();
   filled.forEach(([name, level, cues], i) => Object.assign(executors[i], { name, level, cues }));
+  // The first ones on page 2 show what else a fader can be
+  Object.assign(executors[8], { kind: 'fade', of: 'colour' });
+  Object.assign(executors[9], { kind: 'speed' });
+  Object.assign(executors[10], { kind: 'size' });
 
-  return { name: 'Demo show', fade: 2, types: structuredClone(TYPES), fixtures, groups, presets, executors };
+  return { ...emptyShow('Demo show'), types: structuredClone(TYPES), fixtures, groups, presets, executors };
 }

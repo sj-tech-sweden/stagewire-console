@@ -33,12 +33,17 @@
       @keydown.space.prevent="run('select', { ids: [f.id] })" @keydown.enter.prevent="run('select', { ids: [f.id] })"
     >
       <rect :x="-72 / grow" y="-36" :width="144 / grow" :height="beside ? 72 : 112" fill="transparent" />
-      <circle v-if="f.picked" r="37" class="mark__ring" />
+      <template v-if="f.bar">
+        <rect v-if="f.picked" :x="-f.half - 8" y="-22" :width="f.half * 2 + 16" height="44" rx="9" class="mark__ring" />
+        <rect :x="-f.half" y="-14" :width="f.half * 2" height="28" rx="5" class="mark__body" />
+      </template>
+      <circle v-else-if="f.picked" r="37" class="mark__ring" />
       <rect v-if="f.kind === 'head'" x="-27" y="-27" width="54" height="54" rx="12" class="mark__body" />
-      <circle v-else r="28" class="mark__body" />
-      <circle r="17" :fill="f.colour" class="mark__lens" />
-      <text class="mark__id" :class="{ beside }" :x="beside ? 43 : 0" :y="beside ? -3 : 54">{{ f.id }}</text>
-      <text class="mark__level" :class="[`from-${f.source}`, { beside }]" :x="beside ? 43 : 0" :y="beside ? 20 : 79">{{ f.percent }}</text>
+      <circle v-else-if="!f.bar" r="28" class="mark__body" />
+      <template v-if="f.dots"><rect v-for="(d, i) in f.dots" :key="i" :x="d.x" :y="d.y" :width="d.w" :height="d.h" :rx="f.bar ? 1.5 : d.w / 2" :fill="d.fill" /></template>
+      <circle v-else r="17" :fill="f.colour" class="mark__lens" />
+      <text class="mark__id" :class="{ beside }" :x="beside ? f.half + 9 : 0" :y="beside ? -3 : 54">{{ f.id }}</text>
+      <text class="mark__level" :class="[`from-${f.source}`, { beside }]" :x="beside ? f.half + 9 : 0" :y="beside ? 20 : 79">{{ f.percent }}</text>
     </g>
   </svg>
 </template>
@@ -72,12 +77,32 @@ const trusses = computed(() => {
   });
 });
 
-const beams = computed(() => state.show.fixtures.flatMap((f) => {
+const beams = computed(() => state.show.fixtures.map((f) => ({ ...f, bar: isBar(f) })).flatMap((f) => {
   const o = frame.value.out[f.id];
   const flicker = o.strobe > 0 && (performance.now() / 1000) * Math.min(o.strobe, 8) % 1 > 0.5;
-  const level = flicker ? 0 : o.level / 100;
-  if (level < 0.01) return [];
-  const x = X(f.pos[0]);
+  const lit = flicker ? 0 : 1;
+  const parts = f.bar ? slices(f, o) : [{ ...o, off: 0, id: f.id }];
+  return parts.flatMap((part) => (part.level * lit < 1 ? [] : [beam(f, part, o)]));
+}));
+
+const isBar = (f) => f.pixels > 1 && f.kind !== 'head';
+const HALF = 56; // of a bar, in units of the mark
+const average = (list, key) => list.reduce((sum, one) => sum + one[key], 0) / list.length;
+
+// At most eight beams for a bar, so a rig full of pixels still draws fast
+function slices(f, o) {
+  const count = Math.min(8, o.pixels.length);
+  const each = o.pixels.length / count;
+  return Array.from({ length: count }, (_, i) => {
+    const some = o.pixels.slice(Math.round(i * each), Math.round((i + 1) * each));
+    const part = Object.fromEntries(['r', 'g', 'b', 'level'].map((key) => [key, average(some, key)]));
+    return { ...part, id: `${f.id}-${i}`, off: ((i + 0.5) / count - 0.5) * 2 * HALF * grow.value };
+  });
+}
+
+function beam(f, part, o) {
+  const level = part.level / 100;
+  const x = X(f.pos[0]) + part.off;
   const y = Y(f.pos[2]);
   // Where the beam goes on the picture, and how wide it is there
   let dx = 0;
@@ -91,8 +116,12 @@ const beams = computed(() => state.show.fixtures.flatMap((f) => {
     length = dy > 0.4 ? (FLOOR.value + 14 - y) / dy : 620;
   } else if (f.kind === 'floor') {
     dy = -1;
-    dx = -f.pos[0] * 0.05;
-    length = 4.1 * tall.value;
+    dx = f.bar ? 0 : -f.pos[0] * 0.05;
+    length = (f.bar ? 2 : 4.1) * tall.value;
+    if (f.bar) spread = 9;
+  } else if (f.bar) {
+    length = 1.5 * tall.value;
+    spread = 9;
   } else if (f.kind === 'par') length = 3.2 * tall.value;
   else {
     dx = -f.pos[0] * 0.1;
@@ -106,16 +135,35 @@ const beams = computed(() => state.show.fixtures.flatMap((f) => {
   const [nx, ny] = [-dy / n, dx / n];
   const corner = (px, py, w) => `${(px + nx * w).toFixed(1)},${(py + ny * w).toFixed(1)}`;
   const down = f.kind === 'head' && dy > 0.4;
-  return [{
-    id: f.id, x, y, x2, y2, w2: half, colour: rgb(o), level: f.kind === 'front' ? level * 0.35 : level, fade: down ? 0.14 : 0, pool: down,
-    points: [corner(x, y, 11), corner(x2, y2, half), corner(x2, y2, -half), corner(x, y, -11)].join(' '),
-  }];
-}));
+  const from = f.bar ? 7 : 11;
+  return {
+    id: part.id, x, y, x2, y2, w2: half, colour: rgb(part), level: f.kind === 'front' ? level * 0.35 : level, fade: down ? 0.14 : 0, pool: down,
+    points: [corner(x, y, from), corner(x2, y2, half), corner(x2, y2, -half), corner(x, y, -from)].join(' '),
+  };
+}
+
+// Every pixel on its own: in a row on a bar, in rings on a moving head
+function dotsOf(f, pixels) {
+  const fill = (p) => rgb(p, 0.12 + (0.88 * p.level) / 100);
+  if (isBar(f)) {
+    const w = (HALF * 2 - 8) / pixels.length;
+    return pixels.map((p, i) => ({ x: i * w - HALF + 4, y: -9, w: w * 0.88, h: 18, fill: fill(p) }));
+  }
+  const n = pixels.length;
+  const w = Math.min(15, 34 / Math.sqrt(n));
+  return pixels.map((p, i) => {
+    const [r, a] = [21 * Math.sqrt((i + 0.5) / n) - 1, i * 2.39996];
+    return { x: r * Math.cos(a) - w / 2, y: r * Math.sin(a) - w / 2, w, h: w, fill: fill(p) };
+  });
+}
 
 const marks = computed(() => state.show.fixtures.map((f) => {
   const o = frame.value.out[f.id];
   return {
     ...f,
+    bar: isBar(f),
+    half: isBar(f) ? HALF : 34,
+    dots: o.pixels && dotsOf(f, o.pixels),
     x: X(f.pos[0]),
     y: Y(f.pos[2]),
     picked: pickedIds.value.has(f.id),

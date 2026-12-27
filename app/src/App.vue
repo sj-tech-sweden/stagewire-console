@@ -52,6 +52,10 @@
     <patch-dialog />
     <store-dialog />
     <cue-list-dialog />
+    <exec-dialog />
+    <preset-panel />
+    <new-effect-dialog />
+    <new-preset-dialog />
   </q-layout>
 </template>
 
@@ -73,6 +77,10 @@ import LayoutNode from './components/LayoutNode.vue';
 import LayoutTabs from './components/LayoutTabs.vue';
 import PatchDialog from './components/PatchDialog.vue';
 import StoreDialog from './components/StoreDialog.vue';
+import ExecDialog from './components/ExecDialog.vue';
+import NewEffectDialog from './components/NewEffectDialog.vue';
+import NewPresetDialog from './components/NewPresetDialog.vue';
+import PresetPanel from './components/PresetPanel.vue';
 import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, layout } from './useLayouts.js';
 import { arm, armed, arranging, newShow, openFile, patching, renameShow, resetShow, run, saveFile, state } from './useConsole.js';
