@@ -179,6 +179,78 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       assert.equal(await windows.count(), 4);
       await tab('Busk').click();
     }
+    // a new show, patched without StageWire
+    const more = async (item) => {
+      await press(page.getByRole('button', { name: 'More' }));
+      await press(page.locator('.q-menu .q-item', { hasText: item }));
+      await page.locator('.q-menu').waitFor({ state: 'detached' });
+    };
+    const dialog = page.locator('.q-dialog').last();
+    await more('New show');
+    await press(page.getByRole('button', { name: 'New show' }));
+    await page.getByRole('heading', { name: 'Add fixtures' }).waitFor();
+    await dialog.getByLabel('Fixture type').fill('mac aura');
+    await press(page.locator('.q-menu .q-item', { hasText: 'Martin MAC Aura' }).first());
+    await dialog.getByLabel('How many').fill('4');
+    await dialog.getByLabel('How many').press('Tab');
+    await shot('10-add');
+    await press(dialog.getByRole('button', { name: 'Add 4 fixtures' }));
+    const patched = page.locator('.patch__table tbody tr');
+    assert.equal(await patched.count(), 4);
+    assert.match(await patched.nth(3).innerText(), /1\.076–100/);
+    // one of an own type, on an address that is taken
+    await press(page.getByRole('button', { name: 'Add fixtures' }));
+    await press(page.getByRole('button', { name: /Make your own type/ }));
+    await dialog.getByLabel('Name of the type').fill('Old par');
+    await dialog.getByLabel('Address', { exact: true }).fill('90');
+    await dialog.getByLabel('Address', { exact: true }).press('Tab');
+    await shot('11-own');
+    await press(dialog.getByRole('button', { name: 'Add fixture', exact: true }));
+    assert.match(await dialog.locator('.patch__form h3').innerText(), /5 Old par/);
+    if (small) await press(dialog.getByRole('button', { name: 'All fixtures' }));
+    assert.match(await dialog.locator('.problem').innerText(), /2 fixtures share/);
+    await press(patched.nth(4));
+    await press(dialog.getByRole('button', { name: 'Next free' }));
+    await page.waitForTimeout(100);
+    assert.equal(await dialog.getByLabel('Address', { exact: true }).inputValue(), '101');
+    await dialog.getByLabel('Number', { exact: true }).fill('77');
+    await dialog.getByLabel('Number', { exact: true }).press('Enter');
+    assert.match(await dialog.locator('.patch__form h3').innerText(), /77 Old par/);
+    await shot('12-edit');
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('.patch, .patch__form, .patch__list')].every((e) => e.scrollWidth <= e.clientWidth + 1)), `${name}: the patch is too wide`);
+    // move it on the stage
+    await press(dialog.getByRole('button', { name: /Drag them/ }));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+    const was = await mark(77).locator('.mark__body').boundingBox();
+    await page.mouse.move(was.x + was.width / 2, was.y + was.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(was.x + was.width / 2 + 40, was.y + was.height / 2 + 30, { steps: 5 });
+    await page.mouse.up();
+    const is = await mark(77).locator('.mark__body').boundingBox();
+    assert.ok(Math.abs(is.x - was.x - 40) < 8 && Math.abs(is.y - was.y - 30) < 8, `${name}: dragged by ${is.x - was.x}, ${is.y - was.y}`);
+    await shot('13-arrange');
+    await press(page.getByRole('button', { name: 'Done' }));
+    await press(mark(77));
+    assert.equal(await page.locator('.mark.is-picked').count(), 1);
+    // it is still there after a restart, and in a file
+    await page.waitForTimeout(500);
+    await page.reload();
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator('.mark').count(), 5);
+    const [file] = await Promise.all([page.waitForEvent('download'), more('Save to a file')]);
+    const saved = await file.path();
+    await more('Load the demo show');
+    await press(page.getByRole('button', { name: 'Load demo' }));
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('.mark').count(), 16);
+    await page.locator('input[type=file]').setInputFiles({ name: 'my.console.json', mimeType: 'application/json', buffer: require('node:fs').readFileSync(saved) });
+    await press(page.getByRole('button', { name: 'Open', exact: true }));
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('.mark').count(), 5);
+    await press(page.getByRole('button', { name: 'Undo' }));
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator('.mark').count(), 16);
+
     if (name === 'desktop') {
       await page.getByRole('button', { name: 'More' }).click();
       await page.getByText('Light', { exact: true }).click();

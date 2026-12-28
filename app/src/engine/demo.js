@@ -1,19 +1,55 @@
 // A made-up rig and show, shaped like what StageWire's API gives, so the screen opens in use.
 
 import { aim } from './rig.js';
+import { attrsOf, inARow, kindOf } from './patch.js';
 
-const RGB = ['r', 'g', 'b'];
+// Real fixtures from QLC+'s library, so the patch looks like one
+const TYPES = [
+  { id: 1, maker: 'Chauvet', model: 'COLORdash Par-Quad 7', mode: '6-channel', own: false, channels: [['Dimmer', 'dim'], ['Red', 'r'], ['Green', 'g'], ['Blue', 'b'], ['Amber', 'a'], ['Strobe', 'strobe']] },
+  { id: 2, maker: 'Martin', model: 'Mac Quantum Profile', mode: 'Basic', own: false, channels: [['Strobe/shutter effect', 'strobe'], ['Dimmer', 'dim'], ['Cyan', 'c'], ['Magenta', 'm'], ['Yellow', 'y'], ['Color wheel', 'wheel'], ['Gobo selection', 'gobo'], ['Gobo indexing', 'gobo'], ['Gobo rotation speed', ''], ['Static gobo wheel gobo selection, wheel rotation, random gobo', ''], ['Prism rotation', 'prism'], ['Iris', 'strobe'], ['Zoom', 'zoom'], ['Focus', 'focus'], ['Pan', 'pan'], ['Pan fine', 'panFine'], ['Tilt', 'tilt'], ['Tilt fine', 'tiltFine'], ['Control/Settings', '']] },
+  { id: 3, maker: 'Generic', model: 'Generic RGB', mode: 'RGB Dimmer', own: false, channels: [['Red', 'r'], ['Green', 'g'], ['Blue', 'b'], ['Dimmer', 'dim']] },
+];
+
 const at = (from, to, count, i) => (count < 2 ? from : from + ((to - from) * i) / (count - 1));
+
+// Presets that suit any fixture, so a new show does not start with empty pools.
+export function standardPresets() {
+  const presets = [];
+  const preset = (type, name, any) => presets.push({ id: presets.length + 1, type, name, values: {}, any });
+  for (const [name, dim] of [['Full', 100], ['75 %', 75], ['Half', 50], ['25 %', 25], ['Zero', 0]]) preset('dimmer', name, { dim });
+  preset('dimmer', 'Strobe', { dim: 100, strobe: 10 });
+  preset('dimmer', 'Strobe off', { strobe: 0 });
+  for (const [name, r, g, b] of [
+    ['White', 255, 255, 255], ['Warm', 255, 176, 92], ['Amber', 255, 120, 0], ['Red', 255, 0, 0],
+    ['Pink', 255, 50, 140], ['Magenta', 255, 0, 230], ['Purple', 130, 20, 255], ['Blue', 0, 40, 255],
+    ['Cyan', 0, 210, 255], ['Mint', 60, 255, 170], ['Green', 0, 255, 40], ['Yellow', 255, 215, 0],
+  ]) preset('colour', name, { r, g, b });
+  for (const [name, zoom] of [['Narrow', 6], ['Medium', 20], ['Wide', 42]]) preset('beam', name, { zoom });
+  preset('gobo', 'Open', { gobo: 0 });
+  return presets;
+}
+
+const EXECUTORS = 16;
+const noExecutors = () => Array.from({ length: EXECUTORS }, (_, i) => ({ id: i + 1, name: '', level: 100, cues: [] }));
+
+export function emptyShow(name = 'New show') {
+  return { name, fade: 2, types: [], fixtures: [], groups: [], presets: standardPresets(), executors: noExecutors() };
+}
 
 export function demoShow() {
   const fixtures = [];
-  const add = (first, count, make) => {
-    for (let i = 0; i < count; i++) fixtures.push({ id: first + i, ...make(i) });
+  const add = (first, count, type, address, make) => {
+    const { channels } = TYPES[type - 1];
+    const patched = inARow(address, Array(count).fill(channels.length));
+    for (let i = 0; i < count; i++) {
+      const fixture = { id: first + i, ...make(i), type, attrs: attrsOf(channels), ...patched[i] };
+      fixtures.push({ ...fixture, kind: kindOf(fixture.attrs, fixture.pos) });
+    }
   };
-  add(1, 4, (i) => ({ name: `Truss par ${i + 1}`, kind: 'par', place: 'Middle truss', pos: [at(-3.6, 3.6, 4, i), -1.5, 3.3], attrs: ['dim', 'strobe', ...RGB] }));
-  add(5, 4, (i) => ({ name: `Floor par ${i + 1}`, kind: 'floor', place: 'Floor', pos: [at(-4.2, 4.2, 4, i), -2.4, 0.2], attrs: ['dim', 'strobe', ...RGB] }));
-  add(101, 6, (i) => ({ name: `Spot ${i + 1}`, kind: 'head', place: 'Back truss', pos: [at(-4.6, 4.6, 6, i), -2, 4.6], attrs: ['dim', 'strobe', 'pan', 'tilt', ...RGB, 'gobo', 'zoom'] }));
-  add(201, 2, (i) => ({ name: `Front wash ${i + 1}`, kind: 'front', place: 'Front truss', pos: [at(-2.6, 2.6, 2, i), 4, 5.8], attrs: ['dim', ...RGB] }));
+  add(1, 4, 1, { universe: 1, address: 1 }, (i) => ({ name: `Truss par ${i + 1}`, place: 'Middle truss', pos: [at(-3.6, 3.6, 4, i), -1.5, 3.3] }));
+  add(5, 4, 1, { universe: 1, address: 25 }, (i) => ({ name: `Floor par ${i + 1}`, place: 'Floor', pos: [at(-4.2, 4.2, 4, i), -2.4, 0.2] }));
+  add(101, 6, 2, { universe: 2, address: 1 }, (i) => ({ name: `Spot ${i + 1}`, place: 'Back truss', pos: [at(-4.6, 4.6, 6, i), -2, 4.6] }));
+  add(201, 2, 3, { universe: 1, address: 101 }, (i) => ({ name: `Front wash ${i + 1}`, place: 'Front truss', pos: [at(-2.6, 2.6, 2, i), 4, 5.8] }));
 
   const ids = (test) => fixtures.filter(test).map((f) => f.id);
   const heads = fixtures.filter((f) => f.kind === 'head');
@@ -27,16 +63,8 @@ export function demoShow() {
     { id: 7, name: 'Front', fixtures: ids((f) => f.kind === 'front') },
   ];
 
-  const presets = [];
+  const presets = standardPresets();
   const preset = (type, name, any, values = {}) => presets.push({ id: presets.length + 1, type, name, values, ...(any ? { any } : {}) });
-  for (const [name, dim] of [['Full', 100], ['75 %', 75], ['Half', 50], ['25 %', 25], ['Zero', 0]]) preset('dimmer', name, { dim });
-  preset('dimmer', 'Strobe', { dim: 100, strobe: 10 });
-  preset('dimmer', 'Strobe off', { strobe: 0 });
-  for (const [name, r, g, b] of [
-    ['White', 255, 255, 255], ['Warm', 255, 176, 92], ['Amber', 255, 120, 0], ['Red', 255, 0, 0],
-    ['Pink', 255, 50, 140], ['Magenta', 255, 0, 230], ['Purple', 130, 20, 255], ['Blue', 0, 40, 255],
-    ['Cyan', 0, 210, 255], ['Mint', 60, 255, 170], ['Green', 0, 255, 40], ['Yellow', 255, 215, 0],
-  ]) preset('colour', name, { r, g, b });
   const point = (name, target) => preset('position', name, null, Object.fromEntries(heads.map((f, i) => [f.id, aim(f, target(f, i))])));
   point('Singer', () => [0, 1.6, 1.4]);
   point('Stage wide', (f) => [f.pos[0], 0.5, 0]);
@@ -44,8 +72,7 @@ export function demoShow() {
   point('Cross', (f) => [-f.pos[0], 1.5, 0]);
   point('Audience', (f) => [f.pos[0] * 1.3, 9, 1.5]);
   point('Straight down', (f) => [f.pos[0], f.pos[1], 0]);
-  ['Open', 'Dots', 'Bars', 'Breakup', 'Star', 'Rings'].forEach((name, gobo) => preset('gobo', name, { gobo }));
-  for (const [name, zoom] of [['Narrow', 6], ['Medium', 20], ['Wide', 42]]) preset('beam', name, { zoom });
+  ['Dots', 'Bars', 'Breakup', 'Star', 'Rings'].forEach((name, i) => preset('gobo', name, { gobo: i + 1 }));
 
   const id = (type, name) => presets.find((p) => p.type === type && p.name === name).id;
   const use = (fixtureIds, ...links) => Object.fromEntries(fixtureIds.map((f) => [f, Object.fromEntries(
@@ -84,10 +111,8 @@ export function demoShow() {
     ['Blinder', 100, [cue(1, 'All white', 0, use([...pars, ...front], full, colour('White')))]],
     ['Strobe', 100, [cue(1, 'Strobe', 0, use([...pars, ...spots], ['dimmer', 'Strobe']))]],
   ];
-  const executors = Array.from({ length: 16 }, (_, i) => {
-    const [name = '', level = 100, cues = []] = filled[i] ?? [];
-    return { id: i + 1, name, level, cues };
-  });
+  const executors = noExecutors();
+  filled.forEach(([name, level, cues], i) => Object.assign(executors[i], { name, level, cues }));
 
-  return { name: 'Demo show', fade: 2, fixtures, groups, presets, executors };
+  return { name: 'Demo show', fade: 2, types: structuredClone(TYPES), fixtures, groups, presets, executors };
 }

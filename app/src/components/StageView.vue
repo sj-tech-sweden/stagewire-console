@@ -1,7 +1,7 @@
 <template>
   <svg
-    ref="svg" class="stage-view" :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Fixtures on the stage, seen from the audience"
-    @pointerdown="down" @pointermove="move" @pointerup="picking = null" @pointercancel="picking = null"
+    ref="svg" class="stage-view" :class="{ 'is-arranging': arranging }" :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Fixtures on the stage, seen from the audience"
+    @pointerdown="down" @pointermove="move" @pointerup="picking = moving = null" @pointercancel="picking = moving = null"
   >
     <defs>
       <linearGradient v-for="b in beams" :id="`${uid}-${b.id}`" :key="b.id" gradientUnits="userSpaceOnUse" :x1="b.x" :y1="b.y" :x2="b.x2" :y2="b.y2">
@@ -45,7 +45,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
-import { frame, pickedIds, rgb, run, state } from '../useConsole.js';
+import { arranging, frame, pickedIds, rgb, run, state } from '../useConsole.js';
 
 // Seen from the audience: 100 units to a metre, x to the right and height upwards.
 // The picture takes the shape of the room it gets, so no fixture falls outside it.
@@ -136,16 +136,36 @@ onMounted(() => watcher.observe(svg.value));
 onBeforeUnmount(() => watcher.disconnect());
 const under = (event) => Number(document.elementFromPoint(event.clientX, event.clientY)?.closest?.('.mark')?.dataset.id) || null;
 
+const moving = ref(null);
+// Where the pointer is on the picture
+function place(event) {
+  const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.value.getScreenCTM().inverse());
+  return [at.x, at.y];
+}
+
 function down(event) {
   if (event.button) return;
   const id = under(event);
   if (!id) return;
   event.preventDefault();
   svg.value.setPointerCapture(event.pointerId);
+  if (arranging.value) {
+    const [x, y] = place(event);
+    const [fx, , fz] = state.show.fixtures.find((f) => f.id === id).pos;
+    moving.value = { id, dx: X(fx) - x, dy: Y(fz) - y, started: false };
+    return;
+  }
   picking.value = { mode: pickedIds.value.has(id) ? 'remove' : 'add', seen: new Set([id]) };
   run('select', { ids: [id], mode: picking.value.mode });
 }
 function move(event) {
+  if (moving.value) {
+    const { id, dx, dy, started } = moving.value;
+    const [x, y] = place(event);
+    moving.value.started = true;
+    run('patchMove', { id, x: (x + dx - W / 2) / 100, z: (FLOOR.value - y - dy) / tall.value, quiet: started });
+    return;
+  }
   if (!picking.value) return;
   const id = under(event);
   if (!id || picking.value.seen.has(id)) return;

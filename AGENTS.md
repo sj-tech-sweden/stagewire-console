@@ -8,6 +8,7 @@
   the C++ engine and a Companion module can take over behind it. Add rules and their tests there.
 - **Values are latest-wins, on dimmers too.** QLC+ mixes colours highest-wins, so the console needs its
   own layer on top (see `Layer` in `engine/output-test/main.cpp`).
+- **StageWire is optional.** Everything about the rig can be made and changed in the console (`app/src/engine/patch.js`).
 - **Layouts** are split trees (`app/src/layout.js`): windows can't overlap or leave holes. They are kept
   per computer, apart from the show.
 - **QLC+ stays unmodified** and pinned to one commit in `engine/test.py`.
