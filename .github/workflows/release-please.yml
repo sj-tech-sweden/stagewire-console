@@ -1,0 +1,21 @@
+name: Release Please
+# Keeps a pull request open with the next version and what is new in it. Merging that one makes the release,
+# and the Engine workflow then puts the Mac and Windows apps on it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+jobs:
+  release-please:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: googleapis/release-please-action@v5
+        with:
+          # With GitHub's own token the pull request would not start the tests
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
