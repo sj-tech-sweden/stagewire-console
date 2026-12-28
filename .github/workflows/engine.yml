@@ -1,0 +1,67 @@
+name: Engine
+# Builds QLC+'s engine and runs our tests on it. Only when engine/ changes, or by hand:
+# Mac and Windows minutes cost more than Linux ones in a private repository.
+on:
+  push:
+    branches: [main]
+    paths: [engine/**, .github/workflows/engine.yml]
+  pull_request:
+    paths: [engine/**, .github/workflows/engine.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  QT_VERSION: "6.10.2" # the version QLC+ builds its own releases with
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Qt and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config g++ libasound2-dev libudev-dev \
+            qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-tools-dev qt6-l10n-tools
+      - run: python3 engine/test.py
+      - run: sudo engine/output-test/multicast_linux.sh
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install ninja pkgconf
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtmultimedia
+          cache: true
+      - run: python3 engine/test.py
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_llvm_mingw
+          modules: qtmultimedia
+          cache: true
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: clang64
+          path-type: inherit
+          install: >-
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-python
+      - shell: msys2 {0}
+        run: python engine/test.py -DCMAKE_PREFIX_PATH="$(cygpath -m "$QT_ROOT_DIR")"

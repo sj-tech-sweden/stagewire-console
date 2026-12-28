@@ -48,3 +48,8 @@ target_link_libraries(fakefader PRIVATE Qt6::Core Qt6::Network)
 set_target_properties(fakefader PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fakefader
                                            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fakefader)
 add_dependencies(fader_test fakefader)
+
+if(WIN32) # timeBeginPeriod
+    target_link_libraries(output_test PRIVATE winmm)
+    target_link_libraries(fader_test PRIVATE winmm)
+endif()
