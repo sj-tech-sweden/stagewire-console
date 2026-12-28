@@ -20,6 +20,7 @@ out.mkdir(parents=True)
 for name in ("index.html", "host.js"):
     shutil.copy2(screen / name, out)
 shutil.copy2(here / "qlcplus" / "COPYING", out / "QLC+ licence.txt")
+shutil.copy2(here / "rtmidi" / "LICENSE", out / "RtMidi licence.txt")
 plugins = [p for p in (build / "plugins").iterdir() if p.suffix in (".so", ".dylib", ".dll")]
 (out / "plugins").mkdir()
 

@@ -11,6 +11,7 @@ function setup(saved = '') {
   const host = createHost({
     send: (screen, text) => (got[screen] ??= []).push(JSON.parse(text)),
     save: (text) => files.push(text),
+    midiPorts: () => '[]',
     lights: (set) => JSON.stringify(set ? JSON.parse(set) : { protocol: 'off' }),
   }, saved, 10);
   const say = (screen, message, at = 11) => host.message(screen, JSON.stringify(message), at);

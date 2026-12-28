@@ -57,6 +57,7 @@
 
 #include "doc.h"
 #include "ioplugincache.h"
+#include "midi.h"
 #include "outputpatch.h"
 #include "qlcioplugin.h"
 
@@ -407,7 +408,7 @@ class Outside : public QObject
 {
     Q_OBJECT
 public:
-    Outside(Lights *lights, const QString &file, Saver *saver) : m_lights(lights), m_file(file), m_saver(saver) {}
+    Outside(Lights *lights, Midi *midi, const QDir &data, Saver *saver) : m_lights(lights), m_midi(midi), m_data(data), m_saver(saver) {}
     QMap<int, QWebSocket *> screens;
 
     Q_INVOKABLE void send(int screen, const QString &text)
@@ -417,7 +418,7 @@ public:
     }
     Q_INVOKABLE void save(const QString &show)
     {
-        m_saver->save(m_file, show.toUtf8());
+        m_saver->save(m_data.filePath("show.json"), show.toUtf8());
     }
     Q_INVOKABLE QString lights(const QString &set)
     {
@@ -425,10 +426,27 @@ public:
             m_lights->set(QJsonDocument::fromJson(set.toUtf8()).object());
         return QJsonDocument(m_lights->status()).toJson(QJsonDocument::Compact);
     }
+    Q_INVOKABLE QString midiPorts()
+    {
+        return QJsonDocument(QJsonArray::fromStringList(m_midi->ports())).toJson(QJsonDocument::Compact);
+    }
+    Q_INVOKABLE bool midiOpen(const QString &name, bool on)
+    {
+        return m_midi->open(name, on);
+    }
+    Q_INVOKABLE void midiSend(const QString &name, const QList<int> &bytes)
+    {
+        m_midi->send(name, Midi::Bytes(bytes.begin(), bytes.end()));
+    }
+    Q_INVOKABLE void saveMidi(const QString &settings)
+    {
+        m_saver->save(m_data.filePath("midi.json"), settings.toUtf8());
+    }
 
 private:
     Lights *m_lights;
-    QString m_file;
+    Midi *m_midi;
+    QDir m_data;
     Saver *m_saver;
 };
 
@@ -449,6 +467,7 @@ int main(int argc, char **argv)
                         {"app", "Folder with index.html, host.js and plugins", "folder", QCoreApplication::applicationDirPath()},
                         {"data", "Folder for the show and the settings", "folder", QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)}});
     options.addOption({"times", "Print how long things take"});
+    options.addOption({"pretend-midi", "Take MIDI controllers from the input instead of real ones, for tests"});
     options.process(app);
     times.on = options.isSet("times");
     const QDir files(options.value("app")), data(options.value("data"));
@@ -471,7 +490,9 @@ int main(int argc, char **argv)
     doc.ioPluginCache()->load(QDir(files.filePath("plugins")));
     Saver saver;
     Lights lights(doc.ioPluginCache(), data.filePath("lights.json"), &saver);
-    Outside outside(&lights, data.filePath("show.json"), &saver);
+    std::function<void()> heard; // what a controller sent is handled below, in this thread
+    Midi midi([&app, &heard] { QMetaObject::invokeMethod(&app, [&heard] { heard(); }, Qt::QueuedConnection); }, options.isSet("pretend-midi"));
+    Outside outside(&lights, &midi, data, &saver);
     QJSEngine::setObjectOwnership(&outside, QJSEngine::CppOwnership);
 
     QJSEngine js;
@@ -489,7 +510,7 @@ int main(int argc, char **argv)
     if (!saved.isEmpty() && QJsonDocument::fromJson(saved).isObject())
         writeFile(data.filePath("show.before.json"), saved);
     QJSValue host = js.globalObject().property("ConsoleHost").property("createHost")
-                        .call({js.newQObject(&outside), QString::fromUtf8(saved), seconds()});
+                        .call({js.newQObject(&outside), QString::fromUtf8(saved), seconds(), QString::fromUtf8(readFile(data.filePath("midi.json")))});
     if (!check(host, "start"))
         return 1;
     auto call = [&](const char *name, const QJSValueList &args) {
@@ -498,6 +519,26 @@ int main(int argc, char **argv)
         times.add(name, from);
         check(result, name);
         return result;
+    };
+
+    heard = [&] {
+        const Midi::Arrived arrived = midi.take();
+        for (size_t i = 0; i < arrived.size();)
+        {
+            // Everything from one device in a row goes in one call
+            const QString name = arrived[i].first;
+            QJSValue messages = js.newArray();
+            for (quint32 n = 0; i < arrived.size() && arrived[i].first == name; i++, n++)
+            {
+                const Midi::Bytes &bytes = arrived[i].second;
+                QJSValue message = js.newArray(uint(bytes.size()));
+                for (size_t b = 0; b < bytes.size(); b++)
+                    message.setProperty(quint32(b), int(bytes[b]));
+                messages.setProperty(n, message);
+            }
+            call("midi", {name, messages, seconds()});
+        }
+        lights.show(call("frame", {seconds()}));
     };
 
     // The screen: one page and one socket, for this computer only. Another web page that is open in the

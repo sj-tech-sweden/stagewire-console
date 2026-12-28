@@ -58,7 +58,8 @@ jobs:
       - run: npm install --no-save playwright && npx playwright install chromium
         working-directory: engine/console
       - run: python3 engine/package.py
-      - run: node engine/console/test.cjs desktop/console/console.app/Contents/MacOS/console desktop/console
+      # A Mac can make up a MIDI controller, so there the console finds one through the system
+      - run: node engine/console/test.cjs desktop/console/console.app/Contents/MacOS/console desktop/console "" engine/build/fake_midi
       - run: python3 engine/test.py "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
       - run: npm ci && npm run dist
         working-directory: desktop

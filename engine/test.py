@@ -1,4 +1,4 @@
-"""Fetches QLC+, builds its engine with our tests, and runs them. Works on Linux, macOS and Windows.
+"""Fetches QLC+ and RtMidi, builds its engine with our tests, and runs them. Works on Linux, macOS and Windows.
 
   python3 engine/test.py [--soak SECONDS] [--build-only] [-D<cmake option> ...]
 
@@ -13,9 +13,11 @@ import sys
 
 QLC_REPO = "https://github.com/mcallegari/qlcplus"
 QLC_COMMIT = "0f5f612"
+RTMIDI_REPO = "https://github.com/thestk/rtmidi"
+RTMIDI_COMMIT = "7e31b5bfcc9350058fbaf81d62a8eb39dd29c5f7"  # 6.1.0
 
 here = pathlib.Path(__file__).resolve().parent
-qlc, build = here / "qlcplus", here / "build"
+qlc, rtmidi, build = here / "qlcplus", here / "rtmidi", here / "build"
 
 
 def run(*command, **options):
@@ -40,10 +42,11 @@ parser.add_argument("--soak", default="20", help="seconds to measure the frame r
 parser.add_argument("--build-only", action="store_true")
 args, cmake_options = parser.parse_known_args()
 
-if not qlc.exists():
-    # Without the history and the files of older versions, which are most of the download.
-    need("git", "clone", "--filter=blob:none", "--no-checkout", QLC_REPO, qlc)
-need("git", "-C", qlc, "checkout", "--quiet", QLC_COMMIT)
+for folder, repo, commit in ((qlc, QLC_REPO, QLC_COMMIT), (rtmidi, RTMIDI_REPO, RTMIDI_COMMIT)):
+    if not folder.exists():
+        # Without the history and the files of older versions, which are most of the download.
+        need("git", "clone", "--filter=blob:none", "--no-checkout", repo, folder)
+    need("git", "-C", folder, "checkout", "--quiet", commit)
 need("cmake", "-S", here, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *cmake_options)
 need("cmake", "--build", build)
 if args.build_only:

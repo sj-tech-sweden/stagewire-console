@@ -40,6 +40,7 @@ export const naming = ref(''); // the kind of preset that is about to be saved
 export const patching = ref(false); // the patch is open
 export const arranging = ref(false); // dragging moves fixtures instead of picking them
 export const lightsOpen = ref(false); // where the DMX goes
+export const midiOpen = ref(false); // the MIDI controllers
 export const cuesOf = ref(null); // the executor whose cue list is open
 
 export const pickedIds = computed(() => new Set(state.selection));
@@ -185,7 +186,7 @@ function startDemo() {
   for (const exec of [1, 2, 3, 4]) engine.run('go', { exec });
 }
 if (!hosted) startDemo();
-connect(engine, refresh);
+connect(engine, refresh, say);
 
 let drawn = 0;
 function loop(at) {

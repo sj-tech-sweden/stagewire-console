@@ -3,8 +3,9 @@
 A busking lighting console for StageWire. It works the way dot2 and grandMA3 do (programmer, groups,
 presets, executors), looks like StageWire, and is meant to run on QLC+'s engine on Mac and Windows.
 
-**Not tried on real lights yet.** It sends sACN and Art-Net, and tests check the DMX that arrives. No
-MIDI, Companion, USB DMX or StageWire connection yet.
+**Not tried on real lights yet.** It sends sACN and Art-Net, and tests check the DMX that arrives.
+MIDI controllers work in tests with a pretended X-Touch Compact, not tried with a real one. No Companion,
+USB DMX or StageWire connection yet.
 
 | Folder | What it is |
 |---|---|
@@ -51,6 +52,25 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
   set from presets or from a fader.
 - Each **executor** has a fader and three buttons that can be set up (`app/src/engine/desk.js`).
 
+## MIDI controllers
+
+Faders, knobs and buttons run the same commands as the screen, and motor faders and button lights follow the
+show. An **X-Touch Compact** in its standard mode works when it is plugged in. Others are switched on under ⋮,
+MIDI controllers, where you also choose what a control does by moving it.
+
+| X-Touch Compact | What it does |
+|---|---|
+| Faders 1 to 8, main fader | The executors on the page, the grand master |
+| Button rows 1, 2 and 4 | The top, middle and bottom button of each executor |
+| Button row 3 | Selects groups 1 to 8 |
+| Knobs over the faders | Dimmer, pan, tilt, red, green, blue, zoom, strobe of the selected fixtures |
+| First two knobs at the right | Speed and size of all effects |
+| Main button, rewind, fast forward, loop, stop | Blackout, page back, page forward, tap tempo, clear |
+
+Both layers do the same. The setup is kept per computer, not in the show. A fader without a motor takes over
+when it passes the level on the screen. `app/src/engine/controls.js` has the devices and choices, `midi.js`
+the behaviour, and `engine/console/midi.h` reaches the devices through RtMidi.
+
 ## The engine
 
     python3 engine/test.py
@@ -80,6 +100,8 @@ QLC+ turns multicast loopback off, so on one computer the output test uses unica
 The console patches a rig by itself; a StageWire job is one way to fill it, not a condition. The show
 holds the fixtures and the types they use, so a show file is complete. The library to pick from,
 `app/src/library.json`, is made from QLC+'s fixture definitions by `python3 engine/make_library.py`.
+
+RtMidi, by Gary P. Scavone, has a licence like MIT's. It is downloaded at a fixed commit, too.
 
 QLC+ is Apache 2.0, copyright Heikki Junnila, Massimo Callegari and contributors. None of its code
 is copied into this repository. `app/src/library.json` holds names and channel orders from its

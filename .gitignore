@@ -5,6 +5,7 @@ dist/
 # Made by engine/test.py
 /engine/build/
 /engine/qlcplus/
+/engine/rtmidi/
 # QLC+'s build writes its config header next to the top CMakeLists.txt
 /engine/engine/
 __pycache__/

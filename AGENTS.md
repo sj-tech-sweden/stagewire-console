@@ -18,6 +18,8 @@
 - **StageWire is optional.** Everything about the rig can be made and changed in the console (`app/src/engine/patch.js`).
 - **Layouts** are split trees (`app/src/layout.js`): windows can't overlap or leave holes. They are kept
   per computer, apart from the show.
-- **QLC+ stays unmodified** and pinned to one commit in `engine/test.py`.
+- **MIDI** lives in the engine only (`app/src/engine/midi.js`). It runs commands and reads the state, so the show
+  never knows about a controller. A new device with its own quirks goes in `KNOWN` in `controls.js`.
+- **QLC+ and RtMidi stay unmodified** and pinned to one commit in `engine/test.py`.
 - After a change in `app/`: `npm test`, `npm run build`, then `node test/screen.cjs`.
 - After a change in `engine/`: `python3 engine/test.py`, and `engine/console/test.cjs` for the program.
