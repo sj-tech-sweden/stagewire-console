@@ -3,13 +3,14 @@
 A busking lighting console for StageWire. It works the way dot2 and grandMA3 do (programmer, groups,
 presets, executors), looks like StageWire, and is meant to run on QLC+'s engine on Mac and Windows.
 
-**It can't control lights yet.** The screen runs on a demo rig, with its own rules in JavaScript. The
-engine is only proven by tests. The two are not connected.
+**Not tried on real lights yet.** It sends sACN and Art-Net, and tests check the DMX that arrives. No
+MIDI, Companion, USB DMX or StageWire connection yet.
 
 | Folder | What it is |
 |---|---|
 | `app/` | The screen: Vue 3, Quasar and StageWire's shared design system (`@sj-tech-sweden/ui`) |
-| `engine/` | QLC+'s engine built without its interface, and tests of what the console needs from it |
+| `engine/` | QLC+'s engine built without its interface, the program that sends the DMX (`console/`), and tests |
+| `desktop/` | The app for Mac and Windows (Electron): starts the program and shows the screen |
 
 ## The screen
 
@@ -20,8 +21,23 @@ engine is only proven by tests. The two are not connected.
     npm run build                   # one self-contained page, dist/index.html
     node test/screen.cjs            # uses the built page in a browser (needs Playwright)
 
-`src/engine/` holds the console's rules behind two calls, `run(command, args)` and `output()`. The
-rules will move into the C++ engine; the screen, and later a Companion module, keep the same calls.
+`src/engine/` holds the console's rules behind two calls, `run(command, args)` and `output()`.
+
+## The console program
+
+`engine/console/main.cpp` runs the same rules (`app/dist/host.js`) in Qt's JavaScript engine, turns them into
+DMX (`app/src/engine/dmx.js`) and sends it with QLC+'s sACN and Art-Net plugins, 50 times a second. It keeps
+the show, and serves the screen at `http://127.0.0.1:7790`, to this computer only. When the screen freezes or
+closes, the lights go on.
+
+    python3 engine/test.py --build-only
+    (cd app && npm run build)
+    python3 engine/package.py                                      # collects it in desktop/console
+    node engine/console/test.cjs desktop/console/console desktop/console   # Linux; needs Playwright
+    (cd desktop && npm install && npm start)                       # the app in a window
+    (cd desktop && npm run dist)                                   # a .dmg or an installer in desktop/out
+
+The app is not signed with a certificate, so Mac and Windows warn the first time.
 
 ## Presets, effects and buttons
 
@@ -47,13 +63,14 @@ This downloads QLC+ at a fixed commit, builds its engine and sACN plugin unmodif
 
 PASS and FAIL lines are requirements. NOTE lines show how QLC+ behaves, without judging it.
 
-You need git, CMake, Ninja, pkg-config, a C++ compiler and Qt 6 with Qt Multimedia.
+You need git, CMake, Ninja, pkg-config, a C++ compiler and Qt 6 with Qt Multimedia and Qt WebSockets.
 On Ubuntu 24.04:
 
     sudo apt install cmake ninja-build pkg-config g++ libasound2-dev libudev-dev \
-        qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-tools-dev qt6-l10n-tools
+        qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-websockets-dev qt6-tools-dev qt6-l10n-tools
 
-GitHub runs the same tests on Linux, Mac and Windows when `engine/` changes.
+GitHub runs the same tests on Linux, Mac and Windows when `engine/` or `desktop/` changes, and packs the
+app for Mac and Windows. The downloads are under the run's artifacts.
 
 QLC+ turns multicast loopback off, so on one computer the output test uses unicast.
 `sudo engine/output-test/multicast_linux.sh` runs it over multicast on Linux.

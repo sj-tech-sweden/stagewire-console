@@ -1,5 +1,5 @@
 // The patch: which fixture is which type, on what address, and where it hangs. No StageWire job is
-// needed. A type is { id, maker, model, mode, channels: [[name, role], ...], pixels } and is kept in the show,
+// needed. A type is { id, maker, model, mode, channels: [[name, role, how], ...], pixels, range } and is kept in the show,
 // so a show file has everything it needs.
 
 import { ATTRS } from './rig.js';
@@ -141,12 +141,12 @@ export function patchCommands({ state, remember }) {
   function keepType(type) {
     state.show.types ??= [];
     if (type.id) return state.show.types.find((t) => t.id === type.id);
-    const { maker = '', model, mode = '', channels, own = false } = type;
+    const { maker = '', model, mode = '', channels, own = false, range } = type;
     const pixels = pixelsOf(type);
     const same = state.show.types.find((t) => t.maker === maker && t.model === model && t.mode === mode && pixelsOf(t) === pixels && JSON.stringify(t.channels) === JSON.stringify(channels));
     if (same) return same;
     const id = Math.max(0, ...state.show.types.map((t) => t.id)) + 1;
-    state.show.types.push({ id, maker, model, mode, channels, pixels, own });
+    state.show.types.push({ id, maker, model, mode, channels, pixels, own, ...(range ? { range } : {}) });
     return state.show.types.at(-1);
   }
   function giveType(fixture, type) {
@@ -275,10 +275,10 @@ export function patchCommands({ state, remember }) {
       f.kind = kindOf(f.attrs, f.pos);
     },
 
-    // A bar that hangs the other way round
-    patchFlip({ ids, flip }) {
+    // How it hangs: flip (first pixel to the right), panInvert, tiltInvert, turn (degrees)
+    patchHang({ ids, ...hang }) {
       remember();
-      for (const id of ids) get(id).flip = flip;
+      for (const id of ids) Object.assign(get(id), hang);
     },
 
     patchRemove({ ids }) {

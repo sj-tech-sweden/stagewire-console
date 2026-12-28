@@ -54,8 +54,21 @@ def listen():
             frames[universe].append((t, data[111], data[108], data[126:638]))
 
 
-thread = threading.Thread(target=listen)
-thread.start()
+# How well this computer keeps time at all, during the test: a virtual one can be too slow to judge the
+# engine by (GitHub's Macs are), or stall for a moment.
+waits = []  # (time, ms)
+
+
+def pulse():
+    while running:
+        t = time.perf_counter()
+        time.sleep(0.02)
+        waits.append((t, (time.perf_counter() - t) * 1000))
+
+
+threads = [threading.Thread(target=listen), threading.Thread(target=pulse)]
+for thread in threads:
+    thread.start()
 command = [*args.through.split(), args.binary, args.source, args.plugins, args.ip, args.soak]
 if not args.multicast:
     command.append("unicast")
@@ -65,7 +78,8 @@ with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as run:
     for line in run.stdout:
         marks.append({**json.loads(line), "t": time.perf_counter()})
 running = False
-thread.join()
+for thread in threads:
+    thread.join()
 if run.returncode:
     sys.exit(f"output_test failed with code {run.returncode}")
 start = {m["step"]: m["t"] for m in marks}
@@ -103,15 +117,8 @@ def note(name, value):
     print(f"NOTE  {name}: {value}")
 
 
-# How well this computer keeps time at all: a virtual one can be too slow to judge the engine by
-# (GitHub's Macs are).
-waits = []
-for _ in range(150):
-    t = time.perf_counter()
-    time.sleep(0.02)
-    waits.append((time.perf_counter() - t) * 1000)
-waits.sort()
-judged = waits[75] < 30
+plain = sorted(ms for t, ms in waits)
+judged = plain[len(plain) // 2] < 30
 RGB = [0, 1, 2, 3]
 print("== QLC+'s own scenes, our programmer on top")
 fade = [f[3][0] for f in during("scene_red_fade", 1, 0)]
@@ -127,12 +134,17 @@ print("== Our own latest-wins layers")
 expect("red look", seen("layer_red", PARS, RGB), [(200, 255, 0, 0)])
 expect("blue over red, lower dimmer wins", seen("layer_blue_over_red", PARS, RGB), [(100, 0, 0, 255)])
 expect("red comes back when blue is released", seen("layer_blue_released", PARS, RGB), [(200, 255, 0, 0)])
-fade = [tuple(f[3][0:4]) for f in during("layer_fade_to_blue", 1, 0) if f[3][0:4] != bytes((200, 255, 0, 0))]
+came = [(f[0], tuple(f[3][0:4])) for f in during("layer_fade_to_blue", 1, 0) if f[3][0:4] != bytes((200, 255, 0, 0))]
+fade = [v for t, v in came]
+# The red goes from 255 to 0 in a second. A frame may be two frames late or early.
+smooth = all(a[1] - b[1] <= 255 * (u - t + 0.04) for (t, a), (u, b) in zip(came, came[1:]))
 even = all(a[0] >= b[0] and a[1] >= b[1] and a[3] <= b[3] for a, b in zip(fade, fade[1:]))
-middle = min(fade, key=lambda v: abs(v[1] - 128))
+# In every frame the dimmer and the blue are as far along as the red is
+along = [(255 - v[1]) / 255 for v in fade]
+together = all(abs(v[0] - (200 - 100 * x)) < 4 and abs(v[3] - 255 * x) < 6 for v, x in zip(fade, along))
 expect("our layer fades red to blue without a jump or a dip",
-       [(even, len(set(fade)) > 40 or not judged, abs(middle[0] - 150) < 6, abs(middle[3] - 127) < 8, fade[-1])],
-       [(True, True, True, True, (100, 0, 0, 255))])
+       [(even, smooth or not judged, together, fade[-1])],
+       [(True, True, True, (100, 0, 0, 255))])
 expect("dark when all are released", seen("layers_released", PARS, RGB), [(0, 0, 0, 0)])
 print("== Palettes")
 note("dimmer from the palette at 90", seen("palette_cue", PARS, [0]))
@@ -165,7 +177,8 @@ path = pan16("effect_on")[10:] + pan16("effect_faster")
 steps = [(abs(b[1] - a[1]) / 256, b[0]) for a, b in zip(path, path[1:])]
 change = start["effect_faster"]
 usual = max(s for s, t in steps if t < change)
-at_change = max(s for s, t in steps if change - 0.02 <= t < change + 0.1)
+# On a slow computer the first frame after the change can come late
+at_change = max((s for s, t in steps if change - 0.02 <= t < change + 0.1), default=next(s for s, t in steps if t >= change))
 note("largest pan step per frame, usual / when the speed is doubled", (round(usual, 2), round(at_change, 2)))
 print("== Changes reach the network")
 for step, base, channel, value in (("programmer_over_scene", 1, 2, 255), ("programmer_released_effect", 101, 0, None)):
@@ -181,7 +194,10 @@ for u in frames:
     rate = len(got) / (end["soak"] - start["soak"])
     print(f"universe {u}: {len(got)} frames, {rate:.1f}/s, gap median {gaps[len(gaps)//2]:.1f} ms, "
           f"99.9% {gaps[int(len(gaps)*.999)]:.1f} ms, longest {gaps[-1]:.1f} ms, frames lost {lost}, priority {got[0][2]}")
-note("a plain wait of 20 ms on this computer, median and longest", (round(waits[75], 1), round(waits[-1], 1)))
+note("a plain wait of 20 ms on this computer, median and longest", (round(plain[len(plain) // 2], 1), round(plain[-1], 1)))
+note("longest waits, as (seconds into the test, ms)", [(round(t - marks[0]["t"], 1), round(ms)) for t, ms in sorted(waits, key=lambda w: -w[1])[:4]])
+gaps = sorted((((b[0] - a[0]) * 1000, a[0]) for a, b in zip(frames[1], frames[1][1:])), reverse=True)[:4]
+note("longest gaps between frames, the same way", [(round(t - marks[0]["t"], 1), round(ms)) for ms, t in gaps])
 if not judged:
     note("timing is not judged", "this computer can't keep a plain wait")
 print(f"{sum(results)} of {len(results)} checks passed")

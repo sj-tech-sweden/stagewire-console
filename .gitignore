@@ -1,5 +1,7 @@
 node_modules/
 dist/
+/desktop/console/
+/desktop/out/
 # Made by engine/test.py
 /engine/build/
 /engine/qlcplus/

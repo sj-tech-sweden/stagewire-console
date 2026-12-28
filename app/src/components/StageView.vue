@@ -51,6 +51,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import { arranging, frame, pickedIds, rgb, run, state } from '../useConsole.js';
+import { now } from '../link.js';
 
 // Seen from the audience: 100 units to a metre, x to the right and height upwards.
 // The picture takes the shape of the room it gets, so no fixture falls outside it.
@@ -79,7 +80,7 @@ const trusses = computed(() => {
 
 const beams = computed(() => state.show.fixtures.map((f) => ({ ...f, bar: isBar(f) })).flatMap((f) => {
   const o = frame.value.out[f.id];
-  const flicker = o.strobe > 0 && (performance.now() / 1000) * Math.min(o.strobe, 8) % 1 > 0.5;
+  const flicker = o.strobe > 0 && now() * Math.min(o.strobe, 8) % 1 > 0.5;
   const lit = flicker ? 0 : 1;
   const parts = f.bar ? slices(f, o) : [{ ...o, off: 0, id: f.id }];
   return parts.flatMap((part) => (part.level * lit < 1 ? [] : [beam(f, part, o)]));

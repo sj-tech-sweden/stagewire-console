@@ -1,12 +1,12 @@
 name: Engine
-# Builds QLC+'s engine and runs our tests on it. Only when engine/ changes, or by hand:
+# Builds the engine, tests it, and packs the desktop app. Only when engine/ or desktop/ changes, or by hand:
 # Mac and Windows minutes cost more than Linux ones in a private repository.
 on:
   push:
     branches: [main]
-    paths: [engine/**, .github/workflows/engine.yml]
+    paths: [engine/**, desktop/**, .github/workflows/engine.yml]
   pull_request:
-    paths: [engine/**, .github/workflows/engine.yml]
+    paths: [engine/**, desktop/**, .github/workflows/engine.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,29 +18,68 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Install Qt and tools
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build pkg-config g++ libasound2-dev libudev-dev \
-            qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-tools-dev qt6-l10n-tools
+            qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-websockets-dev qt6-tools-dev qt6-l10n-tools
       - run: python3 engine/test.py
       - run: sudo engine/output-test/multicast_linux.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci && npm run build
+        working-directory: app
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+        working-directory: engine/console
+      - run: python3 engine/package.py
+      - run: node engine/console/test.cjs desktop/console/console desktop/console
 
   mac:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - run: brew install ninja pkgconf
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          modules: qtmultimedia
+          modules: qtmultimedia qtwebsockets
           cache: true
-      - run: python3 engine/test.py
+      - run: python3 engine/test.py --build-only "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci && npm run build
+        working-directory: app
+      - run: npm install --no-save playwright && npx playwright install chromium
+        working-directory: engine/console
+      - run: python3 engine/package.py
+      - run: node engine/console/test.cjs desktop/console/console.app/Contents/MacOS/console desktop/console
+      - run: python3 engine/test.py "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+      - run: npm ci && npm run dist
+        working-directory: desktop
+        env:
+          # Without it a pull request gets no signature at all, and then macOS calls the app damaged.
+          # It is signed without a certificate, so there is no secret to keep.
+          CSC_FOR_PULL_REQUEST: true
+      # As a person would: out of the .dmg, then opened
+      - run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg desktop/out/StageWire-Console-mac-arm64.dmg
+          cp -R "/tmp/dmg/StageWire Console.app" /tmp/
+          hdiutil detach /tmp/dmg
+          codesign --verify --deep --strict "/tmp/StageWire Console.app"
+          node desktop/test.cjs "/tmp/StageWire Console.app/Contents/MacOS/StageWire Console" desktop.png
+      - uses: actions/upload-artifact@v7
+        with: { name: mac picture, path: desktop.png }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: desktop/out/StageWire-Console-*.dmg
+          if-no-files-found: error
 
   windows:
     runs-on: windows-latest
@@ -51,7 +90,7 @@ jobs:
         with:
           version: ${{ env.QT_VERSION }}
           arch: win64_llvm_mingw
-          modules: qtmultimedia
+          modules: qtmultimedia qtwebsockets
           cache: true
       - uses: msys2/setup-msys2@v2
         with:
@@ -64,4 +103,55 @@ jobs:
             mingw-w64-clang-x86_64-pkgconf
             mingw-w64-clang-x86_64-python
       - shell: msys2 {0}
+        run: python engine/test.py --build-only -DCMAKE_PREFIX_PATH="$(cygpath -m "$QT_ROOT_DIR")"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci && npm run build
+        working-directory: app
+      - run: npm install --no-save playwright && npx playwright install chromium
+        working-directory: engine/console
+      - shell: msys2 {0}
+        run: python engine/package.py
+      - run: node engine/console/test.cjs desktop/console/console.exe desktop/console
+      - shell: msys2 {0}
         run: python engine/test.py -DCMAKE_PREFIX_PATH="$(cygpath -m "$QT_ROOT_DIR")"
+      - run: npm ci && npm run dist
+        working-directory: desktop
+      # As a person would: installed, then opened
+      - shell: pwsh
+        run: |
+          Start-Process desktop/out/StageWire-Console-win-x64.exe /S -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "StageWire Console.exe" | Select-Object -First 1
+          node desktop/test.cjs $app.FullName desktop.png
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        with: { name: windows picture, path: desktop.png }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: desktop/out/StageWire-Console-*.exe
+          if-no-files-found: error
+
+  # The latest version to try, on the repository's Releases page. Only when everything above passed.
+  download:
+    needs: [linux, mac, windows]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: "@(mac|windows)"
+          merge-multiple: true
+      - run: |
+          gh release delete try --cleanup-tag --yes || true
+          gh release create try --prerelease --target "$BUILT" --title "StageWire Console to try" --notes "Built from $BUILT. Not tried on real lights yet: try it on one fixture first.
+
+          - **Mac:** arm64 is for Apple's own chips (M1 and later), x64 for Intel. Open the .dmg and drag the app to Applications. The first time, macOS stops it, because it is not signed: go to System Settings, Privacy & Security, and choose Open Anyway. Allow it on the local network when asked.
+          - **Windows:** run the .exe. If Windows warns, choose More info, then Run anyway. Allow it through the firewall when asked." *.dmg *.exe

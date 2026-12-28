@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 find_package(QT NAMES Qt6 REQUIRED COMPONENTS Core)
-find_package(Qt6 REQUIRED COMPONENTS Core Gui LinguistTools Multimedia Network Qml Test Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui LinguistTools Multimedia Network Qml Test WebSockets Widgets)
 find_package(PkgConfig REQUIRED)
 
 # What QLC+'s own top CMakeLists.txt sets before it adds these folders.
@@ -32,6 +32,18 @@ add_subdirectory(${QLC_SRC}/plugins/E1.31 qlc/e131 EXCLUDE_FROM_ALL)
 set_target_properties(e131 PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/plugins
                                       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/plugins)
 
+add_subdirectory(${QLC_SRC}/plugins/artnet/src qlc/artnet EXCLUDE_FROM_ALL)
+set_target_properties(artnet PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/plugins
+                                        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/plugins)
+
+add_executable(console console/main.cpp)
+target_link_libraries(console PRIVATE qlcplusengine Qt6::Network Qt6::Qml Qt6::WebSockets)
+target_include_directories(console PRIVATE ${QLC_SRC}/engine/src ${QLC_SRC}/plugins/interfaces)
+add_dependencies(console e131 artnet)
+if(APPLE)
+    target_link_libraries(console PRIVATE "-framework Foundation" objc)
+endif()
+
 add_executable(output_test output-test/main.cpp)
 target_link_libraries(output_test PRIVATE qlcplusengine Qt6::Network)
 target_include_directories(output_test PRIVATE ${QLC_SRC}/engine/src)
@@ -52,4 +64,5 @@ add_dependencies(fader_test fakefader)
 if(WIN32) # timeBeginPeriod
     target_link_libraries(output_test PRIVATE winmm)
     target_link_libraries(fader_test PRIVATE winmm)
+    target_link_libraries(console PRIVATE winmm)
 endif()

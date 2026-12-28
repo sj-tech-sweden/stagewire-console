@@ -3,7 +3,7 @@
     <ec-header title="Console" :logo="logo">
       <template #title>
         <ec-status-chip class="chip-show" :label="state.show.name" tone="info" />
-        <ec-status-chip label="No lights connected" tone="neutral" />
+        <button type="button" class="chip-lights" aria-haspopup="dialog" @click="lightsOpen = true"><ec-status-chip :label="lightsText.label" :tone="lightsText.tone" /></button>
       </template>
       <layout-tabs v-if="wide" />
       <q-btn v-if="wide" flat dense no-caps class="patch-button" icon="cable" label="Patch" @click="patching = true" />
@@ -50,6 +50,7 @@
 
     <input ref="file" type="file" accept=".json,application/json" hidden aria-label="Show file" @change="chosen">
     <patch-dialog />
+    <lights-dialog />
     <store-dialog />
     <cue-list-dialog />
     <exec-dialog />
@@ -76,6 +77,7 @@ import LayoutBar from './components/LayoutBar.vue';
 import LayoutNode from './components/LayoutNode.vue';
 import LayoutTabs from './components/LayoutTabs.vue';
 import PatchDialog from './components/PatchDialog.vue';
+import LightsDialog from './components/LightsDialog.vue';
 import StoreDialog from './components/StoreDialog.vue';
 import ExecDialog from './components/ExecDialog.vue';
 import NewEffectDialog from './components/NewEffectDialog.vue';
@@ -83,9 +85,18 @@ import NewPresetDialog from './components/NewPresetDialog.vue';
 import PresetPanel from './components/PresetPanel.vue';
 import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, layout } from './useLayouts.js';
-import { arm, armed, arranging, newShow, openFile, patching, renameShow, resetShow, run, saveFile, state } from './useConsole.js';
+import { lights, link } from './link.js';
+import { arm, armed, arranging, lightsOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, state } from './useConsole.js';
 
 const $q = useQuasar();
+const lightsText = computed(() => {
+  if (link.value === 'none') return { label: 'No lights connected', tone: 'neutral' };
+  if (link.value === 'lost') return { label: 'Engine not answering', tone: 'danger' };
+  const { protocol, problem, universes } = lights.value ?? {};
+  if (problem) return { label: 'Lights: problem', tone: 'danger' };
+  const name = { sacn: 'sACN', artnet: 'Art-Net' }[protocol];
+  return name ? { label: `${name}, ${universes} universe${universes === 1 ? '' : 's'}`, tone: universes ? 'success' : 'warning' } : { label: 'Lights off', tone: 'warning' };
+});
 const theme = ref('dark');
 function setTheme(mode) {
   theme.value = mode;

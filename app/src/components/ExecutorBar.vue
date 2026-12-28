@@ -42,6 +42,7 @@
 </template>
 
 <script setup>
+import { now } from '../link.js';
 import { computed, ref } from 'vue';
 import VFader from './VFader.vue';
 import { PAGE_SIZE } from '../engine/engine.js';
@@ -53,7 +54,7 @@ const pages = computed(() => Math.ceil(state.show.executors.length / PAGE_SIZE))
 
 const strips = computed(() => {
   void frame.value; // fades move on with every frame
-  const at = performance.now() / 1000;
+  const at = now();
   return state.show.executors.slice(page.value * PAGE_SIZE, (page.value + 1) * PAGE_SIZE).map((x) => {
     const running = state.running[x.id];
     const on = !!running && !running.off;

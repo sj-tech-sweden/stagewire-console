@@ -230,7 +230,7 @@ test('effects run along the pixels of LED bars', () => {
   assert.equal(look(302).dim, 12.5); // the fixture itself shows the average
   run('setEffect', { id: runner, over: 'each' });
   assert.deepEqual(lit(), Array(4).fill('00100000'));
-  run('patchFlip', { ids: [301], flip: true });
+  run('patchHang', { ids: [301], flip: true });
   assert.deepEqual(lit()[0], '00000100');
   run('setEffect', { id: runner, over: 'whole' });
   assert.deepEqual(lit(), ['00000000', '11111111', '00000000', '00000000']);

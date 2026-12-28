@@ -7,8 +7,6 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
-#include <QThread>
-#include <algorithm>
 #include <cstdio>
 #include <functional>
 
@@ -140,6 +138,16 @@ static void expect(const char *what, QList<int> got, QList<int> wanted)
     printf("\n");
 }
 
+// Gives a slow computer up to 3 seconds to get there. What must not change is checked with expect() instead.
+static void becomes(const char *what, const std::function<QList<int>()> &get, QList<int> wanted)
+{
+    QElapsedTimer t;
+    t.start();
+    while (get() != wanted && t.elapsed() < 3000)
+        wait(5);
+    expect(what, get(), wanted);
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -216,37 +224,32 @@ int main(int argc, char **argv)
     };
     red.apply();
     turnTo(&red);
-    wait(200);
-    expect("our executor over the QLC+ scene", par(), {200, 255, 0, 0});
-    expect("motor goes to our level", motor(), {255});
+    becomes("our executor over the QLC+ scene", par, {200, 255, 0, 0});
+    becomes("motor goes to our level", motor, {255});
     move(128);
-    wait(200);
-    expect("fader at half dims, colour stays", par(), {100, 255, 0, 0});
+    becomes("fader at half dims, colour stays", par, {100, 255, 0, 0});
     move(0);
-    wait(200);
-    expect("fader at zero", par(), {0, 255, 0, 0});
+    becomes("fader at zero", par, {0, 255, 0, 0});
     move(255);
-    wait(200);
+    becomes("fader back at full", par, {200, 255, 0, 0});
 
     // 3. Page change: the motor moves, the light does not
     turnTo(&blue);
-    wait(200);
-    expect("page 2: motor moves to that executor's level", motor(), {64});
+    becomes("page 2: motor moves to that executor's level", motor, {64});
+    wait(200); // time enough to change if it would
     expect("page 2: light unchanged by the page change", par(), {200, 255, 0, 0});
     turnTo(&red);
-    wait(100);
-    expect("back on page 1: motor returns", motor(), {255});
+    becomes("back on page 1: motor returns", motor, {255});
 
     // 4. The programmer holds while the fader moves underneath
     Layer programmer(doc, Universe::Flashing);
     programmer.set(look(50, 0, 255, 255));
-    wait(100);
+    becomes("programmer over the executor", par, {50, 0, 255, 255});
     move(128);
     wait(200);
     expect("programmer holds while the fader moves", par(), {50, 0, 255, 255});
     programmer.release();
-    wait(200);
-    expect("released: the fader's new level is there", par(), {100, 255, 0, 0});
+    becomes("released: the fader's new level is there", par, {100, 255, 0, 0});
 
     // 5. From hand to output, 40 moves
     double total = 0, worst = 0;
@@ -262,21 +265,8 @@ int main(int argc, char **argv)
         total += ms;
         worst = qMax(worst, ms);
     }
-    // A computer that can't keep a plain 20 ms wait (GitHub's virtual Macs) says nothing about the engine's timing.
-    QList<double> waits;
-    for (int i = 0; i < 50; i++)
-    {
-        moved.start();
-        QThread::msleep(20);
-        waits << moved.nsecsElapsed() / 1e6;
-    }
-    std::sort(waits.begin(), waits.end());
-    const bool judged = waits[25] < 30;
-    failed += judged && worst >= 60;
-    printf("%s  fader to output: average %.0f ms, slowest %.0f ms\n", !judged ? "NOTE" : worst < 60 ? "PASS" : "FAIL",
-           total / 40, worst);
-    if (!judged)
-        printf("NOTE  timing is not judged: a plain wait of 20 ms takes %.0f ms on this computer\n", waits[25]);
+    // Not judged: this is QLC+'s own clock, which the console does not send by. console/test.cjs has the limit.
+    printf("NOTE  fader to output: average %.0f ms, slowest %.0f ms\n", total / 40, worst);
 
     red.layer.release();
     blue.layer.release();

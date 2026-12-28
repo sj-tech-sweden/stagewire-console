@@ -5,9 +5,13 @@
 - **Meanings follow MA and dot2, the look follows StageWire.** Yellow is selected, red is a value held in
   the programmer, purple is an effect, green is running. Plain words, no MA jargon where a plain word exists.
 - **The screen decides nothing.** Every action goes through `run(command, args)` in `app/src/engine/`, so
-  the C++ engine and a Companion module can take over behind it. Add rules and their tests there.
-- **Values are latest-wins, on dimmers too.** QLC+ mixes colours highest-wins, so the console needs its
-  own layer on top (see `Layer` in `engine/output-test/main.cpp`).
+  the program in `engine/console` and a Companion module can use the same rules. Add rules and their tests there.
+- **The rules also run in Qt's JavaScript engine**, which is older. `old-js.js` fills in missing functions, and
+  nothing in `src/engine/` may use the browser.
+- **The engine is the one that counts.** A screen runs the same commands to answer at once, and they compare
+  notes (`src/link.js`, `src/engine/digest.js`). So a command may only depend on the state, its arguments and `now()`.
+- **Values are latest-wins, on dimmers too.** QLC+ mixes colours highest-wins, so the console
+  mixes by itself and uses QLC+ for the outputs only.
 - **Entries are links.** Cues, looks and the programmer hold `{ p }`, a link to a preset, so a changed preset
   changes them all. Effects also keep the place of the fixture in the row, in pixels too (`placesOf`).
 - **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).
@@ -16,4 +20,4 @@
   per computer, apart from the show.
 - **QLC+ stays unmodified** and pinned to one commit in `engine/test.py`.
 - After a change in `app/`: `npm test`, `npm run build`, then `node test/screen.cjs`.
-- After a change in `engine/`: `python3 engine/test.py`.
+- After a change in `engine/`: `python3 engine/test.py`, and `engine/console/test.cjs` for the program.

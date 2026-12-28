@@ -1,0 +1,17 @@
+{
+  "name": "stagewire-console-desktop",
+  "productName": "StageWire Console",
+  "version": "0.1.0",
+  "private": true,
+  "description": "StageWire Console for Mac and Windows",
+  "author": "SJ Tech Sweden",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}
