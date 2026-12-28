@@ -6,6 +6,7 @@ extraResources:
   - { from: console, to: console }
 artifactName: StageWire-Console-${os}-${arch}.${ext}
 mac:
+  icon: build/icon-mac.png
   target: [{ target: dmg, arch: [arm64, x64] }]
   category: public.app-category.music
   # Signed for this computer only. A real certificate comes with a public release.
