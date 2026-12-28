@@ -134,10 +134,11 @@ jobs:
           path: desktop/out/StageWire-Console-*.exe
           if-no-files-found: error
 
-  # The latest version to try, on the repository's Releases page. Only when everything above passed.
+  # The latest version to try, on the repository's Releases page. Only when everything above passed, and
+  # not from Renovate's pull requests, because those would take the place of newer work.
   download:
     needs: [linux, mac, windows]
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'renovate/'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
