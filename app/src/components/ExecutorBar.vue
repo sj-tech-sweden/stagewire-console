@@ -1,9 +1,9 @@
 <template>
   <section class="executors" aria-label="Executors">
     <div class="page-keys">
-      <button type="button" class="key" aria-label="Previous page" :disabled="page === 0" @click="page--"><q-icon name="keyboard_arrow_up" size="24px" /></button>
+      <button type="button" class="key" aria-label="Previous page" :disabled="page === 0" @click="run('page', { to: page - 1 })"><q-icon name="keyboard_arrow_up" size="24px" /></button>
       <span>Page<b>{{ page + 1 }}</b></span>
-      <button type="button" class="key" aria-label="Next page" :disabled="page === pages - 1" @click="page++"><q-icon name="keyboard_arrow_down" size="24px" /></button>
+      <button type="button" class="key" aria-label="Next page" :disabled="page === pages - 1" @click="run('page', { to: page + 1 })"><q-icon name="keyboard_arrow_down" size="24px" /></button>
     </div>
     <div class="executors__strips">
       <article v-for="x in strips" :key="x.id" class="exec" :class="{ 'is-running': x.on, 'is-empty': !x.used, 'is-tool': x.used && !x.count }">
@@ -43,14 +43,14 @@
 
 <script setup>
 import { now } from '../link.js';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import VFader from './VFader.vue';
-import { PAGE_SIZE } from '../engine/engine.js';
+import { PAGE_SIZE, pagesOf } from '../engine/engine.js';
 import { BUTTONS, buttonsOf, execName, FADERS, faderOf } from '../engine/desk.js';
 import { armed, cuesOf, frame, holding, run, setupOf, state, storeInto, tapTarget } from '../useConsole.js';
 
-const page = ref(0);
-const pages = computed(() => Math.ceil(state.show.executors.length / PAGE_SIZE));
+const page = computed(() => state.page);
+const pages = computed(() => pagesOf(state.show));
 
 const strips = computed(() => {
   void frame.value; // fades move on with every frame

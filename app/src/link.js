@@ -9,6 +9,8 @@ import { digestOf } from './engine/digest.js';
 export const hosted = !!globalThis.document?.querySelector('meta[name="console-engine"]');
 export const link = ref(hosted ? 'lost' : 'none'); // 'none', 'on' or 'lost'
 export const lights = ref(null); // what the outputs do, from the engine
+export const midi = ref([]); // the MIDI controllers that the engine knows
+export const moved = ref(null); // the control on one of them that was used last
 
 export const GONE = 'The engine does not answer. The lights stay as they are';
 
@@ -18,8 +20,11 @@ export const now = () => performance.now() / 1000 + ahead;
 let socket;
 export const setLights = (set) => socket?.send(JSON.stringify({ type: 'lights', set }));
 
-// Follows the engine at the other end. `changed` is called when something came in.
-export function connect(engine, changed) {
+export const setMidi = (set) => socket?.send(JSON.stringify({ type: 'midi', set }));
+
+// Follows the engine at the other end. `changed` is called when something came in, and `say` when a
+// controller asked for something that can't be done.
+export function connect(engine, changed, say) {
   if (!hosted) return;
   const alone = engine.run;
   const waiting = new Set(); // commands that have no answer yet
@@ -57,6 +62,9 @@ export function connect(engine, changed) {
       if (digest !== undefined && !waiting.size && digest !== digestOf(engine.state)) send({ type: 'again' });
     },
     lights({ type, ...now_ }) { lights.value = now_; },
+    midi({ devices }) { midi.value = devices; },
+    moved({ name, key }) { moved.value = { name, key }; },
+    say({ text }) { say(text, true); },
   };
 
   function open() {

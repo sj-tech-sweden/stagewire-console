@@ -13,6 +13,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 export const PAGE_SIZE = 8;
+export const pagesOf = (show) => Math.ceil(show.executors.length / PAGE_SIZE);
 const UNDO_STEPS = 40;
 
 export function createEngine(show, { now = () => performance.now() / 1000, wrap = (state) => state } = {}) {
@@ -28,6 +29,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     bpm: 120,
     speed: 50, // of all effects, as a fader: 50 is normal
     size: 100,
+    page: 0, // of the executors, the same on every screen and on motor faders
     canUndo: false,
   };
   const state = wrap(raw);
@@ -513,6 +515,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (before === 0 && found.level > 0 && (!run || run.off)) start(exec, 0, 0);
       if (found.level === 0 && run && !run.off) stop(exec, 0);
     },
+
+    page({ to }) { state.page = clamp(to, 0, pagesOf(state.show) - 1); },
 
     master({ value }) { state.master = clamp(value, 0, 100); },
     blackout() { state.blackout = !state.blackout; },

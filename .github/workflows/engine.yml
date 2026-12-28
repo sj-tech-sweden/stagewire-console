@@ -58,7 +58,8 @@ jobs:
       - run: npm install --no-save playwright && npx playwright install chromium
         working-directory: engine/console
       - run: python3 engine/package.py
-      - run: node engine/console/test.cjs desktop/console/console.app/Contents/MacOS/console desktop/console
+      # A Mac can make up a MIDI controller, so there the console finds one through the system
+      - run: node engine/console/test.cjs desktop/console/console.app/Contents/MacOS/console desktop/console "" engine/build/fake_midi
       - run: python3 engine/test.py "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
       - run: npm ci && npm run dist
         working-directory: desktop
@@ -133,10 +134,11 @@ jobs:
           path: desktop/out/StageWire-Console-*.exe
           if-no-files-found: error
 
-  # The latest version to try, on the repository's Releases page. Only when everything above passed.
+  # The latest version to try, on the repository's Releases page. Only when everything above passed, and
+  # not from Renovate's pull requests, because those would take the place of newer work.
   download:
     needs: [linux, mac, windows]
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'renovate/'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write

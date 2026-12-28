@@ -16,6 +16,7 @@
             <ec-theme-options :model-value="theme" :labels="{ light: 'Light', dark: 'Dark', auto: 'Auto' }" @update:model-value="setTheme" />
             <q-separator />
             <q-item v-close-popup clickable @click="patching = true"><q-item-section>Patch</q-item-section></q-item>
+            <q-item v-close-popup clickable @click="midiOpen = true"><q-item-section>MIDI controllers</q-item-section></q-item>
             <q-separator />
             <q-item v-close-popup clickable @click="newShow"><q-item-section>New show</q-item-section></q-item>
             <q-item v-close-popup clickable @click="file.click()"><q-item-section>Open a show file</q-item-section></q-item>
@@ -51,6 +52,7 @@
     <input ref="file" type="file" accept=".json,application/json" hidden aria-label="Show file" @change="chosen">
     <patch-dialog />
     <lights-dialog />
+    <midi-dialog />
     <store-dialog />
     <cue-list-dialog />
     <exec-dialog />
@@ -78,6 +80,7 @@ import LayoutNode from './components/LayoutNode.vue';
 import LayoutTabs from './components/LayoutTabs.vue';
 import PatchDialog from './components/PatchDialog.vue';
 import LightsDialog from './components/LightsDialog.vue';
+import MidiDialog from './components/MidiDialog.vue';
 import StoreDialog from './components/StoreDialog.vue';
 import ExecDialog from './components/ExecDialog.vue';
 import NewEffectDialog from './components/NewEffectDialog.vue';
@@ -86,7 +89,7 @@ import PresetPanel from './components/PresetPanel.vue';
 import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, layout } from './useLayouts.js';
 import { lights, link } from './link.js';
-import { arm, armed, arranging, lightsOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, state } from './useConsole.js';
+import { arm, armed, arranging, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, state } from './useConsole.js';
 
 const $q = useQuasar();
 const lightsText = computed(() => {
