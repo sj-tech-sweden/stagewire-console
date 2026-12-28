@@ -7,6 +7,7 @@ import EcPromptDialog from '@sj-tech-sweden/ui/vue/EcPromptDialog.vue';
 import { createEngine } from './engine/engine.js';
 import { runCommand } from './engine/command.js';
 import { demoShow } from './engine/demo.js';
+import { emptyShow, isShow, readShow } from './engine/show.js';
 import { TYPES, typeOf } from './engine/rig.js';
 
 const SAVED = 'stagewire-console.show.v1';
@@ -14,7 +15,7 @@ const SAVED = 'stagewire-console.show.v1';
 function load() {
   try {
     const show = JSON.parse(localStorage.getItem(SAVED));
-    if (show?.fixtures && show.executors) return show;
+    if (isShow(show)) return readShow(show, demoShow);
   } catch { /* no storage here, or something else in it */ }
   return demoShow();
 }
@@ -24,37 +25,55 @@ export const state = engine.state;
 export const frame = shallowRef(engine.output());
 
 export const type = ref('colour'); // the kind of preset in view
-export const armed = ref(''); // 'store' or 'delete': the next tap picks the target
+export const armed = ref(''); // 'store', 'edit' or 'delete': the next tap picks the target
 export const message = ref('');
 export const failed = ref(false);
 export const storeTo = ref(null); // the executor that a filled programmer is about to go into
+export const setupOf = ref(null); // the executor whose fader and buttons are being set up
+export const presetOf = ref(null); // the preset or effect that is open for changes
+export const effectId = ref(null); // the effect that the encoders turn
+export const fadeOf = ref('colour'); // the kind that a tap on a fade time is for
+export const choosing = ref(false); // picking the shape of a new effect
+export const naming = ref(''); // the kind of preset that is about to be saved
+export const patching = ref(false); // the patch is open
+export const arranging = ref(false); // dragging moves fixtures instead of picking them
 export const cuesOf = ref(null); // the executor whose cue list is open
 
 export const pickedIds = computed(() => new Set(state.selection));
 export const heldTypes = computed(() => new Set(Object.values(state.programmer).flatMap((entries) => Object.keys(entries).map(typeOf))));
+
+export const holding = computed(() => Object.keys(state.programmer).length > 0 || Object.values(state.toggles).some((run) => !run.off));
 
 export function say(text, bad = false) {
   message.value = text ?? '';
   failed.value = bad && !!text;
 }
 
+// What the shared number fields say
+export const NUMBER = { help: 'You can type a sum, such as 24+6', invalid: 'Not a number', range: ({ min, max }) => (max === Infinity ? `At least ${min}` : `Between ${min} and ${max}`) };
+
+// The picture is drawn from the last frame, so it has to know a changed rig before it is drawn again.
+export const refresh = () => { frame.value = engine.output(); };
+
 // Runs a command. The engine answers with a text when it could not do it.
 export function run(command, args) {
   const problem = engine.run(command, args);
+  refresh();
   say(problem, true);
   return !problem;
 }
 
 export function typed(text) {
   const problem = runCommand(engine, text);
+  refresh();
   say(problem, true);
   return !problem;
 }
 
 export function arm(mode) {
   armed.value = armed.value === mode ? '' : mode;
-  say(armed.value === 'store' ? 'Store: tap an executor, a group or a preset'
-    : armed.value === 'delete' ? 'Delete: tap an executor, a group or a preset' : '');
+  const verb = { store: 'Store', edit: 'Edit', delete: 'Delete' }[armed.value];
+  say(verb ? `${verb}: tap an executor, a group or a preset` : '');
 }
 
 export function ask(title, label, initial, done) {
@@ -75,19 +94,27 @@ export function tapTarget(kind, item) {
   if (!mode) return false;
   arm(mode);
   const kindName = { groups: 'group', presets: 'preset', executors: 'executor' }[kind];
-  if (mode === 'delete') {
-    if (kind === 'executors' && !item.cues.length) say('That executor is empty', true);
-    else confirmDelete(`${kindName} "${item.name}"`, () => run('remove', { kind, id: item.id }));
+  if (mode === 'edit') {
+    if (kind === 'groups') ask('Rename group', 'Name', item.name, (name) => run('rename', { kind, id: item.id, name }));
+    else if (kind === 'presets') presetOf.value = item.id;
+    else setupOf.value = item.id;
+  } else if (mode === 'delete') {
+    if (kind === 'executors' && !item.cues.length && !item.kind) say('That executor is empty', true);
+    else confirmDelete(`${kindName} "${item.name || item.id}"`, () => run('remove', { kind, id: item.id }));
   } else if (kind === 'groups') {
     if (run('storeGroup', { id: item.id })) say(`Group "${item.name}" now has ${state.selection.length} fixtures`);
   } else if (kind === 'presets') {
-    if (run('storePreset', { id: item.id, type: item.type })) say(`Preset "${item.name}" updated, and every cue that uses it`);
+    if (item.type === 'effect' || item.type === 'time') say('Use Edit to change this one', true);
+    else if (item.type === 'look') {
+      if (run('storeLook', { id: item.id })) say(`Look "${item.name}" updated`);
+    } else if (run('storePreset', { id: item.id, type: item.type })) say(`Preset "${item.name}" updated, and every cue that uses it`);
   } else storeInto(item);
   return true;
 }
 
 export function storeInto(exec) {
-  if (!Object.keys(state.programmer).length) return say('Set some values first, then store them', true);
+  if (exec.kind) return say(`Executor ${exec.id} is a fader for something else. Pick another one`, true);
+  if (!holding.value) return say('Set some values first, then store them', true);
   if (exec.cues.length) storeTo.value = exec.id;
   else ask(`Store in executor ${exec.id}`, 'Name', 'New look', (name) => {
     if (run('storeCue', { exec: exec.id, name })) say(`Stored in executor ${exec.id}. Press Clear twice to let go of the values`);
@@ -102,22 +129,42 @@ export function newGroup() {
 
 export function newPreset(wanted) {
   if (armed.value) arm(armed.value);
+  if (wanted === 'effect') return void (choosing.value = true);
+  if (wanted === 'look' && !holding.value) return say('Set colours, positions or effects first, then keep them as a look', true);
   const kind = TYPES.find((t) => t.id === wanted).name.toLowerCase();
-  if (!heldTypes.value.has(wanted)) return say(`Change the ${kind} of some fixtures first, then add a preset`, true);
-  ask(`New ${kind} preset`, 'Name', 'New preset', (name) => run('storePreset', { type: wanted, name }));
+  if (!['look', 'time'].includes(wanted) && !heldTypes.value.has(wanted)) return say(`Change the ${kind} of some fixtures first, then add a preset`, true);
+  naming.value = wanted;
 }
 
-export function resetShow() {
+// ── Shows ──
+function change(title, okLabel, done) {
   Dialog.create({
     component: EcConfirmDialog,
-    componentProps: { title: 'Load the demo show again?', message: 'Your changes to this show are lost.', okLabel: 'Load demo', cancelLabel: 'Cancel', danger: true },
-  }).onOk(() => {
-    for (const id of Object.keys(state.running)) delete state.running[id];
-    state.show = demoShow();
-    state.selection = [];
-    state.programmer = {};
-    startDemo();
-  });
+    componentProps: { title, message: `"${state.show.name}" is replaced. You can undo this until you close the console.`, okLabel, cancelLabel: 'Cancel' },
+  }).onOk(done);
+}
+export const resetShow = () => change('Load the demo show?', 'Load demo', () => {
+  run('openShow', { show: demoShow() });
+  startDemo();
+});
+export const newShow = () => change('Start a new, empty show?', 'New show', () => {
+  run('openShow', { show: emptyShow() });
+  patching.value = true;
+});
+export const renameShow = () => ask('Rename the show', 'Name', state.show.name, (name) => run('nameShow', { name }));
+
+export function saveFile() {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'stagewire-console', version: 1, show: state.show })], { type: 'application/json' }));
+  link.download = `${state.show.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'show'}.console.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+export async function openFile(file) {
+  let show;
+  try { ({ show } = JSON.parse(await file.text())); } catch { /* not our kind of file */ }
+  if (!isShow(show)) return say(`"${file.name}" is not a show from this console`, true);
+  change(`Open "${show.name}"?`, 'Open', () => run('openShow', { show: readShow(show, demoShow) }));
 }
 
 let saving;

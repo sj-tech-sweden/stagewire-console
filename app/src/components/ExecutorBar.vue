@@ -6,26 +6,26 @@
       <button type="button" class="key" aria-label="Next page" :disabled="page === pages - 1" @click="page++"><q-icon name="keyboard_arrow_down" size="24px" /></button>
     </div>
     <div class="executors__strips">
-      <article v-for="x in strips" :key="x.id" class="exec" :class="{ 'is-running': x.on, 'is-empty': !x.count }">
-        <button type="button" class="exec__head" :aria-label="x.count ? `${x.name}, open cue list` : `Executor ${x.id}, empty`" @click="tapHead(x)">
+      <article v-for="x in strips" :key="x.id" class="exec" :class="{ 'is-running': x.on, 'is-empty': !x.used, 'is-tool': x.used && !x.count }">
+        <button type="button" class="exec__head" :aria-label="x.count ? `${x.name}, open cue list` : x.used ? `${x.name}, set up` : `Executor ${x.id}, empty`" @click="tapHead(x)">
           <span class="exec__name"><small>{{ x.id }}</small>{{ x.name || 'Empty' }}</span>
           <span class="exec__cue">{{ x.now }}</span>
           <span class="exec__next">{{ x.next }}</span>
           <i class="exec__progress" :style="{ width: `${x.progress}%` }" />
         </button>
         <div class="exec__body">
-          <v-fader :model-value="x.level" :label="`Level of ${x.name || `executor ${x.id}`}`" :disabled="!x.count" @update:model-value="(value) => run('level', { exec: x.id, value })" />
+          <v-fader :model-value="x.fader.value" :label="`${x.does} of ${x.name || `executor ${x.id}`}`" :disabled="!x.used" @update:model-value="(value) => run('fader', { exec: x.id, value })" />
           <div class="exec__keys">
-            <button type="button" class="key key--go" :disabled="!x.count" :aria-label="`Go ${x.name}`" @click="run('go', { exec: x.id })"><q-icon name="play_arrow" size="22px" /></button>
-            <button type="button" class="key" :disabled="!x.on" :aria-label="`Off ${x.name}`" @click="run('off', { exec: x.id })"><q-icon name="stop" size="22px" /></button>
             <button
-              type="button" class="key key--flash" :class="{ 'is-down': x.flash }" :disabled="!x.count" :aria-label="`Flash ${x.name}`"
-              @pointerdown="flash($event, x.id)" @pointerup="run('flash', { exec: x.id, down: false })" @pointercancel="run('flash', { exec: x.id, down: false })" @contextmenu.prevent
-              @keydown.space.prevent="$event.repeat || run('flash', { exec: x.id, down: true })" @keyup.space.prevent="run('flash', { exec: x.id, down: false })"
-            ><q-icon name="bolt" size="22px" /></button>
+              v-for="(b, i) in x.buttons" :key="i" type="button" class="key" :class="[`key--${b.id}`, { 'is-down': x.flash && b.hold }]"
+              :disabled="!x.used || b.id === 'none' || (b.id === 'off' && !x.on)" :aria-label="`${b.name} ${x.name}`" :title="b.name"
+              @click="b.hold || run('press', { exec: x.id, button: i })"
+              @pointerdown="b.hold && hold($event, x.id, i)" @pointerup="letGo" @pointercancel="letGo" @contextmenu.prevent
+              @keydown.space="b.hold && !$event.repeat && run('press', { exec: x.id, button: i })" @keyup.space="b.hold && run('press', { exec: x.id, button: i, down: false })"
+            ><q-icon v-if="b.icon" :name="b.icon" size="22px" /></button>
           </div>
         </div>
-        <span class="exec__level">{{ x.count ? `${Math.round(x.level)} %` : '' }}</span>
+        <span class="exec__level">{{ x.used ? x.fader.text : '' }}</span>
       </article>
     </div>
     <article class="exec exec--master" :class="{ 'is-dark': state.blackout }">
@@ -45,7 +45,8 @@
 import { computed, ref } from 'vue';
 import VFader from './VFader.vue';
 import { PAGE_SIZE } from '../engine/engine.js';
-import { armed, cuesOf, frame, run, state, storeInto, tapTarget } from '../useConsole.js';
+import { BUTTONS, buttonsOf, execName, FADERS, faderOf } from '../engine/desk.js';
+import { armed, cuesOf, frame, holding, run, setupOf, state, storeInto, tapTarget } from '../useConsole.js';
 
 const page = ref(0);
 const pages = computed(() => Math.ceil(state.show.executors.length / PAGE_SIZE));
@@ -61,7 +62,10 @@ const strips = computed(() => {
     const next = count > 1 ? x.cues[on ? (running.cue + 1) % count : 0] : null;
     const share = running?.fade > 0 ? Math.min(1, (at - running.start) / running.fade) : 1;
     return {
-      id: x.id, name: x.name, level: x.level, count, on,
+      id: x.id, name: execName(x), count, on, used: count > 0 || !!x.kind,
+      fader: faderOf(state, x),
+      does: x.kind ? 'Fader' : FADERS[x.fader ?? 'level'],
+      buttons: buttonsOf(x).map((id) => ({ id, ...BUTTONS[id] })),
       flash: running?.flash,
       now: on ? (count > 1 ? `${cue.no}  ${cue.name}` : 'On') : count ? 'Off' : '',
       next: next ? `Next: ${next.name}` : '',
@@ -74,11 +78,20 @@ function tapHead(x) {
   const exec = state.show.executors.find((e) => e.id === x.id);
   if (armed.value) tapTarget('executors', exec);
   else if (exec.cues.length) cuesOf.value = exec.id;
-  else storeInto(exec);
+  else if (!exec.kind && holding.value) storeInto(exec);
+  else setupOf.value = exec.id;
 }
-function flash(event, exec) {
+
+// Buttons that work for as long as they are pressed
+let held = null;
+function hold(event, exec, button) {
   if (event.button) return;
   event.currentTarget.setPointerCapture(event.pointerId);
-  run('flash', { exec, down: true });
+  held = { exec, button };
+  run('press', held);
+}
+function letGo() {
+  if (held) run('press', { ...held, down: false });
+  held = null;
 }
 </script>

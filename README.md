@@ -23,6 +23,18 @@ engine is only proven by tests. The two are not connected.
 `src/engine/` holds the console's rules behind two calls, `run(command, args)` and `output()`. The
 rules will move into the C++ engine; the screen, and later a Companion module, keep the same calls.
 
+## Presets, effects and buttons
+
+- A **preset** goes to the selected fixtures, or to fixtures of its own. A **look** holds different
+  colours, positions and effects per fixture and needs no selection.
+- An **effect** is a preset too, so changing it changes every cue that uses it. A pool button can set
+  values, be a toggle, or be on while it is held.
+- **Pixels:** on an LED bar an effect can run through all the pixels of all the bars, do the same on
+  every bar, or treat a bar as one light. Picking single pixels by hand is not possible yet.
+- **Fade times** are kept per kind of value, in seconds or in beats that follow the tempo. They can be
+  set from presets or from a fader.
+- Each **executor** has a fader and three buttons that can be set up (`app/src/engine/desk.js`).
+
 ## The engine
 
     python3 engine/test.py
@@ -46,5 +58,12 @@ GitHub runs the same tests on Linux, Mac and Windows when `engine/` changes.
 QLC+ turns multicast loopback off, so on one computer the output test uses unicast.
 `sudo engine/output-test/multicast_linux.sh` runs it over multicast on Linux.
 
+## The patch and the fixture library
+
+The console patches a rig by itself; a StageWire job is one way to fill it, not a condition. The show
+holds the fixtures and the types they use, so a show file is complete. The library to pick from,
+`app/src/library.json`, is made from QLC+'s fixture definitions by `python3 engine/make_library.py`.
+
 QLC+ is Apache 2.0, copyright Heikki Junnila, Massimo Callegari and contributors. None of its code
-is copied into this repository.
+is copied into this repository. `app/src/library.json` holds names and channel orders from its
+fixture library, in another form.

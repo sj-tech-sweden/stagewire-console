@@ -17,21 +17,15 @@ export const ATTRS = {
 export const FX_ATTRS = { fxDim: 'dimmer', fxPos: 'position', fxCol: 'colour' };
 
 export const TYPES = [
+  { id: 'look', name: 'Looks', icon: 'auto_awesome' },
   { id: 'dimmer', name: 'Dimmer', icon: 'light_mode' },
   { id: 'colour', name: 'Colour', icon: 'palette' },
   { id: 'position', name: 'Position', icon: 'open_with' },
   { id: 'gobo', name: 'Gobo', icon: 'texture' },
   { id: 'beam', name: 'Beam', icon: 'filter_tilt_shift' },
   { id: 'effect', name: 'Effects', icon: 'autorenew' },
+  { id: 'time', name: 'Fades', icon: 'timelapse' },
 ];
-
-export const FX = {
-  chase: { name: 'Chase', attr: 'fxDim' },
-  wave: { name: 'Dimmer wave', attr: 'fxDim' },
-  circle: { name: 'Circle', attr: 'fxPos' },
-  sway: { name: 'Sway', attr: 'fxPos' },
-  rainbow: { name: 'Rainbow', attr: 'fxCol' },
-};
 
 export const typeOf = (attr) => (attr in FX_ATTRS ? 'effect' : ATTRS[attr].type);
 export const has = (fixture, attr) => fixture.attrs.includes(attr in FX_ATTRS ? { fxDim: 'dim', fxPos: 'pan', fxCol: 'r' }[attr] : attr);

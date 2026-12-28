@@ -5,6 +5,7 @@ export const KINDS = {
   stage: { name: 'Stage', icon: 'theater_comedy' },
   sheet: { name: 'Fixture sheet', icon: 'table_rows' },
   groups: { name: 'Groups', icon: 'select_all' },
+  look: { name: 'Looks', icon: 'auto_awesome' },
   presets: { name: 'Presets, all kinds', icon: 'apps' },
   dimmer: { name: 'Dimmer presets', icon: 'light_mode' },
   colour: { name: 'Colour presets', icon: 'palette' },
@@ -12,6 +13,7 @@ export const KINDS = {
   gobo: { name: 'Gobo presets', icon: 'texture' },
   beam: { name: 'Beam presets', icon: 'filter_tilt_shift' },
   effect: { name: 'Effects', icon: 'autorenew' },
+  time: { name: 'Fade times', icon: 'timelapse' },
   values: { name: 'Values', icon: 'tune' },
   faders: { name: 'Faders', icon: 'equalizer' },
 };

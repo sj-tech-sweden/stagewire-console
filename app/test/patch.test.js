@@ -1,0 +1,120 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createEngine } from '../src/engine/engine.js';
+import { demoShow } from '../src/engine/demo.js';
+import { emptyShow } from '../src/engine/show.js';
+import { attrsOf, clashes, freeAddress, freeNumber, pixelsOf, ROLES, usage } from '../src/engine/patch.js';
+
+const rgb = { model: 'My par', own: true, channels: [['Red', 'r'], ['Green', 'g'], ['Blue', 'b']] };
+const head = { maker: 'X', model: 'Head', mode: 'Short', channels: [['Pan', 'pan'], ['Tilt', 'tilt'], ['Dimmer', 'dim'], ['Cyan', 'c'], ['Magenta', 'm'], ['Yellow', 'y']] };
+const setup = (show = emptyShow()) => {
+  const engine = createEngine(show);
+  return { engine, run: engine.run, show: () => engine.state.show, get: (id) => engine.state.show.fixtures.find((f) => f.id === id) };
+};
+
+test('a show can be patched from nothing and used at once', () => {
+  const { engine, run, show, get } = setup();
+  assert.equal(run('patchAdd', { type: rgb, count: 4, first: 1, name: 'Par', universe: 1, address: 1, place: 'Floor', group: true }), undefined);
+  assert.equal(run('patchAdd', { type: head, count: 2, first: 101, universe: 1, address: 13, group: true }), undefined);
+  assert.deepEqual(show().fixtures.map((f) => [f.id, f.name, f.address]), [[1, 'Par 1', 1], [2, 'Par 2', 4], [3, 'Par 3', 7], [4, 'Par 4', 10], [101, 'Head 1', 13], [102, 'Head 2', 19]]);
+  assert.deepEqual(get(1).attrs, ['dim', 'r', 'g', 'b']); // the console makes the missing dimmer
+  assert.equal(get(101).kind, 'head');
+  assert.equal(show().types.length, 2);
+  assert.deepEqual(usage(show()), [{ universe: 1, used: 24 }]);
+  run('select', { ids: show().groups[0].fixtures });
+  run('preset', { id: show().presets.find((p) => p.name === 'Red').id });
+  run('set', { attr: 'dim', value: 60 });
+  assert.equal(engine.output().out[3].level, 60);
+  assert.equal(engine.output().out[3].g, 0);
+});
+
+test('addresses go on in the next universe, and what does not fit is refused', () => {
+  const { run, get } = setup();
+  run('patchAdd', { type: rgb, count: 3, first: 1, universe: 1, address: 507 });
+  assert.deepEqual([1, 2, 3].map((id) => [get(id).universe, get(id).address]), [[1, 507], [1, 510], [2, 1]]);
+  assert.match(run('patchAdd', { type: rgb, first: 9, universe: 1, address: 511 }), /510/);
+  assert.match(run('patchAdd', { type: rgb, first: 3, universe: 1, address: 1 }), /3 is there already/);
+  assert.match(run('patchAdd', { type: { model: '', channels: [] }, first: 9 }), /name/);
+  assert.match(run('patchAddress', { ids: [1], universe: 0, address: 1 }), /Universes/);
+});
+
+test('a gap is found that is big enough, and shared addresses are pointed out', () => {
+  const { run, show } = setup();
+  run('patchAdd', { type: rgb, first: 1, universe: 1, address: 1 });
+  run('patchAdd', { type: rgb, first: 2, universe: 1, address: 10 });
+  assert.deepEqual(freeAddress(show(), 3, 2), { universe: 1, address: 4 });
+  assert.deepEqual(freeAddress(show(), 7), { universe: 1, address: 13 });
+  assert.deepEqual(freeAddress(show(), 512), { universe: 2, address: 1 });
+  assert.deepEqual(freeAddress(show(), 200, 5), { universe: 1, address: 13 });
+  assert.equal(freeNumber(show(), 2), 3);
+  assert.equal(clashes(show()).size, 0);
+  run('patchAddress', { ids: [2], universe: 1, address: 3 });
+  assert.deepEqual([...clashes(show())], [[1, [2]], [2, [1]]]);
+  run('patchAddress', { ids: [2], address: null });
+  assert.equal(clashes(show()).size, 0);
+});
+
+test('a new number follows into groups, presets, cues and the programmer', () => {
+  const { engine, run, show } = setup(demoShow());
+  run('go', { exec: 3 });
+  run('select', { ids: [101], mode: 'only' });
+  run('set', { attr: 'dim', value: 10 });
+  assert.match(run('patchNumber', { id: 101, to: 102 }), /already/);
+  assert.equal(run('patchNumber', { id: 101, to: 150 }), undefined);
+  assert.deepEqual(engine.state.selection, [150]);
+  assert.equal(engine.state.programmer[150].dim.v, 10);
+  assert.ok(show().groups[0].fixtures.includes(150));
+  assert.ok(show().executors[2].cues[0].values[150]);
+  assert.ok(show().presets.find((p) => p.name === 'Fan out').values[150]);
+  assert.ok(!JSON.stringify([show(), engine.state.programmer]).includes('"101"'));
+  run('undo');
+  assert.ok(show().fixtures.some((f) => f.id === 101));
+});
+
+test('deleting takes a fixture out everywhere, and another type keeps what fits', () => {
+  const { engine, run, show, get } = setup(demoShow());
+  run('go', { exec: 3 });
+  run('patchType', { ids: [102], type: rgb });
+  assert.deepEqual(get(102).attrs, ['dim', 'r', 'g', 'b']);
+  assert.ok(show().executors[2].cues[0].values[102].r);
+  run('patchRemove', { ids: [101, 103] });
+  assert.ok(!show().groups.some((g) => g.fixtures.includes(101)));
+  assert.equal(engine.output().out[101], undefined);
+  assert.equal(engine.output().out[102].gobo, undefined);
+  run('patchRemove', { ids: [201, 202] });
+  assert.ok(!show().types.some((t) => t.model === 'Generic RGB'));
+});
+
+test('another show opens, and undo brings the old one back', () => {
+  const { engine, run, show } = setup(demoShow());
+  run('go', { exec: 1 });
+  run('openShow', { show: emptyShow() });
+  assert.equal(show().fixtures.length, 0);
+  assert.deepEqual(engine.output().out, {});
+  run('undo');
+  assert.equal(show().fixtures.length, 20);
+});
+
+test('the library has only known roles, and every mode has channels', () => {
+  const rows = JSON.parse(readFileSync(new URL('../src/library.json', import.meta.url)));
+  assert.ok(rows.length > 1700);
+  for (const [maker, model, , modes, channels] of rows) {
+    assert.ok(maker && model && modes.length);
+    for (const [, role] of channels) assert.ok(role in ROLES, role);
+    for (const [, order] of modes) assert.ok(order.length > 0 && order.length <= 512 && order.every((i) => channels[i]), model);
+  }
+  const mode = rows.find((r) => r[1] === 'Rogue R2 Spot');
+  assert.deepEqual(attrsOf(mode[4]), ['dim', 'strobe', 'pan', 'tilt', 'gobo']);
+});
+
+test('pixels come from the library, or from how often the colours come back', () => {
+  const rgb = [['Red', 'r'], ['Green', 'g'], ['Blue', 'b']];
+  assert.equal(pixelsOf({ channels: [['Dimmer', 'dim'], ...rgb] }), 1);
+  assert.equal(pixelsOf({ channels: [...rgb, ...rgb, ...rgb] }), 3);
+  assert.equal(pixelsOf({ channels: [...rgb, ...rgb], pixels: 1 }), 1);
+  const library = JSON.parse(readFileSync(new URL('../src/library.json', import.meta.url)));
+  const find = (model, mode) => library.find((row) => row[1] === model)[3].find(([name]) => name === mode);
+  assert.equal(find('LED Light Bar 8', 'd-P4')[2], 8);
+  assert.equal(find('Pixel Bar 12', '36 Channels')[2], 12);
+});
