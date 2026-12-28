@@ -32,3 +32,12 @@ export function stepTime(time, by, least = 0) {
   if (typeof time === 'number') return clamp(Math.round((time + by * 0.1) * 10) / 10, least, 60);
   return { beats: BEATS[clamp(nearest(time.beats) + by, least ? 1 : 0, BEATS.length - 1)] };
 }
+
+export const MOST = { seconds: 60, beats: 64 };
+// What someone types: "2", "0.5", "0,5" or ".5". Null when it is not a time.
+export function readTime(text, inBeats, least = 0) {
+  const clean = String(text).trim().replace(',', '.');
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(clean)) return null;
+  const value = Math.round(clamp(Number(clean), inBeats && least ? 0.25 : least, inBeats ? MOST.beats : MOST.seconds) * 100) / 100;
+  return inBeats ? { beats: value } : value;
+}

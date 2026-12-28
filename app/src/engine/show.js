@@ -1,7 +1,8 @@
 // What a show starts with, and reading one that an older version saved.
 
 import { FX, newEffect } from './effects.js';
-import { pixelsOf } from './patch.js';
+import { FIRST_KEY } from './desk.js';
+import { PLACES, pixelsOf, standardStage } from './patch.js';
 
 const NO_FADES = { dimmer: 0, colour: 0, position: 0, beam: 0, effect: 0 };
 
@@ -43,10 +44,12 @@ export function standardPresets() {
   ].map((preset, i) => ({ id: i + 1, ...preset }));
 }
 
-export const noExecutors = () => Array.from({ length: 16 }, (_, i) => ({ id: i + 1, name: '', level: 100, cues: [] }));
+// Two pages of eight with a fader, and two of sixteen that are only a button
+const empty = (count, first) => Array.from({ length: count }, (_, i) => ({ id: first + i, name: '', level: 100, cues: [] }));
+export const noExecutors = () => [...empty(16, 1), ...empty(32, FIRST_KEY)];
 
 export function emptyShow(name = 'New show') {
-  return { name, fade: 2, fades: { ...NO_FADES }, types: [], fixtures: [], groups: [], presets: standardPresets(), executors: noExecutors() };
+  return { name, fade: 2, fades: { ...NO_FADES }, types: [], stage: standardStage(), fixtures: [], groups: [], presets: standardPresets(), executors: noExecutors() };
 }
 
 export const isShow = (show) => [show?.fixtures, show?.groups, show?.presets, show?.executors].every(Array.isArray);
@@ -74,5 +77,9 @@ export function readShow(show, demo) {
   const next = withEffects(patched);
   // and the ones from before pixels
   const count = (f) => f.pixels ?? pixelsOf(next.types.find((t) => t.id === f.type) ?? { channels: [] });
-  return { ...next, fixtures: next.fixtures.map((f) => ({ ...f, pixels: count(f) })) };
+  // and from before the stage could be set up, and before there were executors that are only a button
+  const used = PLACES.filter((p) => next.fixtures.some((f) => f.place === p.name)).map((p) => p.name);
+  const stage = next.stage ?? standardStage(used.length ? used : undefined);
+  const executors = [...next.executors, ...noExecutors().filter((e) => !next.executors.some((x) => x.id === e.id))];
+  return { ...next, stage, executors, fixtures: next.fixtures.map((f) => ({ ...f, pixels: count(f) })) };
 }

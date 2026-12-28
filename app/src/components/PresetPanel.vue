@@ -11,14 +11,29 @@
       </template>
 
       <template v-else>
+        <div v-if="preset.type === 'look'" class="look">
+          <h3>What is in it</h3>
+          <p class="note">{{ count(Object.keys(preset.values).length) }}. Tap a line to select them on the stage.</p>
+          <ul>
+            <li v-for="line in contents" :key="line.ids.join()">
+              <button type="button" class="look__fixtures" :aria-pressed="line.ids.every((id) => pickedIds.has(id))" @click="run('select', { ids: line.ids, mode: 'only' })"><b>{{ numbersText(line.ids) }}</b><span>{{ namesOf(line.ids) }}</span></button>
+              <q-btn flat dense round icon="delete_outline" :aria-label="`Take ${numbersText(line.ids)} out of the look`" @click="run('trimLook', { id: preset.id, ids: line.ids })" />
+              <div class="look__parts">
+                <span v-for="part in line.parts" :key="part.type" class="look__part"><i v-if="part.colour" :style="{ background: rgb(part.colour) }" /><q-icon v-else :name="iconOf(part.type)" size="16px" />{{ part.text }}
+                  <button type="button" :aria-label="`Take ${part.text} away from ${numbersText(line.ids)}`" @click="run('trimLook', { id: preset.id, ids: line.ids, type: part.type })"><q-icon name="close" size="14px" /></button></span>
+              </div>
+            </li>
+          </ul>
+          <div class="form__buttons form__buttons--start">
+            <q-btn no-caps color="primary" icon="edit" @click="changeLook(preset)" label="Change it on the stage" />
+            <q-btn no-caps flat color="primary" :disable="!holding" @click="replace">Replace with what is set now</q-btn>
+          </div>
+          <p v-if="failed" class="problem" role="alert">{{ message }}</p>
+        </div>
         <h3>The button</h3>
         <q-select outlined dense emit-value map-options label="When you tap it" :model-value="howOf(preset)" :options="Object.entries(POOL_BUTTONS).map(([value, label]) => ({ value, label }))" @update:model-value="(button) => change({ button })" />
 
-        <div v-if="preset.type === 'look'">
-          <p class="note">It has {{ count(Object.keys(preset.values).length) }} in it, each with its own values.</p>
-          <q-btn no-caps outline color="primary" :disable="!holding" @click="replace">Replace with what is set now</q-btn>
-        </div>
-        <template v-else>
+        <template v-if="preset.type !== 'look'">
           <q-option-group
             :model-value="preset.fixtures?.length ? 'own' : 'picked'" dense
             :options="[{ label: 'It goes to the fixtures you have selected', value: 'picked' }, { label: 'It has its own fixtures, so no selecting', value: 'own', disable: !preset.fixtures?.length && !state.selection.length }]"
@@ -47,11 +62,11 @@ import { computed } from 'vue';
 import EcSidePanel from '@sj-tech-sweden/ui/vue/EcSidePanel.vue';
 import EffectFields from './EffectFields.vue';
 import TimeField from './TimeField.vue';
-import { FADES, howOf, POOL_BUTTONS } from '../engine/desk.js';
+import { contentsOf, FADES, howOf, numbersText, POOL_BUTTONS } from '../engine/desk.js';
 import { FX, FX_KINDS } from '../engine/effects.js';
 import { TYPES } from '../engine/rig.js';
 import { timeText } from '../engine/time.js';
-import { confirmDelete, holding, presetOf, run, say, state } from '../useConsole.js';
+import { changeLook, confirmDelete, failed, holding, message, pickedIds, presetOf, rgb, run, say, state } from '../useConsole.js';
 
 const preset = computed(() => state.show.presets.find((p) => p.id === presetOf.value));
 const open = computed({ get: () => !!preset.value, set: (value) => { if (!value) presetOf.value = null; } });
@@ -63,6 +78,10 @@ const subtitle = computed(() => {
 });
 const kinds = [{ value: '', label: 'The kind chosen above the buttons' }, ...FADES.map((value) => ({ value, label: typeName(value) })), { value: 'all', label: 'Everything' }];
 const count = (n) => `${n} fixture${n === 1 ? '' : 's'}`;
+const contents = computed(() => contentsOf(state.show, preset.value.values));
+const iconOf = (id) => TYPES.find((t) => t.id === id).icon;
+// "Truss par 1" to "Truss par 4" as "Truss par"
+const namesOf = (ids) => [...new Set(ids.map((id) => state.show.fixtures.find((f) => f.id === id).name.replace(/\s*\d+$/, '')))].join(', ');
 const sources = computed(() => [
   ...(state.selection.length ? [{ label: `Selected now (${state.selection.length})`, value: [...state.selection] }] : []),
   ...state.show.groups.map((g) => ({ label: g.name, value: [...g.fixtures] })),

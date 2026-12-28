@@ -20,7 +20,8 @@
             <q-select outlined dense emit-value map-options label="What it does" :model-value="actionOf(d)?.do ?? ''" :options="choices(d)" @update:model-value="(what) => assign(d, what ? fresh(what) : null)" />
             <div v-if="actionOf(d) && more(d)" class="form__row">
               <q-select v-if="['strip', 'button'].includes(more(d))" outlined dense emit-value map-options label="Which fader on the page" :model-value="actionOf(d).strip" :options="numbers(8)" @update:model-value="(strip) => change(d, { strip })" />
-              <q-select v-if="more(d) === 'button'" outlined dense emit-value map-options label="Which button" :model-value="actionOf(d).button" :options="['Top', 'Middle', 'Bottom'].map((label, value) => ({ label, value }))" @update:model-value="(button) => change(d, { button })" />
+              <q-select v-if="more(d) === 'button'" outlined dense emit-value map-options label="Which button" :model-value="actionOf(d).button" :options="numbers(MOST_BUTTONS)" @update:model-value="(button) => change(d, { button })" />
+              <q-select v-if="more(d) === 'key'" outlined dense emit-value map-options label="Which one on the page" :model-value="actionOf(d).no" :options="numbers(KEYS_ON_PAGE, 1)" @update:model-value="(no) => change(d, { no })" />
               <q-select v-if="more(d) === 'attr'" outlined dense emit-value map-options label="Which value" :model-value="actionOf(d).attr" :options="Object.entries(ATTRS).map(([value, a]) => ({ value, label: a.name }))" @update:model-value="(attr) => change(d, { attr })" />
               <q-select v-if="more(d) === 'group'" outlined dense emit-value map-options label="Which group" :model-value="actionOf(d).no" :options="state.show.groups.map((g) => ({ value: g.id, label: `${g.id} ${g.name}` }))" @update:model-value="(no) => change(d, { no })" />
               <template v-if="more(d) === 'preset'">
@@ -60,6 +61,8 @@ import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { ACTIONS, actionName, canPlace, controlName, WAYS } from '../engine/controls.js';
+import { MOST_BUTTONS } from '../engine/desk.js';
+import { KEYS_ON_PAGE } from '../engine/engine.js';
 import { ATTRS, TYPES } from '../engine/rig.js';
 import { hosted, link, midi, moved, setMidi } from '../link.js';
 import { midiOpen, state } from '../useConsole.js';
@@ -73,7 +76,7 @@ const actionOf = (d) => d.map[pickedOf(d)];
 const more = (d) => ACTIONS[actionOf(d).do].with;
 const numbers = (count, from = 0) => Array.from({ length: count }, (_, i) => ({ value: i + from, label: `${i + 1}` }));
 const choices = (d) => [{ value: '', label: 'Nothing' }, ...Object.entries(ACTIONS).filter(([, a]) => !a.place || canPlace(pickedOf(d))).map(([value, a]) => ({ value, label: a.name }))];
-const fresh = (what) => ({ do: what, ...{ strip: { strip: 0 }, button: { strip: 0, button: 0 }, attr: { attr: 'dim' }, group: { no: state.show.groups[0]?.id ?? 1 }, preset: { type: 'look', no: 1 } }[ACTIONS[what].with] });
+const fresh = (what) => ({ do: what, ...{ strip: { strip: 0 }, button: { strip: 0, button: 0 }, key: { no: 1 }, attr: { attr: 'dim' }, group: { no: state.show.groups[0]?.id ?? 1 }, preset: { type: 'look', no: 1 } }[ACTIONS[what].with] });
 
 const set = (d, changes) => setMidi({ name: d.name, ...changes });
 const assign = (d, action) => {

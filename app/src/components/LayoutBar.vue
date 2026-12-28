@@ -1,7 +1,7 @@
 <template>
   <section class="command layout-bar" aria-label="Change this layout">
-    <label class="layout-bar__name"><span>Layout name</span><input id="layout-name" v-model="layout.name" maxlength="24" autocomplete="off" @keydown.enter="done"></label>
-    <button type="button" class="key" @click="copyLayout"><q-icon name="content_copy" size="18px" />Make a copy</button>
+    <b class="layout-bar__title">Changing this layout</b>
+    <label class="layout-bar__name"><span>Name</span><input id="layout-name" v-model="layout.name" maxlength="24" autocomplete="off" @keydown.enter="done"></label>
     <button type="button" class="key" :disabled="layouts.length < 2" @click="deleteLayout"><q-icon name="delete_outline" size="20px" />Delete</button>
     <button type="button" class="key" @click="restoreStandard">Restore standard</button>
     <p class="command__message">Drag the lines to resize. The lights keep running.</p>
@@ -11,5 +11,5 @@
 </template>
 
 <script setup>
-import { cancel, copyLayout, deleteLayout, done, layout, layouts, restoreStandard } from '../useLayouts.js';
+import { cancel, deleteLayout, done, layout, layouts, restoreStandard } from '../useLayouts.js';
 </script>

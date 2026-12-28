@@ -4,8 +4,8 @@
 // because on Windows only one program at a time can have it.
 
 import { ACTIONS, canPlace, isAction, knownAs, presetOf } from './controls.js';
-import { buttonsOf, faderOf } from './desk.js';
-import { pagesOf, PAGE_SIZE } from './engine.js';
+import { buttonsOf, faderOf, FIRST_KEY } from './desk.js';
+import { KEYS_ON_PAGE, pagesOf, PAGE_SIZE } from './engine.js';
 import { ATTRS, has } from './rig.js';
 
 const FEEDBACK_EVERY = 0.04; // seconds
@@ -60,6 +60,8 @@ export function createMidi(io, saved, { engine, run, tell }) {
 
   // ── What the controls stand for ──
   const execAt = (strip) => state.show.executors[state.page * PAGE_SIZE + strip];
+  // The executor and which of its buttons
+  const buttonAt = (action) => (action.do === 'key' ? [engine.executor(FIRST_KEY + state.page * KEYS_ON_PAGE + action.no - 1), 0] : [execAt(action.strip), action.button]);
   const pickedWith = (attr) => state.selection.map((id) => state.show.fixtures.find((f) => f.id === id)).find((f) => f && has(f, attr));
 
   // Where something stands, from 0 to 1, or null when there is nothing to stand
@@ -99,11 +101,11 @@ export function createMidi(io, saved, { engine, run, tell }) {
   // Presses, and gives back what has to happen when it is let go of. That is about the same executor,
   // also when the page was turned in between.
   function press(action) {
-    if (action.do === 'button') {
-      const exec = execAt(action.strip);
+    if (action.do === 'button' || action.do === 'key') {
+      const [exec, button] = buttonAt(action);
       if (!exec) return undefined;
-      run('press', { exec: exec.id, button: action.button });
-      return () => run('press', { exec: exec.id, button: action.button, down: false });
+      run('press', { exec: exec.id, button });
+      return () => run('press', { exec: exec.id, button, down: false });
     }
     if (action.do === 'preset') {
       const preset = presetOf(state.show, action);
@@ -125,11 +127,12 @@ export function createMidi(io, saved, { engine, run, tell }) {
     const inBeat = () => on(engine.beat() % 1 < 0.2);
     const running = (exec) => !!state.running[exec.id] && !state.running[exec.id].off;
     switch (action.do) {
+      case 'key':
       case 'button': {
-        const exec = execAt(action.strip);
-        const what = exec && buttonsOf(exec)[action.button];
+        const [exec, button] = buttonAt(action);
+        const what = exec && buttonsOf(exec)[button];
         if (what === 'tap') return inBeat();
-        if (what === 'flash') return on(state.running[exec.id]?.flash);
+        if (what === 'flash' || what === 'swap') return on(state.running[exec.id]?.flash && !!state.running[exec.id].swap === (what === 'swap'));
         return on(['go', 'toggle', 'temp'].includes(what) && running(exec));
       }
       case 'group': {

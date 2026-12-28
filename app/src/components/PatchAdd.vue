@@ -12,7 +12,7 @@
       <ec-number-field v-model="address" outlined dense integer label="Address" :labels="NUMBER" :min="1" :max="512" @update:model-value="own.address = true" />
     </div>
     <p v-if="type" class="note">{{ size }} channel{{ size > 1 ? 's' : '' }} each{{ last ? `, up to address ${last}` : '' }}.</p>
-    <q-select v-model="place" outlined dense label="Where they hang" :options="PLACES.map((p) => p.name)" />
+    <q-select v-model="place" outlined dense label="Where they hang" :options="placesIn(state.show).map((p) => p.name)" />
     <q-checkbox v-model="group" label="Make a group of them" />
     <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     <div class="form__buttons">
@@ -26,7 +26,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import EcNumberField from '@sj-tech-sweden/ui/vue/EcNumberField.vue';
 import TypePicker from './TypePicker.vue';
-import { addressText, freeAddress, freeNumber, inARow, MAX_UNIVERSE, PLACES } from '../engine/patch.js';
+import { addressText, freeAddress, freeNumber, inARow, MAX_UNIVERSE, placesIn } from '../engine/patch.js';
 import { NUMBER, engine, refresh, state } from '../useConsole.js';
 
 const emit = defineEmits(['done', 'added']);
@@ -36,7 +36,7 @@ const first = ref(1);
 const name = ref('');
 const universe = ref(1);
 const address = ref(1);
-const place = ref(PLACES[0].name);
+const place = ref(placesIn(state.show)[0].name);
 const group = ref(true);
 const problem = ref('');
 const own = reactive({ first: false, address: false }); // typed by hand, so it is not suggested any more

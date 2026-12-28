@@ -38,6 +38,8 @@ export const fadeOf = ref('colour'); // the kind that a tap on a fade time is fo
 export const choosing = ref(false); // picking the shape of a new effect
 export const naming = ref(''); // the kind of preset that is about to be saved
 export const patching = ref(false); // the patch is open
+export const staging = ref(false); // the stage and its trusses are being set up
+export const lookOf = ref(null); // the look that was taken into the programmer to be changed
 export const arranging = ref(false); // dragging moves fixtures instead of picking them
 export const lightsOpen = ref(false); // where the DMX goes
 export const midiOpen = ref(false); // the MIDI controllers
@@ -67,6 +69,8 @@ export function run(command, args) {
   return !problem;
 }
 
+watch([presetOf, staging, setupOf], () => say('')); // an old problem has nothing to do with a new panel
+
 export function typed(text) {
   const problem = link.value === 'lost' ? GONE : runCommand(engine, text);
   refresh();
@@ -85,10 +89,10 @@ export function ask(title, label, initial, done) {
     .onOk((name) => done(String(name).trim()));
 }
 
-export function confirmDelete(what, done) {
+export function confirmDelete(what, done, text = 'You can undo this.') {
   Dialog.create({
     component: EcConfirmDialog,
-    componentProps: { title: `Delete ${what}?`, message: 'You can undo this.', okLabel: 'Delete', cancelLabel: 'Cancel', danger: true },
+    componentProps: { title: `Delete ${what}?`, message: text, okLabel: 'Delete', cancelLabel: 'Cancel', danger: true },
   }).onOk(done);
 }
 
@@ -114,6 +118,29 @@ export function tapTarget(kind, item) {
     } else if (run('storePreset', { id: item.id, type: item.type })) say(`Preset "${item.name}" updated, and every cue that uses it`);
   } else storeInto(item);
   return true;
+}
+
+// The name of an executor, or an empty button: what makes sense depends on what is in it
+export function tapExec(exec) {
+  if (tapTarget('executors', exec)) return;
+  if (exec.cues.length) cuesOf.value = exec.id;
+  else if (!exec.kind && holding.value) storeInto(exec);
+  else setupOf.value = exec.id;
+}
+
+// A look is changed with the same tools that made it: its values go to the programmer and come back
+export function changeLook(look) {
+  if (armed.value) arm(armed.value);
+  if (!run('editLook', { id: look.id })) return;
+  presetOf.value = null;
+  lookOf.value = look.id;
+}
+export function lookDone(keep) {
+  const look = state.show.presets.find((p) => p.id === lookOf.value);
+  if (keep && look && !run('storeLook', { id: look.id, only: true })) return;
+  lookOf.value = null;
+  run('clearAll');
+  if (keep && look) say(`Look "${look.name}" is changed`);
 }
 
 export function storeInto(exec) {

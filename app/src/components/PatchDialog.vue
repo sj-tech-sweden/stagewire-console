@@ -3,8 +3,8 @@
     <div class="patch" :class="{ 'has-form': adding || ids.length }">
       <section class="patch__list" aria-label="Fixtures in the show">
         <div class="patch__tools">
-          <q-btn no-caps color="primary" icon="add" @click="startAdding">Add fixtures</q-btn>
-          <q-btn no-caps flat color="primary" icon="undo" :disable="!state.canUndo" @click="undo">Undo</q-btn>
+          <q-btn no-caps color="primary" icon="add" @click="startAdding" label="Add fixtures" />
+          <q-btn no-caps flat color="primary" icon="undo" :disable="!state.canUndo" @click="undo" label="Undo" />
           <span v-for="u in used" :key="u.universe" class="patch__universe">Universe {{ u.universe }}<b>{{ u.used }} of 512</b><i><i :style="{ width: `${(u.used / 512) * 100}%` }" /></i></span>
         </div>
         <p v-if="warned.size" class="problem"><q-icon name="warning" size="18px" /> {{ warned.size }} fixtures share addresses. That is fine if they should always do the same.</p>
@@ -29,7 +29,7 @@
         <ec-empty-state v-else icon="lightbulb" title="No fixtures yet" :text="`Add them from the library of ${libraryOptions.length} types, or make your own type. You don’t need a StageWire job.`" />
       </section>
       <aside v-if="adding || ids.length" class="patch__form">
-        <q-btn v-if="!adding" flat no-caps dense icon="arrow_back" class="patch__back" @click="ids = []">All fixtures</q-btn>
+        <q-btn v-if="!adding" flat no-caps dense icon="arrow_back" class="patch__back" @click="ids = []" label="All fixtures" />
         <patch-add v-if="adding" @done="adding = false" @added="added" />
         <patch-edit v-else :ids="ids" @renumbered="(id) => (ids = [id])" @arrange="arrange" />
       </aside>

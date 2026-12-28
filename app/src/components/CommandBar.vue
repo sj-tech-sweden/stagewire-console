@@ -1,5 +1,10 @@
 <template>
   <section class="command" aria-label="Commands">
+    <div v-if="look" class="changing" role="status">
+      <span>Changing the look <b>{{ look.name }}</b></span>
+      <button type="button" class="key key--small" @click="lookDone(false)">Cancel</button>
+      <button type="button" class="key key--small changing__save" @click="lookDone(true)">Save the look</button>
+    </div>
     <button type="button" class="key key--store" :aria-pressed="armed === 'store'" @click="arm('store')">Store</button>
     <button type="button" class="key key--edit" :aria-pressed="armed === 'edit'" @click="arm('edit')">Edit</button>
     <button type="button" class="key key--delete" :aria-pressed="armed === 'delete'" @click="arm('delete')">Delete</button>
@@ -22,9 +27,10 @@
 
 <script setup>
 import { computed, ref } from 'vue';
-import { arm, armed, failed, message, run, state, typed } from '../useConsole.js';
+import { arm, armed, failed, lookDone, lookOf, message, run, state, typed } from '../useConsole.js';
 
 const text = ref('');
+const look = computed(() => state.show.presets.find((p) => p.id === lookOf.value));
 const holding = computed(() => Object.keys(state.programmer).length > 0);
 const keys = ['7', '8', '9', 'Thru', '4', '5', '6', '+', '1', '2', '3', '-', '⌫', '0', 'Full', 'At', 'Group', 'Clear', 'Enter'];
 

@@ -1,7 +1,7 @@
 // The layouts on this computer. They are kept apart from the show, because they belong to the screen.
 
 import { computed, ref, watch } from 'vue';
-import { moveLine, readLayouts, removeWindow, splitWindow, standardLayouts, swapWindows } from './layout.js';
+import { moveLine, oneWindow, readLayouts, removeWindow, splitWindow, standardLayouts, swapWindows } from './layout.js';
 
 const SAVED = 'stagewire-console.layouts.v1';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVED)); } catch { return null; } })();
@@ -28,12 +28,14 @@ export function cancel() {
   editing.value = false;
 }
 
-export function copyLayout() {
-  const copy = JSON.parse(JSON.stringify(layout.value));
-  copy.id = `l${Date.now().toString(36)}`;
-  copy.name = `${copy.name} copy`;
-  layouts.value.push(copy);
-  currentId.value = copy.id;
+// A new layout opens for changes at once, and Cancel takes it away again
+export function addLayout(copy) {
+  edit();
+  const names = layouts.value.map((l) => l.name);
+  let no = 1;
+  while (names.includes(`My layout ${no}`)) no++;
+  layouts.value.push({ ...(copy ? JSON.parse(JSON.stringify(layout.value)) : oneWindow()), id: `l${Date.now().toString(36)}`, name: `My layout ${no}` });
+  currentId.value = layouts.value.at(-1).id;
 }
 export function deleteLayout() {
   if (layouts.value.length < 2) return;

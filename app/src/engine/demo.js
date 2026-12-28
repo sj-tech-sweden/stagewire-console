@@ -1,7 +1,7 @@
 // A made-up rig and show, shaped like what StageWire's API gives, so the screen opens in use.
 
 import { aim } from './rig.js';
-import { attrsOf, inARow, kindOf, pixelsOf } from './patch.js';
+import { attrsOf, inARow, kindOf, pixelsOf, PLACES, standardStage } from './patch.js';
 import { placesOf } from './effects.js';
 import { emptyShow, noExecutors, standardPresets } from './show.js';
 
@@ -110,5 +110,13 @@ export function demoShow() {
   Object.assign(executors[9], { kind: 'speed' });
   Object.assign(executors[10], { kind: 'size' });
 
-  return { ...emptyShow('Demo show'), types: structuredClone(TYPES), fixtures, groups, presets, executors };
+  // and the ones that are only a button
+  [
+    ['Spots only', 'swap', [cue(1, 'White', 0, use(spots, full, colour('White'), ['position', 'Audience']))]],
+    ['White hit', 'flash', [cue(1, 'White', 0, use([...pars, ...bars], full, colour('White')))]],
+    ['Bars red', 'toggle', [cue(1, 'Red', 1, use(bars, full, colour('Red')))]],
+    ['Bar runner', 'temp', [cue(1, 'Runner', 1, use(bars, full, colour('Cyan')), effect(bars, 'fxDim', 'Runner'))]],
+  ].forEach(([name, button, cues], i) => Object.assign(executors[16 + i], { name, cues, buttons: [button] }));
+
+  return { ...emptyShow('Demo show'), stage: standardStage(PLACES.map((p) => p.name)), types: structuredClone(TYPES), fixtures, groups, presets, executors };
 }

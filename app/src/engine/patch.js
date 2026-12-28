@@ -18,15 +18,26 @@ export const ROLES = {
 const LIGHT = ['r', 'g', 'b', 'w', 'a', 'uv', 'lime', 'indigo', 'c', 'm', 'y'];
 const NOT_YET = ['wheel', 'focus', 'prism'];
 
-// Where fixtures usually hang. x is spread out from the middle; metres as in rig.js.
+// What fixtures hang on. x is the middle, metres as in rig.js. A tower stands up: its z is the top.
+// The floor is always there. A show has its own list, and these are the ones to start from.
 export const PLACES = [
-  { name: 'Back truss', y: -2, z: 4.6, reach: 4.6 },
-  { name: 'Middle truss', y: -1.5, z: 3.3, reach: 3.6 },
-  { name: 'Low truss', y: -2.2, z: 2.1, reach: 3.9 },
-  { name: 'Front truss', y: 4, z: 5.8, reach: 2.6 },
-  { name: 'Floor', y: -2.4, z: 0.2, reach: 4.2 },
+  { name: 'Back truss', x: 0, y: -2, z: 4.6, length: 10.4 },
+  { name: 'Middle truss', x: 0, y: -1.5, z: 3.3, length: 8.4 },
+  { name: 'Low truss', x: 0, y: -2.2, z: 2.1, length: 9 },
+  { name: 'Front truss', x: 0, y: 4, z: 5.8, length: 7.2 },
 ];
-export const STAGE = { width: 5.6, height: 6.3 }; // how far from the middle and how high a fixture can be
+export const FLOOR = { id: 0, name: 'Floor', x: 0, y: -2.4, z: 0.2, length: 9.6 };
+export const STAGE = { width: 12, height: 6.5 }; // how much of it the picture shows
+export const LIMITS = { width: [4, 40], height: [3, 15], y: [-20, 20], length: [0.5, 40] };
+export const standardStage = (names = ['Back truss', 'Front truss']) => ({
+  ...STAGE, trusses: PLACES.filter((p) => names.includes(p.name)).map((p, i) => ({ id: i + 1, tower: false, ...p })),
+});
+export const placesIn = (show) => [...show.stage.trusses, FLOOR];
+
+const near = (a, b, by) => Math.abs(a - b) <= by;
+// Is this point, seen from the audience, on it?
+const isOn = (place, [x, , z]) => (place.tower ? near(x, place.x, 0.3) && z <= place.z + 0.2 && z > 0.4
+  : near(z, place.z, 0.25) && near(x, place.x, place.length / 2 + 0.2));
 
 // The values the console can control on a type. LEDs without a dimmer channel get one from the console.
 export function attrsOf(channels) {
@@ -122,14 +133,19 @@ export function freeNumber(show, count = 1) {
   return last + 1;
 }
 
-// Spread over the place, and between what already hangs there.
+// Spread over the place, and between what already hangs there. On a tower that is from top to bottom.
 export function spread(show, place, count) {
-  const taken = show.fixtures.filter((f) => Math.abs(f.pos[2] - place.z) < 0.3).map((f) => f.pos[0]);
-  const reach = Math.min(place.reach, count * 0.9);
-  const row = Array.from({ length: count }, (_, i) => (count < 2 ? 0 : -reach + (2 * reach * i) / (count - 1)));
-  const free = (move) => row.every((x) => Math.abs(x + move) <= STAGE.width && taken.every((t) => Math.abs(t - x - move) > 0.45));
+  const round = (value) => Math.round(value * 10) / 10;
+  const [axis, from, to] = place.tower ? [2, Math.min(0.6, place.z), place.z] : [0, place.x - place.length / 2, place.x + place.length / 2];
+  const middle = (from + to) / 2;
+  const room = Math.max(0, (to - from) / 2 - (place.tower ? 0 : 0.6));
+  const taken = show.fixtures.filter((f) => f.place === place.name).map((f) => f.pos[axis]);
+  const reach = Math.min(room, count * (place.tower ? 0.5 : 0.9));
+  const row = Array.from({ length: count }, (_, i) => (count < 2 ? middle : middle - reach + (2 * reach * i) / (count - 1)));
+  const free = (move) => row.every((at) => at + move >= from && at + move <= to && taken.every((t) => Math.abs(t - at - move) > 0.45));
   const move = [0, 0.3, -0.3, 0.5, -0.5, 0.7, -0.7, 1, -1, 1.5, -1.5, 2, -2, 3, -3, 4, -4, 5, -5].find(free) ?? 0;
-  return row.map((x) => Math.round((x + move) * 10) / 10);
+  const at = row.map((one) => round(one + move));
+  return place.tower ? at.reverse().map((z) => [place.x, place.y, z]) : at.map((x) => [x, place.y, place.z]);
 }
 
 // The commands that change the patch. Each one answers with a text when it could not do it.
@@ -178,7 +194,7 @@ export function patchCommands({ state, remember }) {
   }
 
   return {
-    patchAdd({ type, count = 1, first, name = '', universe, address, place = PLACES[0].name, group }) {
+    patchAdd({ type, count = 1, first, name = '', universe, address, place, group }) {
       const size = type?.channels?.length;
       const problem = badType(type) || (address ? badAddress(universe, address, size) : '');
       if (problem) return problem;
@@ -189,12 +205,12 @@ export function patchCommands({ state, remember }) {
       if (taken) return `Fixture ${taken} is there already. ${freeNumber(state.show, count)} is the first free number`;
       remember();
       const kept = keepType(type);
-      const where = PLACES.find((p) => p.name === place) ?? PLACES[0];
-      const xs = spread(state.show, where, count);
+      const where = placesIn(state.show).find((p) => p.name === place) ?? placesIn(state.show)[0];
+      const at_ = spread(state.show, where, count);
       const at = address ? inARow({ universe, address }, ids.map(() => size)) : [];
       ids.forEach((id, i) => {
         const text = name.trim() || kept.model;
-        const fixture = { id, name: count > 1 ? `${text} ${i + 1}` : text, place: where.name, pos: [xs[i], where.y, where.z], universe: at[i]?.universe ?? 1, address: at[i]?.address ?? null };
+        const fixture = { id, name: count > 1 ? `${text} ${i + 1}` : text, place: where.name, pos: at_[i], universe: at[i]?.universe ?? 1, address: at[i]?.address ?? null };
         giveType(fixture, kept);
         state.show.fixtures.push(fixture);
       });
@@ -256,13 +272,14 @@ export function patchCommands({ state, remember }) {
     },
 
     patchPlace({ ids, place }) {
-      const where = PLACES.find((p) => p.name === place);
+      const where = placesIn(state.show).find((p) => p.name === place);
+      if (!where) return 'There is no such place';
       remember();
       const fixtures = ids.map(get).filter(Boolean);
       const others = { fixtures: state.show.fixtures.filter((f) => !ids.includes(f.id)) };
-      const xs = spread(others, where, fixtures.length);
+      const at = spread(others, where, fixtures.length);
       fixtures.forEach((f, i) => {
-        Object.assign(f, { place, pos: [xs[i], where.y, where.z] });
+        Object.assign(f, { place, pos: at[i] });
         f.kind = kindOf(f.attrs, f.pos);
       });
     },
@@ -271,8 +288,68 @@ export function patchCommands({ state, remember }) {
       if (!quiet) remember();
       const f = get(id);
       const limit = (value, min, max) => Math.min(max, Math.max(min, Math.round(value * 10) / 10));
-      f.pos = [limit(x ?? f.pos[0], -STAGE.width, STAGE.width), limit(y ?? f.pos[1], -10, 10), limit(z ?? f.pos[2], 0, STAGE.height)];
+      const { width, height } = state.show.stage;
+      f.pos = [limit(x ?? f.pos[0], -width / 2, width / 2), limit(y ?? f.pos[1], ...LIMITS.y), limit(z ?? f.pos[2], 0, height)];
+      // What it hangs on now. It keeps the old one when it is still there, or when it hangs in the air.
+      const places = placesIn(state.show);
+      if (!places.some((p) => p.name === f.place && isOn(p, f.pos))) f.place = places.find((p) => isOn(p, f.pos))?.name ?? f.place;
       f.kind = kindOf(f.attrs, f.pos);
+    },
+
+    stageSize({ width, height }) {
+      const { stage } = state.show;
+      const limit = (value, [min, max]) => Math.min(max, Math.max(min, value));
+      const wide = limit(width ?? stage.width, LIMITS.width);
+      const high = limit(height ?? stage.height, LIMITS.height);
+      const out = (name, x, z) => (Math.abs(x) > wide / 2 || z > high ? `"${name}" would be outside the picture. Move it first` : '');
+      const problem = [...state.show.fixtures.map((f) => out(f.name, f.pos[0], f.pos[2])), ...stage.trusses.map((t) => out(t.name, t.x, t.z))].find(Boolean);
+      if (problem) return problem;
+      remember();
+      Object.assign(stage, { width: wide, height: high });
+    },
+    // Adds a truss or a tower, or changes one. What hangs on it moves along.
+    truss({ id, quiet, ...changes }) {
+      const { stage } = state.show;
+      const old = stage.trusses.find((t) => t.id === id);
+      // a new tower goes to a side that is still free
+      const side = [-1, 1].map((s) => s * (stage.width / 2 - 1)).find((x) => !stage.trusses.some((t) => t.tower && near(t.x, x, 0.5)));
+      const next = { ...(old ?? { x: changes.tower ? side ?? 0 : 0, y: -2, z: Math.min(4, stage.height), length: 6, tower: false }), ...changes };
+      next.name = (next.name ?? '').trim();
+      if (!next.name) {
+        if (old) return 'It needs a name';
+        const kind = next.tower ? 'Tower' : 'Truss';
+        for (let no = 1; !next.name; no++) if (!placesIn(state.show).some((p) => p.name === `${kind} ${no}`)) next.name = `${kind} ${no}`;
+      }
+      if (placesIn(state.show).some((p) => p.name === next.name && p !== old)) return `There is a "${next.name}" already`;
+      const limit = (value, [min, max]) => Math.min(max, Math.max(min, Math.round(value * 10) / 10));
+      next.x = limit(next.x, [-stage.width / 2, stage.width / 2]);
+      next.y = limit(next.y, LIMITS.y);
+      next.z = limit(next.z, [0.5, stage.height]);
+      next.length = limit(next.length, LIMITS.length);
+      if (!quiet) remember();
+      if (!old) {
+        stage.trusses.push({ ...next, id: Math.max(0, ...stage.trusses.map((t) => t.id)) + 1 });
+        return;
+      }
+      const hanging = state.show.fixtures.filter((f) => f.place === old.name);
+      const by = [next.x - old.x, next.y - old.y, next.tower ? 0 : next.z - old.z];
+      const other = next.tower !== old.tower;
+      Object.assign(old, next);
+      const spots = other ? spread({ fixtures: [] }, old, hanging.length) : hanging.map((f) => f.pos.map((at, i) => Math.round((at + by[i]) * 10) / 10));
+      hanging.forEach((f, i) => {
+        Object.assign(f, { place: old.name, pos: spots[i] });
+        if (old.tower) f.pos[2] = Math.min(f.pos[2], old.z);
+        f.kind = kindOf(f.attrs, f.pos);
+      });
+    },
+    // The fixtures stay where they are
+    trussRemove({ id }) {
+      const { stage } = state.show;
+      const old = stage.trusses.find((t) => t.id === id);
+      if (!old) return;
+      remember();
+      stage.trusses = stage.trusses.filter((t) => t !== old);
+      for (const f of state.show.fixtures) if (f.place === old.name) f.place = '';
     },
 
     // How it hangs: flip (first pixel to the right), panInvert, tiltInvert, turn (degrees)

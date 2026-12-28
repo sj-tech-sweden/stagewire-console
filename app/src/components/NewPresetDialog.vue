@@ -1,10 +1,10 @@
 <template>
   <ec-dialog v-model="open" size="sm" :title="titles[naming] ?? `New ${kind} preset`" close-label="Close" form @submit="save">
     <div class="form">
-      <q-input v-model="name" outlined dense autofocus label="Name" />
-      <time-field v-if="naming === 'time'" v-model="time" label="Fade time" />
-      <p v-else-if="naming === 'look'" class="note">It keeps the colours, positions and effects that are set now, with their fixtures. One tap brings all of it back.</p>
-      <q-checkbox v-else v-model="include" :label="`Keep the ${held} fixture${held === 1 ? '' : 's'} in it, so it works without selecting`" />
+      <time-field v-if="naming === 'time'" v-model="time" autofocus label="Fade time" />
+      <q-input v-model="name" outlined dense :autofocus="naming !== 'time'" label="Name" :placeholder="naming === 'time' ? timeText(time) : ''" :stack-label="naming === 'time'" />
+      <p v-if="naming === 'look'" class="note">It keeps the colours, positions and effects that are set now, with their fixtures. One tap brings all of it back.</p>
+      <q-checkbox v-else-if="naming !== 'time'" v-model="include" :label="`Keep the ${held} fixture${held === 1 ? '' : 's'} in it, so it works without selecting`" />
     </div>
     <template #actions>
       <q-btn flat no-caps color="primary" @click="open = false">Cancel</q-btn>

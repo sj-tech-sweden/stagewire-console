@@ -1,12 +1,15 @@
 // What the faders, knobs and buttons of a MIDI controller can do, and what they are called. The
 // screen reads this too. What happens with them is in midi.js.
 
+import { MOST_BUTTONS } from './desk.js';
+import { KEYS_ON_PAGE } from './engine.js';
 import { ATTRS, TYPES } from './rig.js';
 
 // `with` is what has to be picked too. A `place` can stand on a fader or be turned with a knob.
 export const ACTIONS = {
   fader: { name: 'Executor fader', place: true, with: 'strip' },
   button: { name: 'Executor button', with: 'button' },
+  key: { name: 'Executor in the window with buttons', with: 'key' },
   master: { name: 'Grand master', place: true },
   attr: { name: 'Value of the selected fixtures', place: true, with: 'attr' },
   speed: { name: 'Speed of all effects', place: true },
@@ -101,7 +104,8 @@ export function actionName(show, action) {
   if (!action) return 'Nothing';
   const { name, with: more } = ACTIONS[action.do];
   if (more === 'strip') return `Fader ${action.strip + 1} on the page`;
-  if (more === 'button') return `${['Top', 'Middle', 'Bottom'][action.button]} button of fader ${action.strip + 1}`;
+  if (more === 'key') return `Executor ${action.no} of the buttons on the page`;
+  if (more === 'button') return `Button ${action.button + 1} of fader ${action.strip + 1}`;
   if (more === 'attr') return ATTRS[action.attr].name;
   if (more === 'group') return `Group ${action.no}${named(show.groups.find((g) => g.id === action.no))}`;
   if (more === 'preset') return `${TYPES.find((t) => t.id === action.type).name} ${action.no}${named(presetOf(show, action))}`;
@@ -120,7 +124,8 @@ export function isAction(key, action) {
   if (what.place && !canPlace(key)) return false;
   return {
     strip: () => whole(action.strip, 0, 7),
-    button: () => whole(action.strip, 0, 7) && whole(action.button, 0, 2),
+    button: () => whole(action.strip, 0, 7) && whole(action.button, 0, MOST_BUTTONS - 1),
+    key: () => whole(action.no, 1, KEYS_ON_PAGE),
     attr: () => Object.hasOwn(ATTRS, action.attr),
     group: () => whole(action.no, 1, 9999),
     preset: () => TYPES.some((t) => t.id === action.type) && whole(action.no, 1, 9999),
