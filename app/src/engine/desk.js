@@ -54,6 +54,18 @@ export const buttonsOf = (exec) => exec.buttons ?? (isKey(exec) ? ['toggle'] : E
 export function stepOf({ step, selection }) {
   return step && selection.length === 1 && selection[0] === step.ids[step.at] ? step : null;
 }
+// Which executors are over which. Within one of these the latest wins.
+export const PRIORITIES = {
+  high: { name: 'High: over the others', short: 'High priority', icon: 'vertical_align_top' },
+  normal: { name: 'Normal: the latest is on top' },
+  low: { name: 'Low: under the others', short: 'Low priority', icon: 'vertical_align_bottom' },
+};
+export const rankOf = (exec) => ({ high: 1, low: -1 })[exec.priority] ?? 0;
+// What is not usual about where it goes, as [{ name, icon }], for a small sign on it
+export const signsOf = (exec) => [
+  ...(rankOf(exec) ? [{ name: PRIORITIES[exec.priority].short, icon: PRIORITIES[exec.priority].icon }] : []),
+  ...(exec.brightest ? [{ name: 'The brightest wins', icon: 'brightness_high' }] : []),
+];
 // Whether it goes off by itself when others have taken over everything it does. A list of cues doesn't,
 // unless someone says so, because it would lose its place.
 export const yieldsOf = (exec) => exec.yields ?? exec.cues.length === 1;

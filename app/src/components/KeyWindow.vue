@@ -8,7 +8,7 @@
     </header>
     <div class="pool">
       <pool-cell
-        v-for="k in keys" :key="k.id" :edit="k.used && !only" :no="k.id" :name="k.name" :note="k.note" :marks="k.used ? [k.button.icon] : []" :running="k.on" :title="k.used ? k.button.name : 'Empty'"
+        v-for="k in keys" :key="k.id" :edit="k.used && !only" :no="k.id" :name="k.name" :note="k.note" :marks="k.used ? [k.button.icon, ...signsOf(k.exec).map((s) => s.icon)] : []" :running="k.on" :title="k.used ? k.button.name : 'Empty'"
         :hold="k.used && !armed && !!k.button.hold" :class="{ 'is-empty': !k.used }"
         @tap="tap(k)" @hold="(down) => run('press', { exec: k.id, button: 0, down })" @edit="setupOf = k.id"
         @remove="confirmDelete(`executor &quot;${k.name}&quot;`, () => run('remove', { kind: 'executors', id: k.id }))"
@@ -20,7 +20,7 @@
 <script setup>
 import { computed } from 'vue';
 import PoolCell from './PoolCell.vue';
-import { BUTTONS, buttonsOf, isKey } from '../engine/desk.js';
+import { BUTTONS, buttonsOf, isKey, signsOf } from '../engine/desk.js';
 import { KEYS_ON_PAGE, pagesOf } from '../engine/engine.js';
 import { level } from '../link.js';
 import { armed, confirmDelete, run, setupOf, state, tapExec, tapTarget } from '../useConsole.js';

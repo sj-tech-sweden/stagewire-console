@@ -452,3 +452,83 @@ test('an effect is still in step after highlight', () => {
   a.run('highlight');
   assert.ok(Math.abs(a.look(2).dim - b.look(2).dim) < 0.01);
 });
+
+test('priorities put executors over and under each other', () => {
+  const { run, state, exec, look, wait } = setup();
+  const fill = (id, dim, r) => Object.assign(exec(id), { name: `Test ${id}`, level: 100, cues: [{ no: 1, name: 'Cue 1', fade: 0, values: { 1: { dim: { v: dim }, r: { v: r } } } }] });
+  fill(12, 80, 10);
+  fill(13, 60, 20);
+  fill(14, 40, 30);
+  run('setExec', { exec: 12, priority: 'high' });
+  run('setExec', { exec: 14, priority: 'low' });
+  assert.match(run('setExec', { exec: 14, priority: 'top' }), /no such/);
+  run('go', { exec: 12 });
+  run('go', { exec: 13 });
+  run('go', { exec: 14 });
+  wait(1);
+  assert.deepEqual([look(1).dim, look(1).r], [80, 10]);
+  assert.equal(Object.keys(state.running).length, 3, 'another priority does not turn it off');
+  run('off', { exec: 12, fade: 0 });
+  wait(0.1);
+  assert.equal(look(1).dim, 60);
+  run('off', { exec: 13, fade: 0 });
+  wait(0.1);
+  assert.equal(look(1).dim, 40);
+  run('setExec', { exec: 14, priority: 'normal' });
+  assert.ok(!('priority' in exec(14)));
+});
+
+test('the brightest wins on the dimmers of an executor that is set to it', () => {
+  const { run, state, exec, look, preset, wait } = setup();
+  const fill = (id, dim, r, fade = 0) => Object.assign(exec(id), { name: `Test ${id}`, level: 100, cues: [{ no: 1, name: 'Cue 1', fade, values: { 1: { dim: { v: dim }, r: { v: r } } } }] });
+  fill(12, 60, 10, 2);
+  fill(13, 20, 20);
+  run('setExec', { exec: 12, brightest: true });
+  run('go', { exec: 13 });
+  run('go', { exec: 12 });
+  wait(1);
+  assert.ok(Math.abs(look(1).dim - 30) < 1, 'it fades from nothing');
+  wait(1.5);
+  assert.ok(state.running[13], 'its dimmer has not taken the other one over');
+  run('go', { exec: 13 });
+  run('off', { exec: 13, fade: 0 });
+  wait(0.1);
+  run('go', { exec: 13 });
+  wait(0.5);
+  assert.deepEqual([look(1).dim, look(1).r], [60, 20], 'the colour is still the latest one');
+  assert.ok(state.running[12], 'it is not covered');
+  run('level', { exec: 12, value: 10 });
+  assert.equal(look(1).dim, 20);
+  run('level', { exec: 12, value: 100 });
+
+  // an effect of something else does not pull it down
+  run('setPreset', { id: preset('effect', 'Pulse').id, fixtures: [1] });
+  run('pressPreset', { id: preset('effect', 'Pulse').id });
+  for (let i = 0; i < 20; i++) { wait(0.07); assert.ok(look(1).dim >= 60); }
+  // not even while something else is highlighted, and highlight itself is brighter
+  run('select', { ids: [2], mode: 'only' });
+  run('highlight');
+  for (let i = 0; i < 20; i++) { wait(0.07); assert.ok(look(1).dim >= 60); }
+  run('select', { ids: [1], mode: 'only' });
+  assert.equal(look(1).dim, 100);
+  run('highlight');
+  run('togglesOff');
+  wait(1);
+  // one of its own does
+  exec(12).cues[0].values[1].fxDim = { fx: { ...newEffect('fall'), spread: 0, time: { beats: 1 }, i: 0, n: 1 } };
+  const seen = Array.from({ length: 20 }, () => { wait(0.07); return look(1).dim; });
+  assert.ok(Math.min(...seen) < 20 && Math.max(...seen) > 40);
+  delete exec(12).cues[0].values[1].fxDim;
+
+  // a swap, the programmer, the master and blackout do
+  fill(15, 5, 40);
+  run('flash', { exec: 15, down: true, swap: true });
+  assert.equal(look(1).level, 5);
+  run('flash', { exec: 15, down: false });
+  assert.equal(look(1).level, 60);
+  run('master', { value: 50 });
+  assert.equal(look(1).level, 30);
+  run('select', { ids: [1], mode: 'only' });
+  run('set', { attr: 'dim', value: 0 });
+  assert.equal(look(1).level, 0);
+});

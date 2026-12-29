@@ -29,6 +29,7 @@
         </div>
         <div v-if="x.used" class="exec__level">
           <span>{{ x.fader.text }}</span>
+          <span v-if="x.signs.length" class="exec__signs"><q-icon v-for="s in x.signs" :key="s.icon" :name="s.icon" size="16px" :title="s.name" :aria-label="s.name" role="img" /></span>
           <button v-if="!only" type="button" :aria-label="`Set up ${x.name || `executor ${x.id}`}`" title="Fader and buttons" @click="setupOf = x.id"><q-icon name="tune" size="16px" /></button>
         </div>
       </article>
@@ -51,7 +52,7 @@ import { level, now } from '../link.js';
 import { computed } from 'vue';
 import VFader from './VFader.vue';
 import { PAGE_SIZE, pagesOf } from '../engine/engine.js';
-import { BUTTONS, buttonsOf, execName, FADERS, faderOf } from '../engine/desk.js';
+import { BUTTONS, buttonsOf, execName, FADERS, faderOf, signsOf } from '../engine/desk.js';
 import { frame, run, setupOf, state, tapExec } from '../useConsole.js';
 
 const page = computed(() => state.page);
@@ -69,6 +70,7 @@ const strips = computed(() => {
     const share = running?.fade > 0 ? Math.min(1, (at - running.start) / running.fade) : 1;
     return {
       id: x.id, name: execName(x), count, on, used: count > 0 || !!x.kind,
+      signs: count ? signsOf(x) : [],
       fader: faderOf(state, x),
       does: x.kind ? 'Fader' : FADERS[x.fader ?? 'level'],
       buttons: buttonsOf(x).map((id) => ({ id, ...BUTTONS[id] })),

@@ -10,6 +10,7 @@
       </div>
       <q-select v-if="kind === 'fade'" outlined dense emit-value map-options label="Fade time of" :model-value="exec.of" :options="[...FADES.map((value) => ({ value, label: TYPES.find((t) => t.id === value).name })), { value: 'all', label: 'Everything' }]" @update:model-value="(of) => set({ of })" />
       <q-select v-if="kind === 'cues' && !isKey(exec)" outlined dense emit-value map-options label="The fader is" :model-value="exec.fader ?? 'level'" :options="Object.entries(FADERS).map(([value, label]) => ({ value, label }))" @update:model-value="(fader) => set({ fader })" />
+      <q-select v-if="kind === 'cues'" outlined dense emit-value map-options label="Priority" :model-value="exec.priority ?? 'normal'" :options="Object.entries(PRIORITIES).map(([value, p]) => ({ value, label: p.name }))" @update:model-value="(priority) => set({ priority })" />
       <h3>{{ isKey(exec) ? 'Button' : 'Buttons' }}</h3>
       <div v-for="(b, i) in buttons" :key="i" class="exec-button">
         <q-select outlined dense emit-value map-options :label="isKey(exec) ? 'What it does' : `Button ${i + 1}`" :model-value="b" :options="choices" @update:model-value="(to) => set({ buttons: buttons.map((old, at) => (at === i ? to : old)) })" />
@@ -17,6 +18,7 @@
       </div>
       <div v-if="!isKey(exec) && buttons.length < MOST_BUTTONS" class="form__buttons form__buttons--start"><q-btn no-caps flat color="primary" icon="add" @click="set({ buttons: [...buttons, 'none'] })" label="Add a button" /></div>
       <q-checkbox v-if="kind === 'cues'" :model-value="!!exec.stays" label="Its fixtures stay lit when another executor swaps" @update:model-value="(stays) => set({ stays })" />
+      <q-checkbox v-if="kind === 'cues'" :model-value="!!exec.brightest" label="Nothing else dims it: the brightest wins" @update:model-value="(brightest) => set({ brightest })" />
       <q-checkbox v-if="kind === 'cues' && exec.cues.length" :model-value="yieldsOf(exec)" label="Goes off when others have taken over all it does" @update:model-value="(yields) => set({ yields })" />
     </div>
     <template #actions>
@@ -29,7 +31,7 @@
 <script setup>
 import { computed } from 'vue';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
-import { BUTTONS, buttonsOf, EXEC_KINDS, execName, FADERS, FADES, isKey, kindOfExec, MOST_BUTTONS, yieldsOf } from '../engine/desk.js';
+import { BUTTONS, buttonsOf, EXEC_KINDS, execName, FADERS, FADES, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, yieldsOf } from '../engine/desk.js';
 import { TYPES } from '../engine/rig.js';
 import { confirmDelete, cuesOf, holding, run, setupOf, state, storeInto } from '../useConsole.js';
 

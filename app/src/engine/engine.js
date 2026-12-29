@@ -6,7 +6,7 @@
 import { ATTRS, FX_ATTRS, has, typeOf } from './rig.js';
 import { about, AUTO, onlyChosen, wheelAt } from './channels.js';
 import { applyEffects, FX, newEffect, placesOf } from './effects.js';
-import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, speedAt, stepOf, yieldsOf } from './desk.js';
+import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, rankOf, speedAt, stepOf, yieldsOf } from './desk.js';
 import { inOther, seconds, timeAt } from './time.js';
 import { patchCommands } from './patch.js';
 import { takeRig } from './sync.js';
@@ -25,6 +25,8 @@ const BESIDE = { uv: 0, wheel: AUTO };
 // What highlight makes of a fixture. Where it points, its zoom and its focus stay.
 const BRIGHT = { dim: 100, strobe: 0, r: 255, g: 255, b: 255, ...BESIDE, gobo: 0 };
 const DIMMED = 20; // percent, for lowlight
+const RANK = 1e6; // between priorities, more than there are ever starts
+const SWAPPED = 1e9; // a swap goes over everything for as long as it is held
 
 export function createEngine(show, { now = () => performance.now() / 1000, wrap = (state) => state } = {}) {
   // `raw` is for reading many times a second, `state` for changes the screen has to notice.
@@ -115,7 +117,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     return from + (to - from) * t;
   }
 
-  // Everything that runs, in the order it was started. The last one is on top.
+  // Everything that runs, in the order it was started within its priority. The last one is on top.
+  const placeOf = (exec, run) => run.order + rankOf(exec) * RANK;
   function layers(at, withToggles) {
     const list = [];
     for (const [id, run] of Object.entries(raw.running)) {
@@ -123,11 +126,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (!exec) continue;
       list.push({
         run, key: `x${id}`, target: run.off ? {} : tracked(exec, run.cue), before: run.prev ?? {},
+        order: placeOf(exec, run) + (run.swap ? SWAPPED : 0), brightest: !!exec.brightest && !run.swap,
         level: run.flash ? 1 : exec.level / 100, speed: speedAt(exec.speed ?? 50), size: (exec.size ?? 100) / 100,
       });
     }
-    // a swap goes over everything for as long as it is held
-    for (const layer of list) layer.order = layer.run.order + (layer.run.swap ? 1e9 : 0);
     for (const [id, run] of withToggles ? Object.entries(raw.toggles) : []) {
       const found = raw.show.presets.find((p) => p.id === +id);
       if (!found) continue;
@@ -167,7 +169,18 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     // A colour wheel would run through all the others on its way
     const jumps = (id, attr) => !kinds[id].mixes && ['r', 'g', 'b'].includes(attr);
 
-    for (const { run, key, target, before, level, speed, size } of layers(at, toggles)) {
+    // Dimmers of executors where the brightest wins, they go in when the others are done
+    const least = {};
+    const moving = new Set(); // the ones with an effect of their own on them
+    const raise = () => {
+      for (const [id, dim] of Object.entries(least)) out[id].dim = Math.max(out[id].dim, dim);
+    };
+    let swapped = false;
+    for (const { run, key, target, before, level, speed, size, brightest } of layers(at, toggles)) {
+      if (run.swap && !swapped) {
+        raise();
+        swapped = true;
+      }
       const t = progress(run, at);
       const scale = (attr, value) => {
         if (value === undefined) return value;
@@ -179,19 +192,27 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         const b = target[f.id] ?? {};
         for (const attr of new Set([...Object.keys(a), ...Object.keys(b)])) {
           if (!has(f, attr)) continue;
-          const under = out[f.id][attr];
+          const own = brightest && attr === 'dim';
+          const under = own ? 0 : out[f.id][attr];
           const to = scale(attr, read(b[attr], f.id, attr)) ?? under;
           const from = scale(attr, read(a[attr], f.id, attr)) ?? under;
-          out[f.id][attr] = mix(attr, from, to, t, jumps(f.id, attr));
+          const value = mix(attr, from, to, t, jumps(f.id, attr));
+          if (brightest && attr === 'fxDim') moving.add(f.id);
+          if (own) least[f.id] = Math.max(least[f.id] ?? 0, value);
+          else out[f.id][attr] = value;
+          if (run.swap && ['dim', 'fxDim'].includes(attr)) delete least[f.id];
           source[f.id][attr] = 'cue';
         }
       }
     }
 
+    if (!swapped) raise();
+
     for (const [id, entries] of Object.entries(raw.programmer)) {
       for (const [attr, entry] of Object.entries(entries)) {
         const value = read(entry, +id, attr);
         if (!out[id]) continue;
+        if (['dim', 'fxDim'].includes(attr)) delete least[id];
         source[id][attr] = 'programmer';
         const move = settled ? null : moves[`${id} ${attr}`];
         if (value !== undefined) out[id][attr] = move ? mix(attr, move.from, value, progress(move, at), jumps(id, attr)) : value;
@@ -203,8 +224,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     for (const f of raw.show.fixtures) {
       out[f.id].base = { ...out[f.id] };
       // After `base`, so that it can't be stored or turned from
-      if (raw.highlight) highlight(out[f.id], f, kinds[f.id]);
+      const marked = raw.highlight && highlight(out[f.id], f, kinds[f.id]);
       applyEffects(out[f.id], roundsOf, f);
+      // an effect of another one doesn't pull it down either
+      if (f.id in least && !marked && !moving.has(f.id)) for (const part of [out[f.id], ...(out[f.id].pixels ?? [])]) part.dim = Math.max(part.dim, least[f.id]);
       if (kinds[f.id].wheel >= 0) throughWheel(out[f.id], channels[f.type]);
       const shown = (dim) => (raw.blackout || (lit && !lit.has(f.id)) ? 0 : (dim * raw.master) / 100);
       for (const pixel of out[f.id].pixels ?? []) pixel.level = shown(pixel.dim);
@@ -215,7 +238,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   function highlight(o, f, kind) {
     const on = raw.selection.includes(f.id);
-    if (!on && !(raw.lowlight && stepOf(raw)?.ids.includes(f.id))) return;
+    if (!on && !(raw.lowlight && stepOf(raw)?.ids.includes(f.id))) return false;
     const still = (attr) => {
       if (o[attr]) roundsOf(o[attr]); // it goes on counting, so it is still in step afterwards
       o[attr] = undefined;
@@ -223,11 +246,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     still('fxDim');
     if (!on) {
       o.dim = DIMMED;
-      return;
+      return true;
     }
     still('fxCol');
     for (const [attr, value] of Object.entries(BRIGHT)) if (attr in o) o[attr] = value;
     if ('prism' in o) o.prism = kind.rest.prism ?? 0;
+    return true;
   }
 
   // What a colour wheel makes of the colour. When that is all the fixture has, it shows the colour on the
@@ -254,21 +278,22 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   }
 
   // An executor goes off when later ones have taken over everything it does and have faded in, so it
-  // doesn't come back by surprise when they go. What is only held for a moment takes nothing over.
+  // doesn't come back by surprise when they go. What is only held for a moment takes nothing over, and
+  // neither does one with another priority: that is only over it for now.
   function dropCovered(at) {
     const on = Object.entries(raw.running)
       .filter(([, run]) => !run.off && !run.flash && !run.borrowed)
       .map(([id, run]) => ({ id: +id, run, exec: raw.show.executors.find((e) => e.id === +id) }))
       .filter(({ exec }) => exec)
-      .sort((a, b) => a.run.order - b.run.order);
+      .sort((a, b) => placeOf(a.exec, a.run) - placeOf(b.exec, b.run));
     const holds = on.map(({ exec, run }) => tracked(exec, run.cue));
     const does = (i, f, attr) => !!holds[i][f.id]?.[attr] && has(f, attr);
     const covered = on.filter(({ exec }, i) => {
       if (!yieldsOf(exec)) return false;
-      const over = on.flatMap(({ run }, k) => (k > i && progress(run, at) >= 1 ? [k] : []));
+      const over = on.flatMap(({ run, exec: other }, k) => (k > i && rankOf(other) === rankOf(exec) && progress(run, at) >= 1 ? [k] : []));
       if (!over.length) return false;
       const mine = raw.show.fixtures.flatMap((f) => Object.keys(holds[i][f.id] ?? {}).filter((attr) => does(i, f, attr)).map((attr) => [f, attr]));
-      return mine.length > 0 && mine.every(([f, attr]) => over.some((k) => does(k, f, attr)));
+      return mine.length > 0 && mine.every(([f, attr]) => !(attr === 'dim' && exec.brightest) && over.some((k) => does(k, f, attr) && !(attr === 'dim' && on[k].exec.brightest)));
     });
     for (const { id } of covered) delete state.running[id];
   }
@@ -613,17 +638,20 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       else if (x.fader === 'speed' || x.fader === 'size') x[x.fader] = clamp(value, 0, 100);
       else commands.level({ exec, value });
     },
-    // { kind, of, fader, buttons, name, stays, yields }
+    // { kind, of, fader, buttons, name, stays, yields, priority, brightest }
     setExec({ exec, ...changes }) {
       const x = executor(exec);
       if (changes.kind && changes.kind !== 'cues' && x.cues.length) return `"${x.name}" has cues. Use an empty executor for this, or delete it first`;
       if (changes.buttons && !(changes.buttons.length >= 1 && changes.buttons.length <= (isKey(x) ? 1 : MOST_BUTTONS))) return `An executor has 1 to ${MOST_BUTTONS} buttons`;
+      if (changes.priority && !Object.hasOwn(PRIORITIES, changes.priority)) return 'There is no such priority';
       if (changes.kind && changes.kind !== 'cues' && isKey(x)) return 'This one has no fader';
       remember();
       if (changes.kind && changes.kind !== kindOfExec(x)) for (const key of ['buttons', 'of', 'fader']) delete x[key];
       Object.assign(x, clone(changes));
       if (kindOfExec(x) === 'fade') x.of ??= 'colour';
       if (x.kind === 'cues') delete x.kind;
+      if (x.priority === 'normal') delete x.priority;
+      if (!x.brightest) delete x.brightest;
       if ('fader' in changes) for (const key of ['speed', 'size']) if (x.fader !== key) delete x[key];
     },
 
