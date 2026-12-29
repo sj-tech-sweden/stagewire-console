@@ -176,3 +176,15 @@ test('switched off, nobody on this computer gets in and who was in is out', () =
   s.host.opened(10, s.now(), true);
   assert.deepEqual(s.closed, [9, 10]);
 });
+
+test('a device that sends something else than a number changes nothing', () => {
+  const s = setup();
+  const was = JSON.stringify([s.state.page, s.state.master, s.state.bpm, s.state.speed, s.state.show]);
+  const wrong = [{}, 'x', undefined];
+  for (const value of wrong) {
+    for (const [command, args] of [['page', { to: value }], ['master', { value }], ['bpm', { value }], ['effectSpeed', { value }], ['fader', { exec: 1, value }]]) {
+      assert.match(s.ask({ type: 'command', command, args }), /not a number/, command);
+    }
+  }
+  assert.equal(JSON.stringify([s.state.page, s.state.master, s.state.bpm, s.state.speed, s.state.show]), was);
+});

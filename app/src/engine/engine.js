@@ -17,6 +17,12 @@ import { forgetCue, timecodeCommands } from './timecode.js';
 const NONE = []; // the channels of a fixture without a type
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+// For what a command brings: something that is not a number would stay in the show
+const within = (value, min, max) => {
+  const result = clamp(value, min, max);
+  if (Number.isNaN(result)) throw new Error('that is not a number');
+  return result;
+};
 
 export const PAGE_SIZE = 8;
 export const KEYS_ON_PAGE = 16;
@@ -567,7 +573,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
     set({ attr, value, quiet }) {
       if (!quiet) remember();
-      const entry = () => ({ [attr]: { v: clamp(value, ATTRS[attr].min, ATTRS[attr].max) } });
+      const entry = () => ({ [attr]: { v: within(value, ATTRS[attr].min, ATTRS[attr].max) } });
       putAll(fromGroups(Object.fromEntries(able(attr, quiet).map((f) => [f.id, entry()]))));
       followColour(attr);
     },
@@ -576,7 +582,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     nudge({ attr, by }) {
       const { min, max } = ATTRS[attr];
       const base = baseValues();
-      for (const f of able(attr, true)) put(f.id, attr, withGroup({ v: clamp(Math.round((base[f.id][attr] + by) * 10) / 10, min, max) }, state.via[f.id]));
+      for (const f of able(attr, true)) put(f.id, attr, withGroup({ v: within(Math.round((base[f.id][attr] + by) * 10) / 10, min, max) }, state.via[f.id]));
       followColour(attr);
     },
 
@@ -716,8 +722,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     setFade({ of, time }) {
       for (const type of of === 'all' ? FADES : [of]) state.show.fades[type] = clone(time);
     },
-    effectSpeed({ value }) { state.speed = clamp(value, 0, 100); },
-    effectSize({ value }) { state.size = clamp(value, 0, 100); },
+    effectSpeed({ value }) { state.speed = within(value, 0, 100); },
+    effectSize({ value }) { state.size = within(value, 0, 100); },
 
     // First press lets go of the selection, the next one of the values, and then of what the timeline put on.
     clear() {
@@ -799,10 +805,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const x = executor(exec);
       const kind = kindOfExec(x);
       const now_ = state.show.fades[x.of === 'all' ? 'colour' : x.of];
-      if (kind === 'fade') commands.setFade({ of: x.of, time: timeAt(clamp(value, 0, 100), typeof now_ !== 'number') });
+      if (kind === 'fade') commands.setFade({ of: x.of, time: timeAt(within(value, 0, 100), typeof now_ !== 'number') });
       else if (kind === 'speed') commands.effectSpeed({ value });
       else if (kind === 'size') commands.effectSize({ value });
-      else if (x.fader === 'speed' || x.fader === 'size') x[x.fader] = clamp(value, 0, 100);
+      else if (x.fader === 'speed' || x.fader === 'size') x[x.fader] = within(value, 0, 100);
       else commands.level({ exec, value, still });
     },
     // { kind, of, fader, buttons, name, stays, yields, priority, brightest, locked }
@@ -852,18 +858,18 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const found = executor(exec);
       if (!found?.cues.length) return;
       const before = found.level;
-      found.level = clamp(value, 0, 100);
+      found.level = within(value, 0, 100);
       if (still) return;
       const run = state.running[exec];
       if (before === 0 && found.level > 0 && (!run || run.off)) start(exec, 0, 0);
       if (found.level === 0 && run && !run.off) stop(exec, 0);
     },
 
-    page({ to }) { state.page = clamp(to, 0, pagesOf(state.show) - 1); },
+    page({ to }) { state.page = within(to, 0, pagesOf(state.show) - 1); },
 
-    master({ value }) { state.master = clamp(value, 0, 100); },
+    master({ value }) { state.master = within(value, 0, 100); },
     blackout({ on = !state.blackout }) { state.blackout = on; },
-    bpm({ value }) { state.bpm = clamp(Math.round(value), 30, 240); },
+    bpm({ value }) { state.bpm = within(Math.round(value), 30, 240); },
     tap() {
       const at = now();
       tapped = [...tapped.filter((t) => at - t < 6), at].slice(-6);
