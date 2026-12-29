@@ -17,7 +17,7 @@ const launch = () => _electron.launch({ executablePath, args: [...appFolder, `--
 async function stop(app) {
   await fetch('http://127.0.0.1:7790/quit', { method: 'POST', headers: { 'x-console': '1' } });
   const over = new Promise((done) => app.process().once('exit', done));
-  app.process().kill('SIGKILL'); // an ordinary goodbye would be asked about
+  await app.evaluate(({ app: it }) => { setTimeout(() => it.exit(0), 50); }); // an ordinary goodbye would be asked about
   await over;
   // The next start should not find this engine while it is on its way out
   for (let i = 0; i < 100 && await fetch('http://127.0.0.1:7790/').then(() => true, () => false); i++) await new Promise((done) => setTimeout(done, 100));
@@ -85,7 +85,11 @@ async function stop(app) {
   const list = JSON.parse(fs.readFileSync(file, 'utf8'));
   list.push({ no: 3, bounds: { x: 90000, y: 90000, width: 900, height: 700 } });
   fs.writeFileSync(file, JSON.stringify(list));
-  app = await launch();
+  // Windows needs a moment before it sees that the last one is gone
+  for (let left = 10; ; left--) {
+    try { app = await launch(); break; } catch (e) { if (!left) throw e; }
+    await new Promise((done) => setTimeout(done, 1000));
+  }
   const places = () => app.evaluate(({ BrowserWindow, screen }) => ({
     first: screen.getPrimaryDisplay().bounds,
     windows: Object.fromEntries(BrowserWindow.getAllWindows().map((w) => [w.webContents.getURL().split('=')[1] ?? 1, w.getBounds()])),
