@@ -307,6 +307,16 @@ export function patchCommands({ state, remember, takeRig, now }) {
       get(id).name = name.trim();
     },
 
+    // The name of a group, or the fixtures in it, in the order they are picked
+    setGroup({ id, name, fixtures }) {
+      const group = state.show.groups.find((g) => g.id === id);
+      if (!group) return 'That group is gone';
+      if (name !== undefined && !name.trim()) return 'The group needs a name';
+      remember();
+      if (name !== undefined) group.name = name.trim();
+      if (fixtures) group.fixtures = [...new Set(fixtures)].filter(get);
+    },
+
     // A new number follows into groups, presets, cues and the programmer.
     patchNumber({ id, to }) {
       if (to === id) return;
