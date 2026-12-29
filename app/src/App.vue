@@ -7,6 +7,7 @@
         <button type="button" class="chip-lights" aria-haspopup="dialog" @click="lightsOpen = true"><ec-status-chip :label="lightsText.label" :tone="lightsText.tone" /></button>
       </template>
       <button v-if="wide && state.highlight" type="button" class="chip-lights" title="Turn highlight off" @click="run('highlight', { on: false })"><ec-status-chip label="Highlight on" tone="warning" /></button>
+      <button v-if="wide && parkedCount" type="button" class="chip-lights" aria-haspopup="dialog" title="Parked fixtures don't follow the console" @click="parkOpen = true"><ec-status-chip :label="`${parkedCount} parked`" tone="warning" /></button>
       <button v-if="news && !first" type="button" class="chip-lights" aria-haspopup="dialog" @click="stagewireOpen = true"><ec-status-chip label="Rig changed in StageWire" tone="warning" /></button>
       <button v-if="isUsed" type="button" class="chip-lights chip-time" aria-haspopup="dialog" :title="condition.text" @click="timecodeOpen = true"><ec-status-chip :label="timecode.armed ? label : `${label} disarmed`" :tone="condition.tone" /></button>
       <layout-tabs v-if="wide && !only" />
@@ -82,6 +83,7 @@
     <type-dialog v-if="draft" />
     <stage-setup />
     <lights-dialog />
+    <park-dialog />
     <midi-dialog />
     <devices-dialog v-if="!outside" />
     <stagewire-dialog />
@@ -121,6 +123,7 @@ import FixturesDialog from './components/FixturesDialog.vue';
 import TypeDialog from './components/TypeDialog.vue';
 import { draft } from './useTypes.js';
 import LightsDialog from './components/LightsDialog.vue';
+import ParkDialog from './components/ParkDialog.vue';
 import MidiDialog from './components/MidiDialog.vue';
 import DevicesDialog from './components/DevicesDialog.vue';
 import PairScreen from './components/PairScreen.vue';
@@ -135,12 +138,14 @@ import PresetPanel from './components/PresetPanel.vue';
 import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, hasTabs, layout } from './useLayouts.js';
 import { canOpen, openAnother, share } from './windows.js';
+import { countParked } from './engine/park.js';
 import { door, forget, level, lights, link, outside } from './link.js';
 import { first, news } from './useStagewire.js';
 import { condition, isUsed, label, timecode, timecodeOpen } from './useTimecode.js';
-import { arm, armed, arranging, confirmDelete, devicesOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state, type } from './useConsole.js';
+import { arm, armed, arranging, confirmDelete, devicesOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, parkOpen, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state, type } from './useConsole.js';
 
 const $q = useQuasar();
+const parkedCount = computed(() => countParked(state.show));
 const lightsText = computed(() => {
   if (link.value === 'none') return { label: 'No lights connected', tone: 'neutral' };
   if (link.value === 'lost') return { label: 'Engine not answering', tone: 'danger' };

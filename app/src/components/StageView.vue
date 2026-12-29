@@ -31,7 +31,7 @@
 
     <g
       v-for="f in marks" :key="f.id" class="mark" :class="{ 'is-picked': f.picked }" :transform="`translate(${f.x} ${f.y}) scale(${grow})`"
-      :data-id="f.id" role="checkbox" tabindex="0" :aria-checked="f.picked" :aria-label="`${f.id} ${f.name}, ${f.percent} percent`"
+      :data-id="f.id" role="checkbox" tabindex="0" :aria-checked="f.picked" :aria-label="`${f.id} ${f.name}, ${f.percent} percent${f.parked ? ', parked' : ''}`"
       @keydown.space.prevent="run('select', { ids: [f.id] })" @keydown.enter.prevent="run('select', { ids: [f.id] })"
     >
       <rect :x="-72 / grow" y="-36" :width="144 / grow" :height="beside ? 72 : 112" fill="transparent" />
@@ -46,6 +46,7 @@
       <circle v-else r="17" :fill="f.colour" class="mark__lens" />
       <text class="mark__id" :class="{ beside }" :x="beside ? f.half + 9 : 0" :y="beside ? -3 : below(f)">{{ f.id }}</text>
       <text class="mark__level" :class="[`from-${f.source}`, { beside }]" :x="beside ? f.half + 9 : 0" :y="beside ? 20 : below(f) + 25">{{ f.percent }}</text>
+      <g v-if="f.parked" class="mark__parked" :transform="`translate(${f.half - 8} ${-(f.bar?.high ?? 28)})`"><circle r="13" /><path d="M-4-7H4V-5H3V0L5 3V4H1V9L0 10L-1 9V4H-5V3L-3 0V-5H-4Z" /></g>
     </g>
   </svg>
 </template>
@@ -54,6 +55,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import { arranging, frame, pickedIds, rgb, run, state } from '../useConsole.js';
 import { gridOf, spotOf } from '../engine/cells.js';
+import { parkedIn } from '../engine/park.js';
 import { now } from '../link.js';
 
 // Seen from the audience: x to the right and height upwards, as many metres as the stage is set to.
@@ -184,6 +186,7 @@ const marks = computed(() => state.show.fixtures.map((f) => {
     picked: pickedIds.value.has(f.id),
     percent: Math.round(o.level),
     colour: rgb(o, 0.12 + (0.88 * o.level) / 100),
+    parked: !!parkedIn(state.show)[f.id],
     source: frame.value.source[f.id].dim ?? 'default',
   };
 }));

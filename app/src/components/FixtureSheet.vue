@@ -9,7 +9,7 @@
           <td><button type="button" :aria-pressed="row.picked" :aria-label="`Select ${row.id} ${row.name}`" @click.stop="run('select', { ids: [row.id] })">{{ row.id }}</button></td>
           <td class="sheet__name">{{ row.name }}</td>
           <td v-for="cell in row.cells" :key="cell.id" :class="`from-${cell.source}`">
-            <i v-if="cell.colour" :style="{ background: cell.colour }" />{{ cell.text }}
+            <q-icon v-if="cell.parked" name="push_pin" size="14px" role="img" aria-label="Parked" /><i v-if="cell.colour" :style="{ background: cell.colour }" />{{ cell.text }}
           </td>
         </tr>
       </tbody>
@@ -21,6 +21,7 @@
 import { computed } from 'vue';
 import { frame, pickedIds, rgb, run, state } from '../useConsole.js';
 import { ATTRS, FX_ATTRS, has } from '../engine/rig.js';
+import { parkedIn } from '../engine/park.js';
 import { valueText } from '../engine/desk.js';
 import { FX } from '../engine/effects.js';
 
@@ -45,11 +46,13 @@ const rows = computed(() => state.show.fixtures.map((f) => {
     picked: pickedIds.value.has(f.id),
     cells: columns.value.map(({ id }) => {
       if (id === 'fx') {
-        const on = Object.keys(FX_ATTRS).filter((a) => base[a]);
+        const on = Object.keys(FX_ATTRS).filter((a) => base[a] && (state.preview || !parkedIn(state.show)[f.id]?.[FX_ATTRS[a]]));
         return { id, text: on.map((a) => FX[base[a].shape].name).join(', '), source: on.length ? 'effect' : 'default' };
       }
       if (!has(f, id)) return { id, text: '', source: 'default' };
       const from = source[f.id][id] ?? 'default';
+      const held = parkedIn(state.show)[f.id]?.[ATTRS[id].type];
+      if (held && !state.preview) return { id, parked: true, source: 'parked', ...(id === 'r' ? { colour: rgb(out[f.id]), text: '' } : { text: valueText(state.show, f, id, id === 'dim' ? out[f.id].level : out[f.id][id]) }) };
       // A colour wheel shows what is on it, not what was asked for
       if (id === 'r') return { id, colour: rgb(has(f, 'wheel') ? out[f.id] : base), text: presetName(f, 'r') ?? (base.wheel >= 0 ? valueText(state.show, f, 'wheel', base.wheel) : ''), source: base.wheel >= 0 ? source[f.id].wheel : from };
       return { id, text: presetName(f, id) ?? valueText(state.show, f, id, base[id]), source: from };

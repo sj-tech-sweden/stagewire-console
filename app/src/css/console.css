@@ -130,6 +130,8 @@ body.body--light .window__edit { background: rgb(255 255 255 / 0.78); }
 .mark .mark__level { font-size: 21px; fill: #a8bab1; }
 .mark .mark__level.from-cue { fill: #6fd98f; }
 .mark .mark__level.from-programmer { fill: #ff8f8f; }
+.mark__parked circle { fill: #ffd27a; }
+.mark__parked path { fill: #11181d; }
 .mark.is-picked .mark__body { stroke: var(--lc-picked); }
 .mark.is-picked .mark__id { fill: var(--lc-picked); }
 
@@ -144,6 +146,7 @@ body.body--light .window__edit { background: rgb(255 255 255 / 0.78); }
 .sheet .is-picked td:nth-child(-n + 2) { color: var(--ec-text-warning); background: var(--ec-tint-warning); }
 .sheet .from-default { color: var(--ec-text-secondary); }
 .sheet .from-cue { color: var(--ec-text-success); }
+.sheet .from-parked { font-weight: 700; color: var(--ec-text); }
 .sheet .from-effect { color: var(--lc-effect); }
 .sheet .from-programmer { color: #fff; background: var(--lc-held); }
 
@@ -414,6 +417,13 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
 .console .key--edit[aria-pressed='true'] { background: var(--ec-text-info); border-color: var(--ec-text-info); color: #0c1114; }
 .exec.is-tool .exec__head { background: color-mix(in srgb, var(--ec-text-info) 16%, var(--ec-surface)); }
 .chip-lights { display: inline-flex; align-items: center; min-height: 40px; padding: 0; background: none; border: 0; cursor: pointer; }
+
+/* ── Park ── */
+.park__kinds { display: grid; gap: 6px; grid-template-columns: repeat(3, 1fr); }
+.park__kinds .key { border: 1px solid var(--ec-border); }
+.park__list { margin: 0; padding: 0; list-style: none; }
+.park__list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; }
+.park__list small { display: block; color: var(--ec-text-secondary); }
 
 /* ── Timecode ── */
 .tc { display: grid; align-items: center; gap: 4px 16px; padding: 4px 12px 8px; grid-template-columns: auto minmax(0, 1fr) auto; }
