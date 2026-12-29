@@ -8,7 +8,7 @@ import { dmxOf, levelsOf } from '../src/engine/dmx.js';
 import { pixelsOf, TRY_FOR } from '../src/engine/patch.js';
 import { libraryModes, libraryOptions, withLibrary } from '../src/library.js';
 import { readXml, typesFrom, writeFixture } from '../src/qxf.js';
-import { addFine, cellCount, fillCells, gridProblem, lightUp, modeOf, newRow, readList, roleFrom, typeOfMode } from '../src/typeDraft.js';
+import { addFine, cellCount, fillCells, gridProblem, lightUp, modeOf, newRow, readList, readModes, roleFrom, typeOfMode } from '../src/typeDraft.js';
 
 const order = (grid) => {
   const out = Array.from({ length: grid.rows }, () => []);
@@ -215,4 +215,43 @@ test('shows from before get the cells that the library knows now', () => {
   const show = withLibrary(engine.state.show);
   assert.deepEqual(show.types[0].grid, grid);
   assert.deepEqual(show.fixtures[0].grid, grid);
+});
+
+// The layout of the manual of an ADJ Mega Tri 60: the number stands with the name, and the values are below it
+const HEAD = (count) => `Mega Tri 60 ${count} Channel - DMX Values & Functions\nChannel Value Function\n`;
+const FOOT = '©American DJ® - www.Americandj.com - Mega Tri 60 User Manual Page 18\n';
+const lights = (from, to, name = 'LED') => {
+  const lines = [];
+  for (let k = from; k <= to; k++) ['RED', 'GREEN', 'BLUE'].forEach((colour, i) => lines.push(`${k * 3 - 2 + i} ${colour} ${name} ${k}`, '0 - 255 0% - 100%'));
+  return `${lines.join('\n')}\n`;
+};
+const end = (at) => `${at} STROBING\n0 - 7 NO STROBING\n8 - 255 STROBING SLOW - FAST \n${at + 1} MASTER DIMMER\n0 - 255 0% - 100%\n`;
+const EIGHT = `${HEAD(8)}1 RED\n0 - 255 0% - 100%\n2 GREEN\n0 - 255 0% - 100%\n3 BLUE\n0 - 255 0% - 100%\n4 COLOR MACROS\n0 - 255 SEE COLOR MACROS TABLE
+5 PROGRAMS\n0 - 15 NOTHING\n16 - 235 PROGRAMS\n236 - 255 SOUND ACTIVE\n${FOOT}${HEAD(8)}6 PROGRAM SPEED/SOUND \nSENSITIVITY\n0 - 255 PROGRAM SPEED SLOW - FAST
+0 - 255 SOUND SENSITIVITY \nLEAST SENSITIVE - MOST SENSITIVE\n7 STROBING\n0 - 7 NOTHING\n8 - 255 STROBING SLOW - FAST\n8 MASTER DIMMER \n0 - 255 0% - 100%
+Channels 1, 2, and 3 will not work, when Channel 4 is being used.\n${FOOT}`;
+const MANUAL = `There are 3 modes\n${EIGHT}${HEAD(11)}${lights(1, 3, 'LEDs 1-')}${end(10)}${FOOT}${HEAD(29)}${lights(1, 6)}${FOOT}${HEAD(29)}${lights(7, 9)}${end(28)}${FOOT}`
+  + 'Mega Tri 60 Color Macros Table\nCOLOR MACROS\n1 - 7 BASTARD AMBER\n8 - 15 MEDIUM AMBER\n16 - 255 RED\n';
+
+test('the tables of a manual can be pasted as they are, with every mode', () => {
+  // Some programs put each cell of a table on a line of its own
+  const apart = MANUAL.replace(/^(\d+) ([A-Z])/gm, '$1\n$2').replace(/^(\d+ - \d+) /gm, '$1\n');
+  for (const text of [MANUAL, apart, MANUAL.replace(/\n/g, '\r\n')]) {
+    const modes = readModes(text);
+    assert.deepEqual(modes.map((m) => [m.mode, m.rows.length, m.notes]), [['8 channel', 8, []], ['11 channel', 11, []], ['29 channel', 29, []]]);
+    const [eight, eleven, all] = modes.map((m) => m.rows);
+    assert.equal(words(eight), 'r g b wheel   strobe dim');
+    assert.deepEqual(eight[3].how.ranges.map((r) => r.slice(0, 3)), [[1, 7, 'BASTARD AMBER'], [8, 15, 'MEDIUM AMBER'], [16, 255, 'RED']]);
+    assert.deepEqual(eight[4].how, { ranges: [[0, 15, 'NOTHING'], [16, 235, 'PROGRAMS'], [236, 255, 'SOUND ACTIVE']] });
+    assert.equal(eight[5].name, 'PROGRAM SPEED/SOUND SENSITIVITY');
+    assert.equal(words(eleven), 'r1 g1 b1 r2 g2 b2 r3 g3 b3 strobe dim');
+    assert.deepEqual([eight[6].how, eleven[9].how, all[27].how], [[0, 8, 255], [0, 8, 255], [0, 8, 255]]);
+    assert.equal(words(all.slice(24)), 'r9 g9 b9 strobe dim');
+  }
+  const [short] = readModes(MANUAL.replace(/^29 MASTER DIMMER\n.*\n/m, '')).slice(-1);
+  assert.match(short.notes[0], /says 29 channels, and 28 were found/);
+  // one table without a title, and the values on the line of the channel
+  assert.deepEqual(readModes('1 Dimmer\n2-13 RGB').map((m) => [m.mode, m.rows.length]), [['', 13]]);
+  const { rows } = readList('1 0-255 Red\n2 | 0-255 | Green\n3 Strobe 0-10 Open\n11-255 Strobe slow to fast\n4\tDimmer\t000-255\t0-100%\n5 Zoom');
+  assert.deepEqual(rows.map((r) => [r.name, r.role, r.how]), [['Red', 'r', null], ['Green', 'g', null], ['Strobe', 'strobe', [0, 11, 255]], ['Dimmer', 'dim', null], ['Zoom', 'zoom', null]]);
 });

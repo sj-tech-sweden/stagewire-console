@@ -119,9 +119,9 @@ function restFrom(role, name, caps, preset, said) {
   if (role === 'strobe') {
     if (preset) return preset === 'ShutterStrobeFastSlow' ? [0, 255, 1] : null;
     const isOpen = find((c) => ['ShutterOpen', 'LampOn'].includes(c.preset) && !/clos|blackout/.test(c.text))
-      ?? find((c) => !c.preset && /\bopen$|^open|no func|no strobe|^off|led on|light on|always on/.test(c.text));
+      ?? find((c) => !c.preset && /\bopen$|^open|no func|no strob|nothing|^off|led on|light on|always on/.test(c.text));
     const slow = find((c) => ['StrobeSlowToFast', 'StrobeFreqRange'].includes(c.preset)) ?? find((c) => c.preset === 'StrobeFastToSlow')
-      ?? find((c) => !c.preset && c.text.includes('strobe') && !/random|sound|no strobe/.test(c.text) && c.max - c.min > 20);
+      ?? find((c) => !c.preset && c.text.includes('strob') && !/random|sound|no strob/.test(c.text) && c.max - c.min > 20);
     let open = 0;
     if (isOpen) open = middle(isOpen);
     else { // not said

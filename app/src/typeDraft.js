@@ -104,29 +104,62 @@ function patternOf(text) {
 }
 
 // A line such as "0-10 Open", with the same start as a range has or none
-const VALUES = /^\s*(\d{1,3})\s*(?:(?:[-–…~]|\.\.+|to)\s*(\d{1,3}))?(?!\d)\s*[:=.,;)\t ]*(.*)$/i;
+const TO = String.raw`(?:[-–—…~⇔↔ó]|\.\.+|\bto\b)`;
+const VALUES = new RegExp(String.raw`^\s*(\d{1,3})\s*(?:${TO}\s*(\d{1,3}))?(?![\d%]|\s*%)\s*[:=.,;)|\t ]*(.*)$`, 'i');
+const INSIDE = new RegExp(String.raw`^(.*?\D)\s*\b(0{1,3}\s*${TO}\s*\d{1,3}(?![\d%]|\s*%).*)$`, 'i'); // "Strobe 0-10 Open" on one line
 const rangeFrom = (min, max, text) => ({ min, max, preset: '', name: text.trim(), text: text.trim().toLowerCase() });
+const nameRange = (cap, text) => Object.assign(cap, rangeFrom(cap.min, cap.max, text));
 
 // The ranges of one channel from text, or null. A line can also start with only its first value: "10 Red".
+// The name can be on the line below its values, and the heading of the channel can be above them.
 export function readRanges(role, name, text) {
-  const found = text.split(/\r?\n/).map((line) => line.match(VALUES)).filter((m) => m && Number(m[1]) < 256 && Number(m[2] ?? 0) < 256);
-  const caps = found.map(([, from, to, what], i) => rangeFrom(Number(from), Number(to ?? (found[i + 1]?.[1] ?? 256) - 1), what)).filter((c) => c.max >= c.min);
+  const found = [];
+  let whole = false; // a line with both ends
+  for (const line of text.split(/\r?\n/).filter((one) => one.trim())) {
+    const m = line.match(VALUES);
+    if (m && Number(m[1]) < 256 && Number(m[2] ?? 0) < 256) {
+      if (m[2] !== undefined && !whole) {
+        if (Number(m[1]) === 0) found.length = 0;
+        whole = true;
+      }
+      found.push([Number(m[1]), m[2], m[3]]);
+    } else if (found.length && !found.at(-1)[2]) found.at(-1)[2] = line;
+  }
+  const caps = found.map(([from, to, what], i) => rangeFrom(from, Number(to ?? (found[i + 1]?.[0] ?? 256) - 1), what)).filter((c) => c.max >= c.min);
   // One range is not worth keeping unless it has a name
   if (!caps.length || caps.every((c) => !c.name)) return null;
   return howFrom(role, name, caps.length > 1 ? caps : [...caps, rangeFrom(255, 255, '')]);
 }
 
+const NUMBERED = /^\s*(?:ch(?:annel|an|\.)?|dmx)?\s*(\d+)(?!\w|\s*-?\s*bit)/i;
+// What stands around the table on the page: its title, the names of its columns, the foot of the page and notes
+const TITLE = /\b\d+\s*-?\s*ch(annels?|s)?\b.*\b(dmx|modes?|values?|functions?)\b|\bmodes?\b.*\b\d+\s*-?\s*ch(annels?|s)?\b|^\s*\d+\s*-?\s*ch(annels?|s)?\s*:?\s*$|\bdmx (values?|functions?|chart|table|traits)\b/i;
+const COLOURS = /\bcolou?rs?\b.*\b(table|chart|list)\b/i; // a table apart, with the colours of a macro channel
+const isTitle = (line) => TITLE.test(line) && line.match(VALUES)?.[2] === undefined;
+const COLUMNS = /^[\s|]*(?:(?:dmx|channels?|ch|values?|functions?|descriptions?|percent|settings?|no|and|from|to)\b[\s.|/&]*){2,}$|^\s*(channels?|values?|functions?)\s*$/i;
+const AROUND = /©|\bwww\.|\bmanual\b.*\bpage\b|^\s*page \d+|^\s*(when|note|channels? \d.*\bwill)\b|.{25,}\.\s*$/i;
+
 // Channels from text, one on each line, as a manual has them. It may start with the number of the channel:
 //   1 Master dimmer        3-26: RGB          8 x RGBW
-// Lines with values under a channel, such as "0-10 Open", say what its values do.
+// Lines with values under a channel, such as "0-10 Open", say what its values do. In text copied from a table
+// each cell can be on a line of its own: the number, the name, the values and what they do.
 export function readList(text) {
   const rows = [];
   const notes = [];
   let caps = [];
+  let nameless = false; // the last channel had only its number so far
   let lines = text.split(/\r?\n/).filter((line) => line.trim());
   if (lines.length === 1 && !/^\s*\d+\s*[-–x×]/.test(lines[0])) lines = lines[0].split(/[,;\t]/).filter((line) => line.trim());
+  // With numbers, a line without one belongs to the channel above it. Without them it is the next channel.
+  const numbered = lines.filter((line) => NUMBERED.test(line) && !(line.match(VALUES)?.[2])).length > 1;
   const finish = () => {
     const last = rows.at(-1);
+    if (last && nameless) {
+      // Only values: they say what it is
+      const said = caps.find((c) => c.name)?.name ?? '';
+      Object.assign(last, { name: said || `Channel ${rows.length}`, role: roleFrom(said) });
+    }
+    nameless = false;
     if (last && caps.length) last.how = howFrom(last.role, last.name, caps);
     caps = [];
   };
@@ -136,14 +169,38 @@ export function readList(text) {
     for (let k = 0; k < count; k++) for (const role of roles) add(role, '', next + k);
     next += count;
   };
+  // Takes "0-10 Open" for the last channel, if it can't be the number of a channel
+  const valuesFrom = (line) => {
+    const m = line.match(VALUES);
+    if (!m || !rows.length) return false;
+    const min = Number(m[1]);
+    const max = Number(m[2] ?? m[1]);
+    const top = caps.length ? Math.max(...caps.map((c) => c.max)) : -1;
+    const own = min === rows.length + 1; // it can be the next channel
+    if (max > 255 || max < min) return false;
+    if (m[2] === undefined ? !(min === 0 || (caps.length && min === top + 1 && !own)) : !(min === 0 || (caps.length ? min === top + 1 || (min > top && !own) : min <= rows.length))) return false;
+    const there = caps.find((c) => c.min <= max && c.max >= min);
+    if (!there) caps.push(rangeFrom(min, max, m[3]));
+    // The same values do something else in another program
+    else if (there.min === min && there.max === max && m[3]) nameRange(there, there.name ? `${there.name} / ${m[3]}` : m[3]);
+    return true;
+  };
   for (const line of lines) {
-    const values = line.match(/^\s*(\d{1,3})\s*(?:[-–…~]|\.\.+|to)\s*(\d{1,3})\s*[:=.,;)\t ]*(.*)$/i);
-    if (values && rows.length) {
-      const [min, max] = [Number(values[1]), Number(values[2])];
-      if (max <= 255 && max >= min && (min === 0 || (caps.length && min === caps.at(-1).max + 1))) {
-        caps.push(rangeFrom(min, max, values[3]));
-        continue;
-      }
+    if (isTitle(line) || COLUMNS.test(line) || (numbered && AROUND.test(line))) continue;
+    if (valuesFrom(line)) continue;
+    const number = line.match(NUMBERED)?.[1];
+    const blank = caps.find((c) => !c.name);
+    // The name of the channel or of its values, or the rest of a long one
+    if (numbered && rows.length && (number === undefined || (blank && Number(number) !== rows.length + 1))) {
+      const more = line.trim();
+      const last = rows.at(-1);
+      if (nameless) {
+        Object.assign(last, { name: more, role: roleFrom(more) });
+        nameless = false;
+      } else if (blank) nameRange(blank, more);
+      else if (caps.length) nameRange(caps.at(-1), `${caps.at(-1).name} ${more}`);
+      else Object.assign(last, { name: `${last.name} ${more}`, role: roleFrom(`${last.name} ${more}`) });
+      continue;
     }
     finish();
     const times = line.match(/^\s*(\d+)\s*[x×*]\s*(.+)$/i);
@@ -153,8 +210,13 @@ export function readList(text) {
       else notes.push(`"${line.trim()}" was not understood`);
       continue;
     }
-    const [, from, to, rest] = line.match(/^\s*(?:(?:ch(?:annel|an|\.)?|dmx)?\s*(\d+)\s*(?:(?:[-–]|to)\s*(\d+))?(?!\w|\s*-?\s*bit)\s*[:=.,;)|\t-]*)?\s*(.*)$/i);
-    const name = rest.split(/\t|\||;|,(?!\s)/)[0].replace(/^"|"$/g, '').trim();
+    let [, from, to, rest] = line.match(/^\s*(?:(?:ch(?:annel|an|\.)?|dmx)?\s*(\d+)\s*(?:(?:[-–]|to)\s*(\d+))?(?!\w|\s*-?\s*bit)\s*[:=.,;)|\t-]*)?\s*(.*)$/i);
+    // The values on the line of the channel: "1 0-255 Red" or "2 Strobe 0-10 Open"
+    let values = '';
+    const straight = line.match(/^\s*(?:ch(?:annel|an|\.)?|dmx)?\s*(\d+)[\s|:]+(0{1,3}\s*(?:[-–—…~⇔↔ó]|\.\.+|to)\s*\d{1,3}(?![\d%]|\s*%).*)$/i);
+    if (straight) [from, to, rest, values] = [straight[1], undefined, '', straight[2]];
+    else if (INSIDE.test(rest)) [, rest, values] = rest.match(INSIDE);
+    const name = rest.split(/\t|\||;|,(?!\s)/)[0].replace(/^"|"$/g, '').replace(/[\s:|-]+$/, '').trim();
     if (!name && from === undefined) continue;
     const start = from === undefined ? rows.length + 1 : Number(from);
     if (start > 512 || Number(to) > 512) {
@@ -166,6 +228,8 @@ export function readList(text) {
     const size = to === undefined ? 1 : Math.max(1, Number(to) - start + 1);
     if (size === 1) {
       add(roleFrom(name), name);
+      nameless = !name;
+      if (values) valuesFrom(values);
       continue;
     }
     const roles = patternOf(name);
@@ -187,6 +251,52 @@ export function readList(text) {
   }
   if (rows.length > 512) notes.push('Only the first 512 channels were taken');
   return { rows: rows.slice(0, 512), notes };
+}
+
+// All the modes in text with the tables of a manual: [{ mode, rows, notes }]. A table begins with a title such as
+// "11 Channel - DMX Values & Functions". When its numbers go on from the one before it is the same mode.
+export function readModes(text) {
+  const parts = [{ count: null, lines: [], last: 0 }];
+  let title = null; // { count } since a title or the names of the columns came by
+  let colours = null; // the lines of the table with colours
+  let inColours = false;
+  for (const line of text.split(/\r?\n/).filter((one) => one.trim())) {
+    const above = parts.at(-1).lines.at(-1)?.match(VALUES);
+    // "See the colour chart" is what a value does, also on the line below it
+    const said = /^\s*\W*(see|refer)\b/i.test(line) || (above?.[2] !== undefined && !above[3]);
+    if (COLOURS.test(line) && !said && line.match(VALUES)?.[2] === undefined && !NUMBERED.test(line)) {
+      inColours = true;
+      colours ??= [];
+      continue;
+    }
+    if (isTitle(line) || COLUMNS.test(line)) {
+      const count = isTitle(line) ? line.match(/(\d+)\s*-?\s*ch/i)?.[1] : undefined;
+      if (count || !inColours) inColours = false;
+      title = { count: count ? Number(count) : title?.count ?? null };
+      continue;
+    }
+    if (inColours) {
+      if (!AROUND.test(line)) colours.push(line);
+      continue;
+    }
+    const part = parts.at(-1);
+    const number = line.match(VALUES)?.[2] === undefined ? Number(line.match(NUMBERED)?.[1] ?? NaN) : NaN;
+    if (title && !Number.isNaN(number)) {
+      // What came before the first table is not a part of it
+      if (!part.last) Object.assign(part, { count: title.count, lines: [] });
+      else if (number <= part.last && number === 1) parts.push({ count: title.count, lines: [], last: 0 });
+      title = null;
+    }
+    const now = parts.at(-1);
+    if (number === now.last + 1 || (!now.last && number)) now.last = number;
+    now.lines.push(line);
+  }
+  return parts.map(({ count, lines }) => {
+    const { rows, notes } = readList(lines.join('\n'));
+    if (count && rows.length && count !== rows.length) notes.unshift(`The title says ${count} channels, and ${rows.length} were found`);
+    if (colours) for (const row of rows) if (row.role === 'wheel' && !rangesOf(row.how).length) row.how = readRanges('wheel', row.name, colours.join('\n'));
+    return { mode: count ? `${count} channel` : '', rows, notes };
+  }).filter((m) => m.rows.length);
 }
 
 // The levels that light up these cells of a type, or all of it when there are none, in a colour from 0 to 255.
