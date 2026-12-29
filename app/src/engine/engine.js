@@ -7,6 +7,7 @@ import { ATTRS, FX_ATTRS, has, typeOf } from './rig.js';
 import { about, AUTO, onlyChosen, wheelAt } from './channels.js';
 import { applyEffects, FX, newEffect, placesOf } from './effects.js';
 import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, rankOf, speedAt, stepOf, yieldsOf } from './desk.js';
+import { followGroups, withGroup } from './groups.js';
 import { inOther, seconds, timeAt } from './time.js';
 import { LOCKED, refusal } from './lock.js';
 import { patchCommands } from './patch.js';
@@ -36,9 +37,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const raw = {
     show,
     selection: [], // fixture ids, in the order they were picked
+    via: {}, // fixture id -> the group it was selected with, for the values that are set on it
     programmer: {}, // fixture id -> attribute -> entry
     running: {}, // executor id -> { cue, prev, start, fade, order, off, flash }
-    toggles: {}, // preset id -> { ids, start, fade, order, off }: buttons in the pools that are on
+    toggles: {}, // preset id -> { ids, via, start, fade, order, off }: buttons in the pools that are on
     master: 100,
     blackout: false,
     bpm: 120,
@@ -105,6 +107,21 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     }
     return out;
   }
+
+  // Values that are set on the selection remember the groups it was made with
+  const fromGroups = (values, via = state.via) => Object.fromEntries(Object.entries(values).map(([id, entries]) => (
+    [id, Object.fromEntries(Object.entries(entries).map(([attr, entry]) => [attr, withGroup(entry, via[id])]))])));
+  // The groups that these values came from, for when they are taken up again
+  function viaOf(values) {
+    const via = {};
+    for (const [id, entries] of Object.entries(values)) {
+      const from = new Set(Object.values(entries).map((entry) => entry?.g));
+      const [group] = from;
+      if (from.size === 1 && group) via[id] = group;
+    }
+    return via;
+  }
+  const regroup = (change) => followGroups(state, change, linksTo);
 
   // What a cue looks like with everything that tracks in from the cues before it.
   function tracked(exec, cueIndex) {
@@ -337,7 +354,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   // ── Change things ──
   function remember() {
-    undo.push(clone({ show: state.show, selection: state.selection, programmer: state.programmer, blind: state.blind, aside: state.aside, preview: state.preview }));
+    undo.push(clone({ show: state.show, selection: state.selection, via: state.via, programmer: state.programmer, blind: state.blind, aside: state.aside, preview: state.preview }));
     if (undo.length > UNDO_STEPS) {
       undo.shift();
       kept = Math.max(0, kept - 1);
@@ -356,7 +373,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   function followColour(attr) {
     if (!['r', 'g', 'b'].includes(attr)) return;
     const base = baseValues();
-    for (const f of able(attr)) if (base[f.id].wheel >= 0) put(f.id, 'wheel', { v: AUTO });
+    for (const f of able(attr)) if (base[f.id].wheel >= 0) put(f.id, 'wheel', withGroup({ v: AUTO }, state.via[f.id]));
   }
 
   const fadeOf = (type, preset) => seconds(preset?.fade ?? state.show.fades[type === 'look' ? 'colour' : type] ?? 0, state.bpm);
@@ -374,11 +391,11 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   }
 
   // A pool button goes on or off. When it was still on its way it turns around from there.
-  function toggle(found, on, ids) {
+  function toggle(found, on, ids, via = {}) {
     const run = state.toggles[found.id];
     const fade = fadeOf(found.type, found);
     const done = run ? progress(run, now()) : 1;
-    if (on) state.toggles[found.id] = { ids: [...ids], start: now() - (run ? (1 - done) * fade : 0), fade, order: ++order, off: false };
+    if (on) state.toggles[found.id] = { ids: [...ids], via: { ...via }, start: now() - (run ? (1 - done) * fade : 0), fade, order: ++order, off: false };
     else if (run && !run.off) Object.assign(run, { start: now() - (1 - done) * fade, fade, off: true });
   }
 
@@ -431,7 +448,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     if (state.blind) return held(); // the buttons are on the lights
     const out = {};
     const on = Object.entries(state.toggles).filter(([, run]) => !run.off).sort((a, b) => a[1].order - b[1].order);
-    const all = [...on.map(([id, run]) => linksTo(preset(+id), run.ids)), held()];
+    const all = [...on.map(([id, run]) => fromGroups(linksTo(preset(+id), run.ids), run.via ?? {})), held()];
     for (const values of all) for (const [id, entries] of Object.entries(values)) out[id] = { ...out[id], ...entries };
     return out;
   }
@@ -439,7 +456,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const nextId = (list) => Math.max(0, ...list.map((item) => item.id)) + 1;
 
   const commands = {
-    ...patchCommands({ state, remember, takeRig, now }),
+    ...patchCommands({ state, remember, takeRig, now, regroup }),
     ...timecodeCommands({ state, remember }),
 
     // Another show takes over: a new one, or one from a file. Undo brings the old one back.
@@ -449,6 +466,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       state.show = next;
       state.toggles = {};
       state.selection = [];
+      state.via = {};
       state.programmer = {};
       Object.assign(state, { highlight: false, lowlight: false, step: null, blind: false, aside: {}, preview: null });
     },
@@ -458,16 +476,24 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       state.show.name = name.trim();
     },
 
-    select({ ids, mode = 'toggle' }) {
+    // `group` is the one that these fixtures are picked with, or `via` says it for each of them
+    select({ ids, mode = 'toggle', group, via = {} }) {
       state.step = null;
       const known = ids.filter(fixture);
+      const picks = mode === 'toggle' ? [] : known;
+      if (mode === 'only' || mode === 'invert') state.via = {};
+      for (const id of picks) {
+        const from = ['only', 'add'].includes(mode) && (group ?? via[id]);
+        if (from) state.via[id] = from;
+        else delete state.via[id];
+      }
       if (mode === 'only') state.selection = [...known];
       else if (mode === 'add') state.selection = [...new Set([...state.selection, ...known])];
       else if (mode === 'invert') state.selection = known.filter((id) => !state.selection.includes(id));
       else if (mode === 'remove') state.selection = state.selection.filter((id) => !known.includes(id));
       else {
         const all = known.every((id) => state.selection.includes(id));
-        commands.select({ ids: known, mode: all ? 'remove' : 'add' });
+        commands.select({ ids: known, mode: all ? 'remove' : 'add', group, via });
       }
     },
 
@@ -504,7 +530,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (!state.blind) Object.assign(state, { aside: state.programmer, blind: true, highlight: false });
       state.programmer = clone(found.values);
       state.preview = { exec, cue };
-      commands.select({ ids: state.show.fixtures.map((f) => f.id).filter((id) => id in found.values), mode: 'only' });
+      commands.select({ ids: state.show.fixtures.map((f) => f.id).filter((id) => id in found.values), mode: 'only', via: viaOf(found.values) });
     },
     cueDone({ keep }) {
       const { preview } = state;
@@ -516,6 +542,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       } else remember();
       leaveBlind();
       state.selection = [];
+      state.via = {};
     },
 
     highlight({ on = !state.highlight } = {}) { state.highlight = !!on; },
@@ -524,20 +551,21 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     step({ by }) {
       const now_ = stepOf(state);
       const ids = (now_?.ids ?? state.selection).filter(fixture);
-      if (by === 0) commands.select({ ids, mode: 'only' });
+      const via = now_ ? now_.via : { ...state.via };
+      if (by === 0) commands.select({ ids, mode: 'only', via });
       else if (ids.length < 2) return 'Select more than one fixture first';
       else {
         const at = now_ ? ids.indexOf(state.selection[0]) + Math.sign(by) : by > 0 ? 0 : -1;
         const next = (at + ids.length) % ids.length;
         commands.select({ ids: [ids[next]], mode: 'only' });
-        state.step = { ids: [...ids], at: next };
+        state.step = { ids: [...ids], at: next, via };
       }
     },
 
     set({ attr, value, quiet }) {
       if (!quiet) remember();
       const entry = () => ({ [attr]: { v: clamp(value, ATTRS[attr].min, ATTRS[attr].max) } });
-      putAll(Object.fromEntries(able(attr, quiet).map((f) => [f.id, entry()])));
+      putAll(fromGroups(Object.fromEntries(able(attr, quiet).map((f) => [f.id, entry()]))));
       followColour(attr);
     },
 
@@ -545,7 +573,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     nudge({ attr, by }) {
       const { min, max } = ATTRS[attr];
       const base = baseValues();
-      for (const f of able(attr, true)) put(f.id, attr, { v: clamp(Math.round((base[f.id][attr] + by) * 10) / 10, min, max) });
+      for (const f of able(attr, true)) put(f.id, attr, withGroup({ v: clamp(Math.round((base[f.id][attr] + by) * 10) / 10, min, max) }, state.via[f.id]));
       followColour(attr);
     },
 
@@ -553,7 +581,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const found = preset(id);
       if (!found) return;
       remember();
-      putAll(linksTo(found, fixturesOf(found) ?? state.selection), found);
+      const own = fixturesOf(found);
+      putAll(own ? linksTo(found, own) : fromGroups(linksTo(found, state.selection)), found);
     },
 
     // A button in a pool. Each one does what it was set up to do; `down` false is letting go of it.
@@ -573,7 +602,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         if (!pairs.length) return `These fixtures can't do "${found.name}"`;
         if (!['effect', 'look'].includes(found.type) || !pairs.every(([fid, attr]) => state.programmer[fid]?.[attr]?.p === id)) {
           remember();
-          return putAll(links, found);
+          return putAll(fixturesOf(found) ? links : fromGroups(links), found);
         }
         // one that is there already goes off again
         remember();
@@ -588,7 +617,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const ids = fixturesOf(found) ?? state.selection;
       if (!ids.length) return `Select fixtures first, or give "${found.name}" fixtures of its own`;
       if (!Object.keys(linksTo(found, ids)).length) return `These fixtures can't do "${found.name}"`;
-      toggle(found, true, ids);
+      toggle(found, true, ids, fixturesOf(found) ? {} : state.via);
     },
     // On or off, whatever its button does: the timeline and a controller that knows what it wants
     poolOn({ id, on, ids }) {
@@ -657,7 +686,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
     // First press lets go of the selection, the next one of the values.
     clear() {
-      if (state.selection.length) state.selection = [];
+      if (state.selection.length) Object.assign(state, { selection: [], via: {} });
       else if (Object.keys(state.programmer).length) {
         remember();
         state.programmer = {};
@@ -689,6 +718,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     clearAll() {
       remember();
       state.selection = [];
+      state.via = {};
       state.programmer = {};
     },
 
@@ -810,7 +840,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (!state.selection.length) return 'Select fixtures first';
       remember();
       const found = state.show.groups.find((g) => g.id === id);
-      if (found) found.fixtures = [...state.selection];
+      if (found) regroup(() => { found.fixtures = [...state.selection]; });
       else state.show.groups.push({ id: nextId(state.show.groups), name: name || 'New group', fixtures: [...state.selection] });
     },
 
@@ -842,6 +872,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       for (const key of Object.keys(moves)) if (key.startsWith(BLIND) === state.blind) delete moves[key];
       for (const [fid, entries] of Object.entries(found.values)) if (fixture(+fid)) state.programmer[fid] = clone(entries);
       state.selection = state.show.fixtures.map((f) => f.id).filter((fid) => fid in state.programmer);
+      state.via = viaOf(state.programmer);
     },
     // Takes fixtures out of a look, or one kind of value of them.
     trimLook({ id, ids, type }) {
@@ -945,7 +976,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         keepValuesOf(id);
         delete state.toggles[id];
       }
-      state.show[kind] = state.show[kind].filter((item) => item.id !== id);
+      const drop = () => { state.show[kind] = state.show[kind].filter((item) => item.id !== id); };
+      if (kind === 'groups') regroup(drop);
+      else drop();
     },
     removeCue({ exec, cue }) {
       if (state.preview?.exec === exec) return BUSY;

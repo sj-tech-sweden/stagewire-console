@@ -22,9 +22,9 @@ export function runCommand(engine, text) {
   const at = words.indexOf('at');
   const pick = at < 0 ? words : words.slice(0, at);
   if (pick.length) {
-    const ids = pickFixtures(engine.state.show, pick, number);
-    if (typeof ids === 'string') return ids;
-    engine.run('select', { ids, mode: 'only' });
+    const picked = pickFixtures(engine.state.show, pick, number);
+    if (typeof picked === 'string') return picked;
+    engine.run('select', { ...picked, mode: 'only' });
   }
   if (at >= 0) {
     if (!engine.state.selection.length) return 'Select fixtures first';
@@ -41,6 +41,7 @@ export function runCommand(engine, text) {
 function pickFixtures(show, words, number) {
   const all = show.fixtures.map((f) => f.id);
   const ids = [];
+  const via = {}; // which group they came from
   let adding = true;
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
@@ -48,9 +49,13 @@ function pickFixtures(show, words, number) {
     else if (word === '-') adding = false;
     else {
       let found;
+      let from;
       if (word === 'group') {
-        const group = show.groups.find((g) => g.id === number(words[++i]));
-        if (!group) return `There is no group ${words[i] ?? ''}`.trim();
+        const no = words[++i];
+        const group = show.groups.find((g) => g.id === number(no));
+        if (no === undefined) return 'Type the number of a group, such as "group 2"';
+        if (!group) return `There is no group ${no}`;
+        from = group.id;
         found = group.fixtures;
       } else {
         const first = number(word);
@@ -66,9 +71,11 @@ function pickFixtures(show, words, number) {
         const index = ids.indexOf(id);
         if (adding && index < 0) ids.push(id);
         if (!adding && index >= 0) ids.splice(index, 1);
+        if (adding && from) via[id] = from;
+        if (!adding) delete via[id];
       }
       adding = true;
     }
   }
-  return ids;
+  return { ids, via };
 }
