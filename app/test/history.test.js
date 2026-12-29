@@ -1,0 +1,120 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createEngine } from '../src/engine/engine.js';
+import { demoShow } from '../src/engine/demo.js';
+import { digestOf } from '../src/engine/digest.js';
+import { NAMED } from '../src/engine/history.js';
+
+function setup() {
+  const engine = createEngine(demoShow(), { now: () => 100 });
+  const picture = () => JSON.stringify([engine.state.show, engine.state.programmer]);
+  return { engine, picture, run: engine.run, state: engine.state, texts: () => engine.state.past.map((s) => s.text) };
+}
+
+test('every command that can be undone has a name', () => {
+  for (const file of ['engine', 'patch', 'timecode', 'park']) {
+    const lines = fs.readFileSync(new URL(`../src/engine/${file}.js`, import.meta.url), 'utf8').split('\n');
+    let command;
+    for (const line of lines) {
+      command = /^    (\w+)\(.*\{$/.exec(line)?.[1] ?? command;
+      if (/\bremember\(\);/.test(line)) assert.ok(NAMED.includes(command), `${file}.js: ${command}`);
+    }
+  }
+});
+
+test('steps say what they did, and go back and forward', () => {
+  const { run, state, picture, texts } = setup();
+  const seen = [picture()];
+  const step = (...what) => { assert.equal(run(...what), undefined); seen.push(picture()); };
+  run('select', { ids: [1, 2], mode: 'only' });
+  step('set', { attr: 'dim', value: 50 });
+  step('storeCue', { exec: 2 });
+  step('rename', { kind: 'groups', id: 1, name: 'Tops' });
+  step('patchRemove', { ids: [3] });
+  const [set, stored, renamed, deleted] = texts();
+  assert.equal(set, 'set dimmer of 2 fixtures to 50%');
+  assert.match(stored, /^stored cue \d+ in Par colours$/);
+  assert.equal(renamed, 'renamed All spots to Tops');
+  assert.equal(deleted, 'deleted fixture 3');
+  for (let i = 3; i >= 0; i--) { run('undo'); assert.equal(picture(), seen[i]); }
+  assert.equal(state.canUndo, false);
+  for (let i = 1; i <= 4; i++) { run('redo'); assert.equal(picture(), seen[i]); }
+  assert.equal(state.canRedo, false);
+  assert.deepEqual(texts(), [set, stored, renamed, deleted]);
+
+  // several at once, and forward again
+  const { id } = state.past[1];
+  run('undo', { to: id });
+  assert.equal(picture(), seen[1]);
+  run('redo', { to: state.future[1].id });
+  assert.equal(picture(), seen[3]);
+  assert.equal(run('undo', { to: 999 }), 'That step is not there any more');
+  // something new ends the way forward
+  run('clearAll');
+  assert.equal(state.canRedo, false);
+  run('redo');
+  assert.deepEqual(texts(), [set, stored, renamed, 'cleared everything']);
+});
+
+test('what plays follows a cue that goes, comes back and goes again', () => {
+  const { run, state } = setup();
+  run('goto', { exec: 2, cue: 1 });
+  const { no } = state.show.executors[1].cues[1];
+  const now = () => state.show.executors[1].cues[state.running[2].cue].no;
+  run('removeCue', { exec: 2, cue: 0 });
+  assert.equal(now(), no);
+  run('undo');
+  assert.equal(now(), no);
+  run('redo');
+  assert.equal(now(), no);
+  assert.equal(state.running[2].cue, 0);
+});
+
+test('faders stay where they are', () => {
+  const { run, state } = setup();
+  const level = () => state.show.executors[1].level;
+  run('patchName', { id: 1, name: 'A' });
+  run('level', { exec: 2, value: 30 });
+  run('setFade', { of: 'colour', time: 7 });
+  run('undo');
+  assert.deepEqual([level(), state.show.fades.colour], [30, 7]);
+  run('level', { exec: 2, value: 45 });
+  run('redo');
+  assert.equal(level(), 45);
+  // another show has its own
+  run('openShow', { show: demoShow() });
+  run('level', { exec: 2, value: 10 });
+  run('undo');
+  assert.equal(level(), 45);
+  run('redo');
+  assert.equal(level(), 10);
+});
+
+test('the lock holds the steps from before it, both ways', () => {
+  const { run, state } = setup();
+  run('patchName', { id: 1, name: 'A' });
+  run('patchName', { id: 1, name: 'B' });
+  run('undo');
+  run('lock', { on: true });
+  assert.deepEqual([state.canUndo, state.canRedo], [false, false]);
+  assert.match(run('redo'), /locked/);
+  assert.match(run('undo'), /locked/);
+  run('select', { ids: [1], mode: 'only' });
+  run('set', { attr: 'dim', value: 9 });
+  run('undo');
+  assert.equal(state.canRedo, true);
+  run('redo');
+  assert.equal(state.programmer[1].dim.v, 9);
+  assert.match(run('undo', { to: state.past[0].id }), /locked/);
+});
+
+test('a screen that came later has the same list', () => {
+  const { engine, run } = setup();
+  run('patchName', { id: 1, name: 'A' });
+  const screen = createEngine(demoShow(), { now: () => 100 });
+  screen.restore(engine.snapshot());
+  for (const e of [engine, screen]) for (let i = 0; i < 45; i++) e.run('patchName', { id: 1, name: `N${i}` });
+  assert.equal(digestOf(engine.state), digestOf(screen.state));
+  assert.equal(screen.state.past.length, 40);
+});

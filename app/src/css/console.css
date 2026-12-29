@@ -202,6 +202,13 @@ body.body--light .window__edit { background: rgb(255 255 255 / 0.78); }
 .command > .key--part { flex: none; width: 34px; margin-left: -4px; padding: 0; }
 .parts { min-width: 260px; }
 .parts .q-item__section--avatar { min-width: 0; padding-right: 12px; }
+/* What Undo takes back is under its name. The key keeps its width, so the ones beside it don't move */
+.key--undo .wide { display: grid; width: 118px; line-height: 1.15; text-align: left; }
+.key--undo small { overflow: hidden; font-size: var(--ec-size-xs); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; color: var(--ec-text-secondary); }
+.steps { margin: 0; padding: 0; list-style: none; }
+.steps button { display: flex; align-items: center; width: 100%; min-height: 44px; gap: 10px; padding: 4px 8px; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--ec-border); cursor: pointer; }
+.steps .is-undone { color: var(--ec-text-secondary); }
+.steps__now { padding: 6px 8px; font-size: var(--ec-size-sm); font-weight: 700; color: var(--ec-text-brand); }
 .command__line { display: flex; align-items: center; flex: 0 1 380px; min-width: 0; height: 44px; background: var(--lc-panel); border: 1px solid var(--lc-line); border-radius: var(--ec-radius-sm); }
 .command__line:focus-within { border-color: var(--ec-text-brand); }
 .command__prompt { padding-left: 8px; color: var(--ec-text-brand); }
@@ -287,7 +294,7 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
 .cues > li > .cues__fade { flex: 0 0 48px; }
 .cues .cues__fade input { text-align: right; }
 
-@media (max-width: 1180px) { .wide { display: none; } }
+@media (max-width: 1180px) { .wide, .key--undo .wide { display: none; } }
 /* ── Tablet standing up, and phone: the stage stays, one part at a time below it ── */
 @media (max-width: 899px) {
   .desk { --lc-gap: 6px; }
@@ -302,6 +309,7 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
   .command { flex-wrap: wrap; }
   .command > .key:not(.key--part) { flex: 1; padding: 0 6px; }
   .command__line { flex: 1 1 100%; }
+  .command > .key--redo { display: none; } /* hold Undo */
   .command__message { flex-basis: 100%; min-height: 18px; padding: 0 4px; }
   .command__message:empty { display: none; }
   .groups .pool { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }

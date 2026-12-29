@@ -59,7 +59,7 @@ export function connect(engine, changed, say, keys) {
     if (link.value !== 'on') return GONE;
     if (level.value === 'playback' && !PLAYBACK.includes(command)) return ONLY;
     // Only the engine knows every step back, so it sends the whole show as it was
-    const problem = command === 'undo' ? undefined : alone(command, args);
+    const problem = ['undo', 'redo'].includes(command) ? undefined : alone(command, args);
     if (!problem) {
       waiting.add(++count);
       send({ type: 'command', n: count, command, args });

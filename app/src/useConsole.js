@@ -78,6 +78,14 @@ export function run(command, args) {
   return !problem;
 }
 
+// Back or forward: the last step, or all of them up to the one with this id
+export function travel(way, to) {
+  const list = way === 'undo' ? state.past : state.future;
+  const step = to === undefined ? list.at(-1) : list.find((one) => one.id === to);
+  const more = step ? list.length - 1 - list.indexOf(step) : 0;
+  if (step && run(way, { to: step.id })) say(`${way === 'undo' ? 'Undone' : 'Done again'}: ${step.text}${more ? `, and ${more} more` : ''}`);
+}
+
 watch([presetOf, groupOf, staging, setupOf], () => { if (!state.locked) say(''); }); // an old problem has nothing to do with a new panel
 // Both open on the same side of the screen, so one makes room for the other
 watch(presetOf, (id) => { if (id !== null) groupOf.value = null; });

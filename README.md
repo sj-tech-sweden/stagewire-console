@@ -100,6 +100,8 @@ controller can choose the layout of a window.
 - **Park** (the pin over the stage) holds the selected fixtures as they are now, whole or one kind of value: a work light, a hazer or a
   broken moving head. Cues, effects, highlight, the master and blackout don't change them until you unpark them. It is kept in the show, also after a
   new start, and the top of the screen says how many are parked. On the command line: `park`, `park 3 + 4`, `unpark 3` and `unpark all`.
+- **Undo** says what it takes back, and **Redo** does it again. Hold Undo to see the last 40 steps, from every screen, and tap one to go back to
+  before it. A controller can have keys for both, and the command line knows `undo` and `redo`.
 - A **look** shows what is in it under Edit. Its values can be taken to the stage, changed there and saved again.
 - **The stage** has its own trusses and towers, kept in the show. Fixtures move along with what they hang on.
 

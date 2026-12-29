@@ -8,7 +8,7 @@ export function runCommand(engine, text) {
   const [verb, arg] = words;
 
   if (verb === 'clear') return engine.run('clear') ?? '';
-  if (verb === 'undo') return engine.run('undo') ?? '';
+  if (verb === 'undo' || verb === 'redo') return engine.run(verb) ?? '';
   if (verb === 'blind' || verb === 'highlight' || verb === 'lowlight') return engine.run(verb, arg ? { on: arg !== 'off' } : {}) ?? '';
   if (verb === 'park' || verb === 'unpark') {
     if (!arg) return engine.run(verb) ?? '';

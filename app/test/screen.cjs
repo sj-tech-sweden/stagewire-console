@@ -207,6 +207,35 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await press(clear);
     await press(clear);
 
+    // undo says what it takes back. Held, it shows the last steps, back and forward
+    await page.locator('#command-line').fill('1 + 2 at 61');
+    await page.locator('#command-line').press('Enter');
+    await page.locator('#command-line').fill('1 + 2 at 62');
+    await page.locator('#command-line').press('Enter');
+    const undoKey = page.getByRole('button', { name: 'Undo', exact: true });
+    await press(undoKey);
+    await page.waitForTimeout(120);
+    assert.equal(await mark(1).locator('.mark__level').textContent(), '61');
+    assert.match(await page.locator('.command__message').innerText(), /Undone: set dimmer of 2 fixtures/);
+    const hold = async () => {
+      await undoKey.dispatchEvent('pointerdown', { button: 0 });
+      await page.locator('.steps').waitFor();
+      await undoKey.dispatchEvent('pointerup');
+      await undoKey.dispatchEvent('click');
+      await page.waitForTimeout(300);
+    };
+    await hold();
+    await shot('4-steps');
+    await press(page.locator('.steps').getByRole('button', { name: /^Redo: set dimmer/ }));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+    assert.equal(await mark(1).locator('.mark__level').textContent(), '62');
+    await hold();
+    await press(page.locator('.steps').getByRole('button', { name: /^Undo: set dimmer/ }).nth(1));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+    assert.notEqual(await mark(1).locator('.mark__level').textContent(), '61');
+    await shot('4-undone');
+    await press(clear);
+
     // park: it stays on in a blackout, and everything says so
     await page.locator('#command-line').fill('1 + 2 at 60');
     await page.locator('#command-line').press('Enter');

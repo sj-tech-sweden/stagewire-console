@@ -7,6 +7,7 @@ import { ATTRS, FX_ATTRS, FX_ON, has, typeOf } from './rig.js';
 import { about, AUTO, onlyChosen, wheelAt } from './channels.js';
 import { applyEffects, FX, newEffect, newStep, placesOf, stepsIn } from './effects.js';
 import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, rankOf, speedAt, stepOf, yieldsOf } from './desk.js';
+import { stepText } from './history.js';
 import { followGroups, withGroup } from './groups.js';
 import { inOther, seconds, timeAt } from './time.js';
 import { LOCKED, refusal } from './lock.js';
@@ -60,6 +61,11 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     size: 100,
     page: 0, // of the executors, the same on every screen and on motor faders
     canUndo: false,
+    canRedo: false,
+    past: [], // { id, text }: the steps that can be undone, the last one at the end
+    future: [], // and the ones that were
+    stepNo: 0, // the id of the last one
+    kept: { past: 0, future: 0 }, // how many of them are from before the lock. They stay as they are while it is on
     locked: false, // nothing in the show can be changed, see lock.js
     highlight: false, // the selected fixtures are bright and white, to find and point them
     lowlight: false, // and the others in the row that is stepped through are dimmed
@@ -72,7 +78,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   };
   const state = wrap(raw);
   const undo = [];
-  let kept = 0; // how many steps are from before the lock. They can't be undone while it is on
+  const redo = [];
   let order = 0;
   let beat = 0;
   let last = now();
@@ -433,12 +439,55 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   // ── Change things ──
   function remember() {
-    undo.push(clone({ show: state.show, selection: state.selection, via: state.via, programmer: state.programmer, blind: state.blind, aside: state.aside, preview: state.preview }));
-    if (undo.length > UNDO_STEPS) {
-      undo.shift();
-      kept = Math.max(0, kept - 1);
+    undo.push(picture());
+    if (undo.length > UNDO_STEPS) undo.shift();
+    redo.length = 0;
+    state.past.push({ id: ++state.stepNo, text: '' }); // run() says what it was
+    if (state.past.length > UNDO_STEPS) {
+      state.past.shift();
+      state.kept.past = Math.max(0, state.kept.past - 1);
     }
-    state.canUndo = true;
+    state.future = [];
+    state.kept.future = 0;
+    countSteps();
+  }
+  const picture = () => clone({ show: state.show, selection: state.selection, via: state.via, programmer: state.programmer, blind: state.blind, aside: state.aside, preview: state.preview });
+  function countSteps() {
+    state.canUndo = state.past.length > state.kept.past;
+    state.canRedo = state.future.length > state.kept.future;
+  }
+
+  // Moving a fader is no step, so going back and forward leaves the faders where they are
+  function keepFaders(next) {
+    next.fades = clone(state.show.fades);
+    for (const x of next.executors) {
+      const is = executor(x.id);
+      if (!is?.cues.length || !x.cues.length) continue;
+      for (const key of ['level', 'speed', 'size']) if (key in x && key in is) x[key] = is[key];
+    }
+  }
+
+  // One or more steps back or forward
+  function travel(id, { from, into, steps, others, way }) {
+    const list = state[from];
+    const at = id === undefined ? list.length - 1 : list.findIndex((one) => one.id === id);
+    if (at < 0) return id === undefined ? undefined : 'That step is not there any more';
+    if (at < state.kept[from]) return LOCKED;
+    while (list.length > at && steps.length) {
+      const { moved: cues, another, ...step } = steps.pop();
+      others.push({ ...picture(), another, ...(cues ? { moved: cues } : {}) });
+      if (!another) keepFaders(step.show);
+      state[into].push(list.pop());
+      Object.assign(state, step);
+      if (cues && state.running[cues.exec]) state.running[cues.exec].cue = cues[way](state.running[cues.exec].cue);
+    }
+    for (const key of Object.keys(state.toggles)) if (!preset(+key)) delete state.toggles[key];
+    for (const [key, run] of Object.entries(state.running)) {
+      const count = executor(+key)?.cues.length ?? 0;
+      if (!count) delete state.running[key];
+      else run.cue = Math.min(run.cue, count - 1);
+    }
+    countSteps();
   }
 
   function put(id, attr, entry) {
@@ -575,7 +624,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     const run = state.running[exec.id];
     if (run) run.cue = to(run.cue);
     moveCues(state.show, exec.id, to);
-    undo.at(-1).moved = { exec: exec.id, back };
+    undo.at(-1).moved = { exec: exec.id, to, back };
   }
   // Takes entries out of the values of a cue. `gone` says which.
   function dropFrom(cue, gone) {
@@ -595,6 +644,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     // Another show takes over: a new one, or one from a file. Undo brings the old one back.
     openShow({ show: next }) {
       remember();
+      undo.at(-1).another = true; // with faders of its own
       for (const id of Object.keys(state.running)) delete state.running[id];
       state.show = next;
       state.toggles = {};
@@ -1314,23 +1364,16 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     lock({ on }) {
       if (on && state.preview) return 'Save the cue or cancel first';
       state.locked = !!on;
-      kept = on ? undo.length : 0;
-      state.canUndo = undo.length > kept;
+      state.kept = on ? { past: state.past.length, future: state.future.length } : { past: 0, future: 0 };
+      countSteps();
     },
 
-    undo() {
-      if (state.locked && undo.length <= kept) return undo.length ? LOCKED : undefined;
-      const { moved: from, ...step } = undo.pop() ?? {};
-      state.canUndo = undo.length > kept;
-      if (!step.show) return;
-      Object.assign(state, step);
-      if (from && state.running[from.exec]) state.running[from.exec].cue = from.back(state.running[from.exec].cue);
-      for (const id of Object.keys(state.toggles)) if (!preset(+id)) delete state.toggles[id];
-      for (const [id, run] of Object.entries(state.running)) {
-        const count = executor(+id)?.cues.length ?? 0;
-        if (!count) delete state.running[id];
-        else run.cue = Math.min(run.cue, count - 1);
-      }
+    // The last step, or everything back to and with the step `to`. redo is the same way forward.
+    undo({ to } = {}) {
+      return travel(to, { from: 'past', into: 'future', steps: undo, others: redo, way: 'back' });
+    },
+    redo({ to } = {}) {
+      return travel(to, { from: 'future', into: 'past', steps: redo, others: undo, way: 'to' });
     },
   };
 
@@ -1381,6 +1424,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     snapshot: () => clone({ state: raw, order, beat, clocks, moves }),
     restore(from) {
       for (const [key, value] of Object.entries(from.state)) state[key] = value;
+      undo.length = redo.length = 0; // those are at the other end
       ({ order, beat } = from);
       for (const [mine, theirs] of [[clocks, from.clocks], [moves, from.moves]]) {
         for (const key of Object.keys(mine)) delete mine[key];
@@ -1397,7 +1441,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     },
     run(command, args = {}) {
       if (!commands[command]) throw new Error(`unknown command ${command}`);
-      return refusal(raw, command, args) ?? commands[command](args);
+      const no = raw.stepNo;
+      try {
+        return refusal(raw, command, args) ?? commands[command](args);
+      } finally {
+        if (raw.stepNo > no) for (const one of state.past) if (!one.text) one.text = stepText(command, args, undo.at(-1), raw);
+      }
     },
   };
 }

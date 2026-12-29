@@ -57,7 +57,7 @@ export function deskOf(state, pad, timecode) {
     state: {
       version: FEED_VERSION, show: show.name, master: Math.round(state.master * 10) / 10, blackout: state.blackout, bpm: state.bpm, speed: state.speed, size: state.size,
       page: state.page + 1, pages: pagesOf(show), faders: PAGE_SIZE, keys: KEYS_ON_PAGE, locked: state.locked, blind: state.blind, highlight: state.highlight, lowlight: state.lowlight, parked: countParked(show),
-      stepping: !!stepOf(state), selected: state.selection.length, selection: numbersText(state.selection), values: Object.keys(state.programmer).length > 0, undo: state.canUndo,
+      stepping: !!stepOf(state), selected: state.selection.length, selection: numbersText(state.selection), values: Object.keys(state.programmer).length > 0, undo: state.canUndo, redo: state.canRedo, undoText: state.past.at(-1)?.text ?? '', redoText: state.future.at(-1)?.text ?? '',
     },
     pad: { screen: false, armed: '', line: '', text: '', bad: false, asks: '', ...pad },
     timecode: { source: timecode.source, armed: timecode.armed, recording: timecode.recording, running: timecode.running, lock: timecode.lock },
