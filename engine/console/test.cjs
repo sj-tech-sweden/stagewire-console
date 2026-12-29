@@ -309,6 +309,7 @@ const choose = async (page, field, option) => {
   // A MIDI controller is plugged in, moves faders, lights up, and is pulled out while a button is held
   await plugIn();
   await until(() => heardMidi[0], '192 0');
+  if (process.env.JUST_THE_START) return void program.removeAllListeners('exit');
   await until(() => heardMidi.includes('176 9 127'), true); // the motor of the main fader
   await wait(400);
   await type(page, 'clear');

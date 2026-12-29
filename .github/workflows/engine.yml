@@ -116,7 +116,9 @@ jobs:
         working-directory: engine/console
       - shell: msys2 {0}
         run: python engine/package.py
-      - run: node engine/console/repeat.cjs desktop/console/console.exe desktop/console 8
+      - run: |
+          for i in $(seq 18); do JUST_THE_START=1 node engine/console/test.cjs desktop/console/console.exe desktop/console 2>&1 | grep -vE 'TIMES|PASS|NOTE' ; echo "round $i"; done
+        shell: bash
         continue-on-error: true
       - run: node engine/console/test.cjs desktop/console/console.exe desktop/console
       - shell: msys2 {0}

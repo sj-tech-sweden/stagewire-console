@@ -78,11 +78,11 @@ async function stop(app) {
   for (let i = 0; i < 100 && placed()?.width !== 1000; i++) await new Promise((done) => setTimeout(done, 100));
   const bounds = placed();
   assert.equal(bounds?.width, 1000);
+  const list = JSON.parse(fs.readFileSync(file, 'utf8'));
   await stop(app);
   console.log('PASS  another window has its own layout, and Store and Delete reach it');
 
   // The next time both are there. One that was on a screen that is gone comes to this one
-  const list = JSON.parse(fs.readFileSync(file, 'utf8'));
   list.push({ no: 3, bounds: { x: 90000, y: 90000, width: 900, height: 700 } });
   fs.writeFileSync(file, JSON.stringify(list));
   // Windows needs a moment before it sees that the last one is gone

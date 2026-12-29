@@ -119,6 +119,8 @@ function openWindow(no, { bounds, maximized, full }) {
     event.preventDefault();
     askToQuit();
   });
+  // Windows signs out or shuts down, and closes them one by one
+  window.on('session-end', () => { if (!quitting) savePlaces(); quitting = true; });
   window.on('closed', () => {
     windows.delete(no);
     if (!quitting) savePlaces();
