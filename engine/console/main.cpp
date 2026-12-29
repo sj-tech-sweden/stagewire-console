@@ -58,6 +58,7 @@
 
 #include "doc.h"
 #include "ioplugincache.h"
+#include "ltc.h"
 #include "midi.h"
 #include "outputpatch.h"
 #include "qlcioplugin.h"
@@ -414,7 +415,8 @@ class Outside : public QObject
 {
     Q_OBJECT
 public:
-    Outside(Lights *lights, Midi *midi, Web *web, const QDir &data, Saver *saver) : m_lights(lights), m_midi(midi), m_web(web), m_data(data), m_saver(saver) {}
+    Outside(Lights *lights, Midi *midi, Sound *sound, Web *web, const QDir &data, Saver *saver)
+        : m_lights(lights), m_midi(midi), m_sound(sound), m_web(web), m_data(data), m_saver(saver) {}
     QMap<int, QWebSocket *> screens;
 
     Q_INVOKABLE void send(int screen, const QString &text)
@@ -448,6 +450,15 @@ public:
     {
         m_saver->save(m_data.filePath("midi.json"), settings.toUtf8());
     }
+    // Timecode
+    Q_INVOKABLE QString sound(const QString &wanted)
+    {
+        return m_sound->set(QJsonDocument::fromJson(wanted.toUtf8()).object());
+    }
+    Q_INVOKABLE void saveTimecode(const QString &settings)
+    {
+        m_saver->save(m_data.filePath("timecode.json"), settings.toUtf8());
+    }
     // StageWire
     Q_INVOKABLE void http(int id, const QString &method, const QString &url, const QString &headers, const QString &body)
     {
@@ -477,6 +488,7 @@ public:
 private:
     Lights *m_lights;
     Midi *m_midi;
+    Sound *m_sound;
     Web *m_web;
     QDir m_data;
     Saver *m_saver;
@@ -503,6 +515,7 @@ int main(int argc, char **argv)
                         {"data", "Folder for the show and the settings", "folder", QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)}});
     options.addOption({"times", "Print how long things take"});
     options.addOption({"pretend-midi", "Take MIDI controllers from the input instead of real ones, for tests"});
+    options.addOption({"pretend-sound", "Take the sound of timecode from a WAV file instead of a real input, for tests", "file"});
     options.process(app);
     times.on = options.isSet("times");
     const QDir files(options.value("app")), data(options.value("data"));
@@ -528,7 +541,9 @@ int main(int argc, char **argv)
     std::function<void()> heard; // what a controller sent is handled below, in this thread
     Midi midi([&app, &heard] { QMetaObject::invokeMethod(&app, [&heard] { heard(); }, Qt::QueuedConnection); }, options.isSet("pretend-midi"));
     Web web; // the connection to StageWire
-    Outside outside(&lights, &midi, &web, data, &saver);
+    std::function<void()> read; // and so are the times in the sound
+    Sound sound([&app, &read] { QMetaObject::invokeMethod(&app, [&read] { read(); }, Qt::QueuedConnection); }, options.value("pretend-sound"));
+    Outside outside(&lights, &midi, &sound, &web, data, &saver);
     QJSEngine::setObjectOwnership(&outside, QJSEngine::CppOwnership);
 
     QJSEngine js;
@@ -547,7 +562,7 @@ int main(int argc, char **argv)
         writeFile(data.filePath("show.before.json"), saved);
     QJSValue host = js.globalObject().property("ConsoleHost").property("createHost")
                         .call({js.newQObject(&outside), QString::fromUtf8(saved), seconds(), QString::fromUtf8(readFile(data.filePath("midi.json"))),
-                               QString::fromUtf8(readFile(data.filePath("stagewire.json")))});
+                               QString::fromUtf8(readFile(data.filePath("stagewire.json"))), QString::fromUtf8(readFile(data.filePath("timecode.json")))});
     if (!check(host, "start"))
         return 1;
     auto call = [&](const char *name, const QJSValueList &args) {
@@ -577,6 +592,8 @@ int main(int argc, char **argv)
         }
         lights.show(call("frame", {seconds()}));
     };
+
+    read = [&] { call("ltc", {sound.take(), seconds()}); };
 
     web.answered = [&](int id, int status, const QString &text, const QString &url) { call("web", {id, status, text, url, seconds()}); };
     web.heard = [&](const QString &what, const QString &text) { call("socket", {what, text, seconds()}); };

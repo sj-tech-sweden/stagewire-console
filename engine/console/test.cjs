@@ -103,12 +103,47 @@ web.on('upgrade', (request, socket) => {
   });
 });
 
+// Timecode as sound: a stereo WAV of an hour that starts at 01:00:00:00, 25 frames a second, on the right channel
+const sound = path.join(data, 'timecode.wav');
+function makeSound(seconds) {
+  const rate = 48000;
+  const samples = Buffer.alloc(rate * seconds * 4);
+  let side = 1, at = 0;
+  const hold = (count) => { for (let i = 0; i < count; i++, at++) samples.writeInt16LE(side * 9000, at * 4 + 2); };
+  for (let n = 0; n < seconds * 25; n++) {
+    const bits = Array(80).fill(0);
+    const put = (from, value, count) => { for (let i = 0; i < count; i++) bits[from + i] = (value >> i) & 1; };
+    const both = (value, low, high, count) => { put(low, value % 10, 4); put(high, Math.floor(value / 10), count); };
+    both(n % 25, 0, 8, 2);
+    both(Math.floor(n / 25) % 60, 16, 24, 3);
+    both(1, 48, 56, 2);
+    [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1].forEach((bit, i) => { bits[64 + i] = bit; });
+    for (const bit of bits) { side = -side; hold(12); if (bit) side = -side; hold(12); }
+  }
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + samples.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22); head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 4, 28); head.writeUInt16LE(4, 32); head.writeUInt16LE(16, 34);
+  head.write('data', 36); head.writeUInt32LE(samples.length, 40);
+  fs.writeFileSync(sound, Buffer.concat([head, samples]));
+}
+makeSound(6);
+
 let program;
 const start = async () => {
-  program = spawn(binary, ['--port', PORT, '--app', app, '--data', data, '--times', ...(fakeMidi ? [] : ['--pretend-midi'])], { stdio: ['pipe', 'pipe', 'inherit'] });
+  program = spawn(binary, ['--port', PORT, '--app', app, '--data', data, '--pretend-sound', sound, '--times', ...(fakeMidi ? [] : ['--pretend-midi'])], { stdio: ['pipe', 'pipe', 'inherit'] });
   if (!fakeMidi) hear(program);
   await new Promise((done, fail) => { program.stdout.once('data', done); program.once('exit', (code) => fail(new Error(`the console stopped with code ${code}`))); });
   program.on('exit', (code, signal) => console.error(`FAIL  the console program stopped by itself, with code ${code ?? signal}`));
+};
+
+const openTimecode = async (page) => {
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.locator('.q-menu .q-item', { hasText: 'Timecode' }).click();
+};
+const choose = async (page, field, option) => {
+  await page.locator('.q-dialog').getByRole('combobox', { name: field }).click();
+  await page.locator('.q-menu .q-item', { hasText: option }).first().click();
+  await page.locator('.q-menu').waitFor({ state: 'detached' });
 };
 
 (async () => {
@@ -272,6 +307,23 @@ const start = async () => {
   await until(() => channel(1, 1), 255);
   await page.getByRole('button', { name: 'Close' }).click();
   await page.locator('.q-dialog').waitFor({ state: 'detached' });
+  // It can bring timecode too
+  await openTimecode(page);
+  await choose(page, 'Source', 'MIDI timecode');
+  await choose(page, 'MIDI device', TOUCH);
+  let piece = 0; // eight of them are 01:00:05:00 and up, at 25 frames
+  const tape = setInterval(() => {
+    const frame = Math.floor(piece / 8) * 2, s = 5 + Math.floor(frame / 25), f = frame % 25;
+    const value = [f & 15, f >> 4, s & 15, s >> 4, 0, 0, 1, 2][piece % 8];
+    play(0xf1, ((piece++ % 8) << 4) | value);
+  }, 10);
+  await page.getByText('Following', { exact: true }).waitFor();
+  await until(() => page.locator('.tc__time').innerText().then((t) => /^01:00:0[5-9]/.test(t)), true);
+  clearInterval(tape);
+  await page.locator('.q-dialog').getByText('Lost', { exact: true }).waitFor();
+  await choose(page, 'Source', 'Off');
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.locator('.q-dialog').waitFor({ state: 'detached' });
   play(144, 44, 127);
   await until(() => page.locator('.exec').nth(4).locator('.key--flash.is-down').count(), 1);
   pullOut();
@@ -325,6 +377,34 @@ const start = async () => {
   await type(again, '101 at full');
   await until(() => levels.artnet[1]?.[1], 255);
   console.log('PASS  it comes back after a crash, and Art-Net works too');
+
+  // Timecode in the sound: it runs the timeline, and says so when it stops
+  await openTimecode(again);
+  const setup = again.locator('.q-dialog');
+  await choose(again, 'Source', 'Its own clock');
+  await setup.getByRole('button', { name: 'Add', exact: true }).click();
+  await setup.getByLabel('Time', { exact: true }).fill('1:00:02:00');
+  await setup.getByLabel('Time', { exact: true }).press('Enter');
+  await choose(again, 'What happens', 'Blackout');
+  await until(() => setup.locator('tbody').innerText().then((t) => /01:00:02:00\s+Blackout on/.test(t)), true);
+  await setup.getByRole('button', { name: 'Source and setup' }).click();
+  const before = performance.now(); // the sound starts while the menu closes, which takes a while on a slow computer
+  await choose(again, 'Source', 'Sound timecode');
+  await setup.getByText('Following', { exact: true }).waitFor();
+  assert.match(await setup.locator('.tc__time').innerText(), /^01:00:0/);
+  assert.equal(levels.artnet[1][1], 255);
+  await until(() => levels.artnet[1][1], 0);
+  const passed = (performance.now() - before) / 1000;
+  assert.ok(passed > 1.9 && passed < 6, `the blackout came after ${passed} seconds instead of 2`);
+  if (shots) await again.screenshot({ path: `${shots}/console-timecode.png` });
+  await setup.getByText('Lost', { exact: true }).waitFor();
+  assert.equal(levels.artnet[1][1], 0, 'the lights stay as they are');
+  await choose(again, 'Source', 'Off');
+  await setup.getByRole('button', { name: 'Close' }).click();
+  await setup.waitFor({ state: 'detached' });
+  await again.getByRole('button', { name: /Blackout/ }).first().click();
+  await until(() => JSON.parse(fs.readFileSync(path.join(data, 'timecode.json'), 'utf8')).source, 'off');
+  console.log('PASS  timecode in the sound runs the timeline');
 
   // StageWire: signing in, the rig, and light for its 3D view
   await new Promise((done) => web.listen(0, '127.0.0.1', done));

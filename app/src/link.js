@@ -16,6 +16,9 @@ export const stagewire = ref(null); // the connection to StageWire, as the engin
 export const askStagewire = (what, more = {}) => socket?.send(JSON.stringify({ type: 'stagewire', do: what, ...more }));
 export const fromStagewire = ref(null); // the last answer: swJobs, swRig, swProblem or swChanged
 
+export const timecode = ref(null); // the clock and where it comes from
+export const ask = (type, message) => { if (socket?.readyState === 1) socket.send(JSON.stringify({ type, ...message })); };
+
 export const GONE = 'The engine does not answer. The lights stay as they are';
 
 let ahead = 0; // how much further the engine's clock is than this page's
@@ -70,6 +73,7 @@ export function connect(engine, changed, say) {
     moved({ name, key }) { moved.value = { name, key }; },
     say({ text }) { say(text, true); },
     stagewire({ type, ...now_ }) { stagewire.value = now_; },
+    timecode(message) { timecode.value = message; },
     swJobs(message) { fromStagewire.value = message; },
     swRig(message) { fromStagewire.value = message; },
     swProblem(message) { fromStagewire.value = message; },

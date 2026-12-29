@@ -72,6 +72,20 @@ Nothing in StageWire is changed. The console stays signed in for 30 days after i
 file only this user can read. The person who allows it needs to be a manager or an admin for the live light.
 StageWire has to be new enough to know the console.
 
+## Timecode
+
+Choose Timecode under ⋮. The console follows **MIDI timecode**, **sound timecode** (LTC, on any channel of a
+sound input) or a clock of its own, and runs a timeline: cues, looks, effects, flashes, blackout and tempo.
+
+- **Record** puts everything you press on the timeline while the clock runs. Faders are not recorded.
+- When the time jumps, the console goes to what should be on there, or waits for the next event.
+- When the time is lost it runs on for a moment, and then keeps the lights as they are, turns off what the
+  timeline started, or starts an executor of your choice.
+- **Disarm** takes the timeline away from the lights. What you press yourself always works.
+- The source is kept on this computer. The timeline is in the show, and can go to a CSV file and back.
+
+It was tried with made-up timecode and one recording of a real tape, not with a real sound card or a real show.
+
 ## MIDI controllers
 
 Faders, knobs and buttons run the same commands as the screen, and motor faders and button lights follow the
@@ -98,7 +112,7 @@ request open with the next number and the changelog, and merging that makes the 
 It reads the commit messages, which start with `feat:` or `fix:`. For its pull request to start the tests it needs
 a secret called `RELEASE_PLEASE_TOKEN`; without one, Actions must be allowed to create pull requests.
 
-Renovate keeps the packages and the fixed commits of QLC+ (once a month) and RtMidi up to date.
+Renovate keeps the packages and the fixed commits of QLC+ (once a month), RtMidi and miniaudio up to date.
 
 ## The engine
 
@@ -130,7 +144,8 @@ The console patches a rig by itself; a StageWire job is one way to fill it, not 
 holds the fixtures and the types they use, so a show file is complete. The library to pick from,
 `app/src/library.json`, is made from QLC+'s fixture definitions by `python3 engine/make_library.py`.
 
-RtMidi, by Gary P. Scavone, has a licence like MIT's. It is downloaded at a fixed commit, too.
+RtMidi, by Gary P. Scavone, has a licence like MIT's. miniaudio, by David Reid, is in the public domain. Both are
+downloaded at a fixed commit, too.
 
 QLC+ is Apache 2.0, copyright Heikki Junnila, Massimo Callegari and contributors. None of its code
 is copied into this repository. `app/src/library.json` holds names and channel orders from its

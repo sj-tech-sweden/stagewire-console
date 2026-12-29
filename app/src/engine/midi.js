@@ -14,7 +14,7 @@ const ECHO = 0.25; // what a fader sends while its motor runs is not a hand
 const SETTLE = 0.3; // after opening, some devices send nonsense
 
 // io: midiPorts() -> JSON names, midiOpen(name, on) -> false when it can't, midiSend(name, bytes), saveMidi(text)
-export function createMidi(io, saved, { engine, run, tell }) {
+export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () => null, heard() {} } }) {
   let settings = {};
   try { settings = JSON.parse(saved) ?? {}; } catch { /* the first time, or a damaged file */ }
   if (typeof settings !== 'object' || Array.isArray(settings)) settings = {};
@@ -38,18 +38,19 @@ export function createMidi(io, saved, { engine, run, tell }) {
   const fresh = (d) => { d.shown = {}; };
 
   function open(d, now) {
-    if (!d.set.on) d.busy = false;
-    if (d.open === d.set.on) return;
-    const done = io.midiOpen(d.name, d.set.on);
-    d.busy = d.set.on && !done; // tried again every second
-    d.open = d.set.on && done;
+    const on = d.set.on || clock.wanted() === d.name;
+    if (!on) d.busy = false;
+    if (d.open === on) return;
+    const done = io.midiOpen(d.name, on);
+    d.busy = on && !done; // tried again every second
+    d.open = on && done;
     if (!d.open) {
       letGo(d);
       return;
     }
     fresh(d);
     d.since = now;
-    if (d.known?.hello) global(d, d.known.hello);
+    if (d.set.on && d.known?.hello) global(d, d.known.hello);
   }
   // A button that was held when the device went away must not stay down
   function letGo(d) {
@@ -158,6 +159,8 @@ export function createMidi(io, saved, { engine, run, tell }) {
 
   // ── From the device ──
   function got(d, bytes, now) {
+    if (bytes[0] >= 0xf0) return clock.wanted() === d.name ? clock.heard(bytes, now) : undefined;
+    if (!d.set.on) return; // only its timecode is wanted
     const [status, no, value = 0] = bytes;
     const channel = (status & 15) + 1;
     const kind = { 0x80: 'note', 0x90: 'note', 0xb0: 'cc', 0xe0: 'pitch' }[status & 0xf0];
@@ -244,7 +247,7 @@ export function createMidi(io, saved, { engine, run, tell }) {
     fed = now;
     const base = (id) => out[id].base;
     for (const d of devices.values()) {
-      if (!d.open || now - d.since < SETTLE) continue;
+      if (!d.open || !d.set.on || now - d.since < SETTLE) continue;
       for (const [key, action] of Object.entries(d.set.map)) {
         const [kind, channel, no] = key.split(':');
         if (!ACTIONS[action.do].place) {
@@ -328,6 +331,7 @@ export function createMidi(io, saved, { engine, run, tell }) {
 
   return {
     status,
+    ports: () => [...devices.keys()],
     look,
     feed,
     set,

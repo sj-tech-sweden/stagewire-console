@@ -16,6 +16,8 @@
   changes them all. Effects also keep the place of the fixture in the row, in pixels too (`placesOf`).
 - **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).
 - **StageWire is optional.** Everything about the rig can be made and changed in the console (`app/src/engine/patch.js`).
+- **Timecode** (`app/src/engine/timecode.js`) is a hand that presses buttons: it runs ordinary commands, in the engine
+  only. Times are seconds; frames are only how they are written. `engine/console/ltc.h` reads the sound.
 - **The connection to StageWire** lives in the engine (`app/src/engine/stagewire.js`, `engine/console/web.h`), so the key
   never reaches the screen. The screen reads the job (`app/src/stagewire.js`) and `sync.js` decides what comes in:
   a fixture keeps `sw.was`, what StageWire last said, and only what changed there since is taken over.
@@ -24,7 +26,7 @@
 - **Executors** 1 to 16 have a fader; from 101 on they are one button (`isKey` in `desk.js`).
 - **MIDI** lives in the engine only (`app/src/engine/midi.js`). It runs commands and reads the state, so the show
   never knows about a controller. A new device with its own quirks goes in `KNOWN` in `controls.js`.
-- **QLC+ and RtMidi stay unmodified** and pinned to one commit in `engine/test.py`. Renovate moves them.
+- **QLC+, RtMidi and miniaudio stay unmodified** and pinned to one commit in `engine/test.py`. Renovate moves them.
 - **Commit messages** start with `feat:`, `fix:`, `docs:`, `ci:` and so on. release-please makes the version and the
   changelog from them, so they say what a person using the console notices.
 - After a change in `app/`: `npm test`, `npm run build`, then `node test/screen.cjs`.

@@ -9,6 +9,7 @@ import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_B
 import { inOther, seconds, timeAt } from './time.js';
 import { patchCommands } from './patch.js';
 import { takeRig } from './sync.js';
+import { forgetCue, timecodeCommands } from './timecode.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -294,6 +295,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   const commands = {
     ...patchCommands({ state, remember, takeRig }),
+    ...timecodeCommands({ state, remember }),
 
     // Another show takes over: a new one, or one from a file. Undo brings the old one back.
     openShow({ show: next }) {
@@ -373,6 +375,17 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (!ids.length) return `Select fixtures first, or give "${found.name}" fixtures of its own`;
       if (!Object.keys(linksTo(found, ids)).length) return `These fixtures can't do "${found.name}"`;
       toggle(found, true, ids);
+    },
+    // On or off, whatever its button does: the timeline and a controller that knows what it wants
+    poolOn({ id, on, ids }) {
+      const found = preset(id);
+      if (!found) return;
+      const run = state.toggles[id];
+      if (on === (!!run && !run.off)) return;
+      const which = (fixturesOf(found) ?? ids ?? []).filter(fixture);
+      if (!on) toggle(found, false);
+      else if (which.length) toggle(found, true, which);
+      else return `"${found.name}" has no fixtures`;
     },
     togglesOff({ type } = {}) {
       for (const id of Object.keys(state.toggles)) if (!type || preset(+id)?.type === type) toggle(preset(+id), false);
@@ -541,7 +554,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     page({ to }) { state.page = clamp(to, 0, pagesOf(state.show) - 1); },
 
     master({ value }) { state.master = clamp(value, 0, 100); },
-    blackout() { state.blackout = !state.blackout; },
+    blackout({ on = !state.blackout }) { state.blackout = on; },
     bpm({ value }) { state.bpm = clamp(Math.round(value), 30, 240); },
     tap() {
       const at = now();
@@ -675,6 +688,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     remove({ kind, id }) {
       remember();
       if (kind === 'executors') {
+        forgetCue(state.show, id);
         delete state.running[id];
         const at = state.show.executors.indexOf(executor(id));
         state.show.executors[at] = { id, name: '', cues: [], level: 100 };
@@ -691,6 +705,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (found.cues.length < 2) return commands.remove({ kind: 'executors', id: exec });
       remember();
       found.cues.splice(cue, 1);
+      forgetCue(state.show, exec, cue);
       const run = state.running[exec];
       if (run) Object.assign(run, { cue: Math.min(run.cue, found.cues.length - 1), prev: null });
     },

@@ -14,6 +14,7 @@ mac:
   hardenedRuntime: false
   extendInfo:
     NSLocalNetworkUsageDescription: Sends DMX to the lights over the network.
+    NSMicrophoneUsageDescription: Listens to timecode on the sound input you choose.
 win:
   target: [{ target: nsis, arch: [x64] }]
 nsis:

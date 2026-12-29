@@ -21,6 +21,7 @@ for name in ("index.html", "host.js"):
     shutil.copy2(screen / name, out)
 shutil.copy2(here / "qlcplus" / "COPYING", out / "QLC+ licence.txt")
 shutil.copy2(here / "rtmidi" / "LICENSE", out / "RtMidi licence.txt")
+shutil.copy2(here / "miniaudio" / "LICENSE", out / "miniaudio licence.txt")
 plugins = [p for p in (build / "plugins").iterdir() if p.suffix in (".so", ".dylib", ".dll")]
 (out / "plugins").mkdir()
 
@@ -48,6 +49,7 @@ if sys.platform == "darwin":
         "<key>CFBundleName</key><string>StageWire Console engine</string>"
         "<key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/>"
         "<key>NSLocalNetworkUsageDescription</key><string>Sends DMX to the lights over the network.</string>"
+        "<key>NSMicrophoneUsageDescription</key><string>Listens to timecode on the sound input you choose.</string>"
         "</dict></plist>")
     for p in plugins:
         shutil.copy2(p, inside / "PlugIns")

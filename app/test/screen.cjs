@@ -423,6 +423,45 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await page.waitForTimeout(100);
     assert.equal(await page.locator('.mark').count(), 20);
 
+    {
+      // Timecode: record a few presses with the clock of its own, and play them back
+      await press(page.getByRole('button', { name: 'More' }));
+      await press(page.locator('.q-menu .q-item', { hasText: 'Timecode' }));
+      const dialog = page.locator('.q-dialog');
+      const choose = async (field, option) => {
+        await press(dialog.getByRole('combobox', { name: field }));
+        await press(page.locator('.q-menu .q-item', { hasText: option }).first());
+        await page.locator('.q-menu').waitFor({ state: 'detached' });
+      };
+      await choose('Source', 'Its own clock');
+      await shot('20-timecode-setup');
+      if (small) await press(dialog.getByRole('button', { name: 'Timeline' }));
+      else await press(dialog.getByRole('button', { name: 'Source and setup' }));
+      await press(dialog.getByRole('button', { name: 'Record' }));
+      await press(dialog.getByRole('button', { name: 'Play' }));
+      await press(page.getByRole('button', { name: 'Close' }));
+      await dialog.waitFor({ state: 'detached' });
+      await part('Faders');
+      await press(page.locator('.exec').nth(4).locator('.key').first());
+      await page.waitForTimeout(400);
+      await press(page.locator('.exec').nth(4).locator('.key').nth(1));
+      await press(page.locator('.chip-time'));
+      await press(dialog.getByRole('button', { name: 'Recording' }));
+      await press(dialog.getByRole('button', { name: 'Pause' }));
+      assert.equal(await dialog.locator('tbody tr').count(), 2);
+      await press(dialog.locator('tbody button').first());
+      await dialog.getByLabel('Time', { exact: true }).fill('00:00:20:05');
+      await dialog.getByLabel('Time', { exact: true }).press('Enter');
+      await shot('21-timecode');
+      assert.match(await dialog.locator('tbody tr').last().innerText(), /00:00:20:05/);
+      await press(dialog.getByRole('button', { name: 'Delete' }));
+      if (small) assert.equal(await dialog.locator('.patch__list').isVisible(), true);
+      await press(dialog.getByRole('button', { name: 'Undo' }));
+      assert.equal(await dialog.locator('tbody tr').count(), 2);
+      await press(page.getByRole('button', { name: 'Close' }));
+      await dialog.waitFor({ state: 'detached' });
+    }
+
     // StageWire needs the program; the page to click around in says so
     await press(page.getByRole('button', { name: 'More' }));
     await press(page.locator('.q-menu .q-item', { hasText: 'StageWire' }));

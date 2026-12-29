@@ -17,6 +17,7 @@ export const KINDS = {
   values: { name: 'Values', icon: 'tune' },
   faders: { name: 'Faders', icon: 'equalizer' },
   buttons: { name: 'Buttons', icon: 'grid_view' },
+  timecode: { name: 'Timecode', icon: 'timer' },
 };
 
 let count = 0;
