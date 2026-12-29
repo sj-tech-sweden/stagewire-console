@@ -1,5 +1,7 @@
 // What a show starts with, and reading one that an older version saved.
 
+import { dmxOf } from './dmx.js';
+import { createEngine } from './engine.js';
 import { FX, newEffect } from './effects.js';
 import { FIRST_KEY } from './desk.js';
 import { newTimeline, readTimeline } from './timecode.js';
@@ -54,6 +56,30 @@ export function emptyShow(name = 'New show') {
 }
 
 export const isShow = (show) => [show?.fixtures, show?.groups, show?.presets, show?.executors].every(Array.isArray);
+
+// Whether everything in a show can be played. Tries it on an engine of its own, so nothing reaches the lights.
+// A file can be damaged, or come from a newer version with things in it that this one doesn't know.
+export function canPlay(show) {
+  try {
+    const engine = createEngine(JSON.parse(JSON.stringify(show)), { now: () => 0 });
+    const look = () => dmxOf(engine.state.show, engine.output(0).out, null);
+    look();
+    for (const { id, cues } of show.executors) {
+      cues.forEach((_, cue) => { engine.run('goto', { exec: id, cue, fade: 0 }); look(); });
+      engine.run('off', { exec: id, fade: 0 });
+      engine.tick(0);
+    }
+    const ids = show.fixtures.map((f) => f.id);
+    for (const { id, type } of show.presets) {
+      if (type === 'time') continue;
+      engine.run('hold', { list: [{ id, on: true, ids, via: {} }], anew: true });
+      look();
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // Shows from before effects could be edited keep their speed as rounds per bar.
 function withEffects(show) {

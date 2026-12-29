@@ -467,6 +467,13 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     }
   }
 
+  // At once, for another show
+  function stopAll() {
+    for (const id of Object.keys(state.running)) delete state.running[id];
+    state.toggles = {};
+    state.played = {};
+  }
+
   // One or more steps back or forward
   function travel(id, { from, into, steps, others, way }) {
     const list = state[from];
@@ -476,7 +483,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     while (list.length > at && steps.length) {
       const { moved: cues, another, ...step } = steps.pop();
       others.push({ ...picture(), another, ...(cues ? { moved: cues } : {}) });
-      if (!another) keepFaders(step.show);
+      if (another) stopAll(); // what plays belongs to the show that goes away
+      else keepFaders(step.show);
       state[into].push(list.pop());
       Object.assign(state, step);
       if (cues && state.running[cues.exec]) state.running[cues.exec].cue = cues[way](state.running[cues.exec].cue);
@@ -645,10 +653,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     openShow({ show: next }) {
       remember();
       undo.at(-1).another = true; // with faders of its own
-      for (const id of Object.keys(state.running)) delete state.running[id];
+      stopAll();
       state.show = next;
-      state.toggles = {};
-      state.played = {};
       state.selection = [];
       state.via = {};
       state.programmer = {};
@@ -1006,7 +1012,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       else if (Object.keys(state.programmer).length) {
         remember();
         state.programmer = {};
-      } else commands.hold({ list: [], anew: true });
+      } else if (!state.blind) commands.hold({ list: [], anew: true }); // what the timeline holds is on the lights
     },
 
     // Takes values out of the programmer: one attribute, one kind or all, of the selected fixtures, or of

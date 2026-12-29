@@ -32,18 +32,34 @@ const SAVE_ANYWAY = 10; // seconds, for hands that never rest
 const SYNC_AFTER = 0.5;
 const ONLY = 'This device can only play back';
 const LET_GO = 2.5; // seconds without a word from a screen that holds a button
+const TELL_AGAIN = 5; // seconds, while something keeps going wrong
 const HOLDS = ['press', 'flash', 'pressPreset']; // the commands with a button that can be held
 // What one that shows keys gets to hear (feed.js), and a device that only plays back
 const FOR_KEYS = ['desk', 'ack', 'say'];
 const FOR_PLAYBACK = ['snapshot', 'command', 'ack', 'sync', 'lights', 'timecode', 'say'];
 
 // `io` is the outside: send(screen, text), save(text), lights(json) -> what the outputs do now, and
-// what midi.js and stagewire.js need.
-export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', savedTimecode = '', savedRemote = '', savedFixtures = '') {
+// what midi.js and stagewire.js need. `savedBefore` is the show of the last good start, for when `saved` can't be used.
+export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', savedTimecode = '', savedRemote = '', savedFixtures = '', savedBefore = '') {
   let time = at;
-  let show;
-  try { show = JSON.parse(saved); } catch { /* a first start, or a damaged file */ }
-  const engine = createEngine(isShow(show) ? readShow(show, demoShow) : demoShow(), { now: () => time });
+  // An engine with a saved show, when it can at least stand still. What only goes wrong later doesn't keep it from starting.
+  function startWith(text) {
+    try {
+      const show = JSON.parse(text);
+      if (!isShow(show)) return null;
+      const made = createEngine(readShow(show, demoShow), { now: () => time });
+      dmxOf(made.state.show, made.output(at, { live: true }).out, null);
+      return made;
+    } catch {
+      return null;
+    }
+  }
+  const opened = saved ? startWith(saved) : null;
+  const older = saved && !opened ? startWith(savedBefore) : null;
+  const engine = opened ?? older ?? createEngine(demoShow(), { now: () => time });
+  const damaged = !!saved && !opened;
+  // Said to every screen on this computer until someone goes on with what is there
+  let trouble = damaged ? `The last show can't be read. ${older ? 'This is how it was at the start before' : 'This is the demo show'}. The damaged file is kept as show.damaged.json` : '';
   const screens = new Set();
   const outsiders = new Map(); // screens on other devices -> 'full', 'playback', or null while they are not in
   const heard = new Map(); // screen -> when it said something last
@@ -69,6 +85,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
   function run(command, args, but) {
     let problem;
     const was = timecode.before(command, args);
+    trouble = '';
     try { problem = engine.run(command, args); } catch (e) { problem = String(e); }
     changed = time;
     toSync = true;
@@ -84,6 +101,14 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
     const text = run(command, args);
     if (text) everyone({ type: 'say', text });
   };
+  // The rules went wrong in a frame. It is in the engine's log, and the screens say so.
+  let toldAt = -Infinity;
+  function wentWrong(e, text) {
+    if (time - toldAt < TELL_AGAIN) return;
+    toldAt = time;
+    console.error(`frame: ${e}\n${e?.stack ?? ''}`);
+    everyone({ type: 'say', text });
+  }
   const midi = createMidi(io, savedMidi, {
     engine,
     tell: (message) => everyone(message),
@@ -199,6 +224,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
 
   return {
     engine,
+    damaged, // the saved show could not be used
     opened(screen, now = time, outside = false) {
       time = now;
       heard.set(screen, now);
@@ -208,6 +234,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       } else {
         enter(screen);
         send(screen, remote.status());
+        if (trouble) send(screen, { type: 'say', text: trouble });
       }
     },
     closed(screen, now = time) {
@@ -247,16 +274,28 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
     // What came back from StageWire: the answer to a request, or something on the socket
     web(id, status, text, url, now) { stagewire.web(id, status, text, url, now); },
     socket(what, text, now) { stagewire.socket(what, text, now); },
-    // One frame: the levels of every universe that is patched, as [universe, ArrayBuffer, ...]
+    // One frame: the levels of every universe that is patched, as [universe, ArrayBuffer, ...].
+    // null when they can't be worked out: then the lights stay as they are.
     frame(now) {
       time = now;
-      timecode.frame(now);
-      engine.tick(now);
-      const { out } = engine.output(now, { live: true });
-      midi.feed(now, () => (engine.state.blind ? engine.output(now).out : out));
-      const levels = dmxOf(engine.state.show, out, engine.state.blackout ? null : engine.state.test);
-      stagewire.light(levels, now);
-      feed.frame(now);
+      let out;
+      let levels;
+      try {
+        timecode.frame(now);
+        engine.tick(now);
+        ({ out } = engine.output(now, { live: true }));
+        levels = dmxOf(engine.state.show, out, engine.state.blackout ? null : engine.state.test);
+      } catch (e) {
+        wentWrong(e, 'Something in the show goes wrong, so the lights stand still. Take off what you started last, or use Undo');
+        return null;
+      }
+      try {
+        midi.feed(now, () => (engine.state.blind ? engine.output(now).out : out));
+        stagewire.light(levels, now);
+        feed.frame(now);
+      } catch (e) {
+        wentWrong(e, 'Something goes wrong with a controller or StageWire. The lights go on');
+      }
       return [...levels].flatMap(([universe, levels]) => [universe, levels.buffer]);
     },
     // Now and then, when there is time: save the show and let the screens check that they agree.

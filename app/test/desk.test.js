@@ -707,3 +707,15 @@ test('one executor can be locked by itself', () => {
   run('setExec', { exec: 1, locked: false });
   assert.equal(run('setExec', { exec: 1, name: 'X' }), undefined);
 });
+
+test('Clear in blind leaves what the timeline holds on the lights', () => {
+  const { run, state } = setup();
+  const full = state.show.presets.find((p) => p.type === 'dimmer' && p.any?.dim === 100).id;
+  run('hold', { list: [{ id: full, on: true, ids: [1], via: {} }] });
+  run('blind', { on: true });
+  run('clear');
+  assert.equal(state.played[1].dim.p, full);
+  run('blind', { on: false });
+  run('clear');
+  assert.deepEqual(state.played, {});
+});

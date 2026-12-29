@@ -257,9 +257,19 @@ const choose = async (page, field, option) => {
     stall = 0;
     const from = performance.now();
     const sent = times.length;
-    const came = new Promise((done) => { watch = [1, 1, value, done]; });
+    let late;
+    const came = new Promise((done, fail) => {
+      watch = [1, 1, value, done];
+      late = setTimeout(() => fail(new Error(`press ${i}: channel 1 did not become ${value}`)), 5000);
+    });
+    came.catch(() => {}); // it is waited for below
     await page.locator('#command-line').press('Enter');
-    await came;
+    try { await came; } catch (e) {
+      // Did the lights stop, or did the command not come through?
+      const [typed, said] = [await page.locator('#command-line').inputValue(), await page.locator('.command__message').innerText()];
+      throw new Error(`${e.message}. It is ${channel(1, 1)}, ${times.length - sent} packets came since, the line has "${typed}" and the console said "${said}"`);
+    }
+    clearTimeout(late);
     const at = performance.now();
     lag.push(at - from);
     engine.push(performance.timeOrigin + at - await page.evaluate(() => window.sentAt));
@@ -686,8 +696,49 @@ const choose = async (page, field, option) => {
   await start();
   await again.getByRole('button', { name: /Art-Net, 4/ }).waitFor();
   console.log('PASS  the screen says when the engine is gone, and finds it again');
-  await browser.close();
   assert.deepEqual(problems, []);
+
+  // A show with something in it that this version doesn't know: the lights stay as they are, and it says so
+  const restarted = async () => {
+    program.removeAllListeners('exit');
+    program.kill('SIGKILL');
+    await wait(300);
+    await start();
+    return open();
+  };
+  const showFile = path.join(data, 'show.json');
+  fs.writeFileSync(path.join(data, 'lights.json'), JSON.stringify({ protocol: 'sacn', network: '127.0.0.1', target: '127.0.0.1' }));
+  const { demoShow } = await import('../../app/src/engine/demo.js');
+  const good = { ...demoShow(), name: 'Friday' };
+  const strange = demoShow();
+  const effect = strange.presets.find((p) => p.type === 'effect');
+  Object.values(effect.any)[0].shape = 'future';
+  strange.executors[0].cues = [{ no: 1, name: 'New', fade: 0, values: { 1: { [Object.keys(effect.any)[0]]: { p: effect.id, i: 0, n: 1 } } } }];
+  fs.writeFileSync(showFile, JSON.stringify(strange));
+  const odd = await restarted();
+  await type(odd, '1 at full');
+  await until(() => channel(1, 1), 255);
+  await type(odd, 'go 1');
+  await odd.getByText(/the lights stand still/).waitFor();
+  await wait(200);
+  const sofar = times.length;
+  await wait(1000);
+  assert.ok(times.length - sofar > 30, `only ${times.length - sofar} packets in a second`);
+  assert.equal(channel(1, 1), 255);
+  console.log('PASS  the lights stay as they are when the rules go wrong');
+
+  // A show that can't be read makes place for the one of the last good start, and neither file is lost
+  fs.writeFileSync(showFile, JSON.stringify(good));
+  await restarted();
+  for (const text of [JSON.stringify({ ...good, executors: [null] }), JSON.stringify(good).slice(0, 5000)]) {
+    fs.writeFileSync(showFile, text);
+    const damaged = await restarted();
+    await damaged.getByText(/The last show can't be read/).waitFor();
+    assert.equal(fs.readFileSync(path.join(data, 'show.damaged.json'), 'utf8'), text);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'show.before.json'), 'utf8')).name, 'Friday');
+  }
+  console.log('PASS  a damaged show makes place for the one of the start before');
+  await browser.close();
 
   // It only stops for our own app
   const quit = (headers) => fetch(`http://127.0.0.1:${PORT}/quit`, { method: 'POST', headers });
