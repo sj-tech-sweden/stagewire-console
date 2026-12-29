@@ -25,6 +25,10 @@
             </template>
             <template v-if="!only">
             <q-separator />
+            <template v-if="canOpen && wide">
+              <q-item v-close-popup clickable @click="openAnother"><q-item-section>Open another window</q-item-section></q-item>
+              <q-separator />
+            </template>
             <q-item v-close-popup clickable @click="patching = true"><q-item-section>Patch</q-item-section></q-item>
             <q-item v-close-popup clickable @click="fixturesOpen = true"><q-item-section>My fixtures</q-item-section></q-item>
             <q-item v-close-popup clickable @click="staging = true"><q-item-section>Stage and trusses</q-item-section></q-item>
@@ -129,11 +133,12 @@ import NewPresetDialog from './components/NewPresetDialog.vue';
 import GroupPanel from './components/GroupPanel.vue';
 import PresetPanel from './components/PresetPanel.vue';
 import CueListDialog from './components/CueListDialog.vue';
-import { cancel, editing, layout } from './useLayouts.js';
+import { cancel, editing, hasTabs, layout } from './useLayouts.js';
+import { canOpen, openAnother, share } from './windows.js';
 import { door, forget, level, lights, link, outside } from './link.js';
 import { first, news } from './useStagewire.js';
 import { condition, isUsed, label, timecode, timecodeOpen } from './useTimecode.js';
-import { arm, armed, arranging, confirmDelete, devicesOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state } from './useConsole.js';
+import { arm, armed, arranging, confirmDelete, devicesOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state, type } from './useConsole.js';
 
 const $q = useQuasar();
 const lightsText = computed(() => {
@@ -164,6 +169,8 @@ const sections = [
   { id: 'buttons', name: 'Buttons', icon: 'grid_view' },
 ];
 const section = ref('presets');
+// The encoders follow the kind of preset in view, also when the presets are in another window
+share('type', type, () => wide.value && !hasTabs());
 
 const file = ref(null);
 const canSave = !window.claude; // a page on claude.ai can't hand out files

@@ -24,6 +24,10 @@
               <q-select v-if="more(d) === 'key'" outlined dense emit-value map-options label="Which one on the page" :model-value="actionOf(d).no" :options="numbers(KEYS_ON_PAGE, 1)" @update:model-value="(no) => change(d, { no })" />
               <q-select v-if="more(d) === 'attr'" outlined dense emit-value map-options label="Which value" :model-value="actionOf(d).attr" :options="Object.entries(ATTRS).map(([value, a]) => ({ value, label: a.name }))" @update:model-value="(attr) => change(d, { attr })" />
               <q-select v-if="more(d) === 'group'" outlined dense emit-value map-options label="Which group" :model-value="actionOf(d).no" :options="state.show.groups.map((g) => ({ value: g.id, label: `${g.id} ${g.name}` }))" @update:model-value="(no) => change(d, { no })" />
+              <template v-if="more(d) === 'layout'">
+                <q-select outlined dense emit-value map-options label="Which layout" :model-value="actionOf(d).no" :options="layouts.map((l, i) => ({ value: i + 1, label: `${i + 1} ${l.name}` }))" @update:model-value="(no) => change(d, { no })" />
+                <q-select outlined dense emit-value map-options label="In which window" :model-value="actionOf(d).window" :options="numbers(MOST_WINDOWS, 1)" @update:model-value="(window) => change(d, { window })" />
+              </template>
               <template v-if="more(d) === 'preset'">
                 <q-select outlined dense emit-value map-options label="Which pool" :model-value="actionOf(d).type" :options="TYPES.map((t) => ({ value: t.id, label: t.name }))" @update:model-value="(type) => change(d, { type, no: 1 })" />
                 <q-select outlined dense emit-value map-options label="Which one" :model-value="actionOf(d).no" :options="state.show.presets.filter((p) => p.type === actionOf(d).type).map((p, i) => ({ value: i + 1, label: `${i + 1} ${p.name}` }))" @update:model-value="(no) => change(d, { no })" />
@@ -60,12 +64,13 @@ import EcConfirmDialog from '@sj-tech-sweden/ui/vue/EcConfirmDialog.vue';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
 import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
-import { ACTIONS, actionName, canPlace, controlName, WAYS } from '../engine/controls.js';
+import { ACTIONS, actionName, canPlace, controlName, MOST_WINDOWS, WAYS } from '../engine/controls.js';
 import { MOST_BUTTONS } from '../engine/desk.js';
 import { KEYS_ON_PAGE } from '../engine/engine.js';
 import { ATTRS, TYPES } from '../engine/rig.js';
 import { hosted, link, midi, moved, setMidi } from '../link.js';
 import { midiOpen, state } from '../useConsole.js';
+import { layouts } from '../useLayouts.js';
 
 const picked = ref(null); // { name, key }: the control that was moved, or picked from the list
 watch(moved, (control) => { if (midiOpen.value) picked.value = control; });
@@ -76,7 +81,7 @@ const actionOf = (d) => d.map[pickedOf(d)];
 const more = (d) => ACTIONS[actionOf(d).do].with;
 const numbers = (count, from = 0) => Array.from({ length: count }, (_, i) => ({ value: i + from, label: `${i + 1}` }));
 const choices = (d) => [{ value: '', label: 'Nothing' }, ...Object.entries(ACTIONS).filter(([, a]) => !a.place || canPlace(pickedOf(d))).map(([value, a]) => ({ value, label: a.name }))];
-const fresh = (what) => ({ do: what, ...{ strip: { strip: 0 }, button: { strip: 0, button: 0 }, key: { no: 1 }, attr: { attr: 'dim' }, group: { no: state.show.groups[0]?.id ?? 1 }, preset: { type: 'look', no: 1 } }[ACTIONS[what].with] });
+const fresh = (what) => ({ do: what, ...{ strip: { strip: 0 }, button: { strip: 0, button: 0 }, key: { no: 1 }, attr: { attr: 'dim' }, layout: { no: 1, window: 1 }, group: { no: state.show.groups[0]?.id ?? 1 }, preset: { type: 'look', no: 1 } }[ACTIONS[what].with] });
 
 const set = (d, changes) => setMidi({ name: d.name, ...changes });
 const assign = (d, action) => {

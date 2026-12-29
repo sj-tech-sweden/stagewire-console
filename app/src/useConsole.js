@@ -11,6 +11,7 @@ import { LOCKED } from './engine/lock.js';
 import { demoShow } from './engine/demo.js';
 import { emptyShow, isShow, readShow } from './engine/show.js';
 import { newerTypes, withLibrary } from './library.js';
+import { share } from './windows.js';
 import { TYPES, typeOf } from './engine/rig.js';
 
 const SAVED = 'stagewire-console.show.v1';
@@ -172,9 +173,14 @@ watch([() => state.locked, ...panels], ([locked, ...open]) => {
 export function arm(mode) {
   if (!armed.value && shut()) return;
   armed.value = armed.value === mode ? '' : mode;
-  const verb = { store: 'Store', edit: 'Edit', delete: 'Delete' }[armed.value];
-  say(verb ? `${verb}: tap an executor, a group or a preset` : '');
 }
+// Also when it was lit in another window
+watch(armed, (mode) => {
+  const verb = { store: 'Store', edit: 'Edit', delete: 'Delete' }[mode];
+  say(verb ? `${verb}: tap an executor, a group or a preset` : '');
+}, { flush: 'sync' });
+share('armed', armed);
+share('effect', effectId); // the encoders can be in another window than the effects
 
 export function ask(title, label, initial, done) {
   Dialog.create({ component: EcPromptDialog, componentProps: { title, label, initial, okLabel: 'Save', cancelLabel: 'Cancel' } })

@@ -109,6 +109,9 @@ export function moveLine(node, index, share, least = 0.08) {
   b.size = both - a.size;
 }
 
+// The list as another window left it, with the layout that is being changed in this one
+export const mergeLayouts = (theirs, mine) => (theirs.some((l) => l.id === mine.id) ? theirs.map((l) => (l.id === mine.id ? mine : l)) : [...theirs, mine]);
+
 // What was saved may come from another version, so a layout with an unknown part is left out.
 export function readLayouts(text) {
   const good = (node) => !!node && node.size > 0 && (node.kind ? node.kind in KINDS

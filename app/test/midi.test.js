@@ -251,3 +251,13 @@ test('keys for highlight and for going through the selection', () => {
   press({ do: 'whole' });
   assert.deepEqual(state.selection, [1, 2]);
 });
+
+test('a button shows a layout in one of the windows', () => {
+  const { set, play, after, told } = setup();
+  set({ key: 'note:1:52', action: { do: 'layout', no: 3, window: 2 } });
+  after(0.5);
+  play(0x90, 52, 127);
+  assert.deepEqual(told.filter((m) => m.type === 'layout'), [{ type: 'layout', no: 3, window: 2 }]);
+  assert.equal(actionName(demoShow(), { do: 'layout', no: 3, window: 2 }), 'Layout 3 in window 2');
+  assert.equal(isAction('note:1:52', { do: 'layout', no: 3, window: 0 }), false);
+});
