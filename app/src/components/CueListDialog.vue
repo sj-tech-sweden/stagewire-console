@@ -7,6 +7,7 @@
         <q-input dense borderless :model-value="cue.name" :aria-label="`Name of cue ${cue.no}`" debounce="400" @update:model-value="(name) => run('editCue', { exec: exec.id, cue: i, name })" />
         <q-input dense borderless type="number" min="0" step="0.5" class="cues__fade" :model-value="cue.fade.beats ?? cue.fade" :aria-label="`Fade time of cue ${cue.no}`" debounce="400" @update:model-value="(fade) => run('editCue', { exec: exec.id, cue: i, fade: typeof cue.fade === 'number' ? Number(fade) || 0 : { beats: Number(fade) || 0 } })" />
         <button type="button" class="key cues__unit" :aria-label="`Fade of cue ${cue.no} in ${typeof cue.fade === 'number' ? 'seconds' : 'beats'}, change`" @click="run('editCue', { exec: exec.id, cue: i, fade: inOther(cue.fade, state.bpm) })">{{ typeof cue.fade === 'number' ? 's' : 'beats' }}</button>
+        <q-btn flat dense round icon="edit" class="ec-tap" :aria-label="`Change what is in cue ${cue.no}`" title="Change what is in it, without the lights" @click="change(i)" />
         <q-btn flat dense round icon="delete_outline" class="ec-tap" :aria-label="`Delete cue ${cue.no}`" @click="confirmDelete(`cue ${cue.no}`, () => removeCue(i))" />
       </li>
     </ol>
@@ -33,6 +34,9 @@ const current = computed(() => {
 function setup() {
   setupOf.value = exec.value.id;
   open.value = false;
+}
+function change(i) {
+  if (run('changeCue', { exec: exec.value.id, cue: i })) open.value = false;
 }
 function removeCue(i) {
   run('removeCue', { exec: exec.value.id, cue: i });

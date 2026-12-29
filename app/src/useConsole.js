@@ -51,7 +51,7 @@ export const cuesOf = ref(null); // the executor whose cue list is open
 export const pickedIds = computed(() => new Set(state.selection));
 export const heldTypes = computed(() => new Set(Object.values(state.programmer).flatMap((entries) => Object.keys(entries).map(typeOf))));
 
-export const holding = computed(() => Object.keys(state.programmer).length > 0 || Object.values(state.toggles).some((run) => !run.off));
+export const holding = computed(() => Object.keys(state.programmer).length > 0 || (!state.blind && Object.values(state.toggles).some((run) => !run.off)));
 
 export function say(text, bad = false) {
   message.value = text ?? '';
@@ -142,6 +142,14 @@ export function lookDone(keep) {
   lookOf.value = null;
   run('clearAll');
   if (keep && look) say(`Look "${look.name}" is changed`);
+}
+
+// Blind: values are set without the lights. With something in it, leaving asks what to do with that.
+export const leaving = ref(false);
+export function blindKey() {
+  if (state.preview) return say('Save the cue or cancel first', true);
+  if (state.blind && Object.keys(state.programmer).length) leaving.value = true;
+  else run('blind');
 }
 
 export function storeInto(exec) {

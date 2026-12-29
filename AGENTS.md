@@ -38,6 +38,8 @@
 - **Executors** 1 to 16 have a fader; from 101 on they are one button (`isKey` in `desk.js`).
 - **Covered executors** go off in `tick()` (`dropCovered`), not in a command. What is held (flash, swap, on while held) never
   covers anything, and pool buttons and executors with another priority don't either.
+- **Blind:** `output()` is what the screen shows, `output(at, { live: true })` is what the lights get. The host, the DMX and StageWire use
+  the last one. In blind `state.programmer` is what is being made and `state.aside` what stays on the lights.
 - **MIDI** lives in the engine only (`app/src/engine/midi.js`). It runs commands and reads the state, so the show
   never knows about a controller. A new device with its own quirks goes in `KNOWN` in `controls.js`.
 - **QLC+, RtMidi and miniaudio stay unmodified** and pinned to one commit in `engine/test.py`. Renovate moves them.

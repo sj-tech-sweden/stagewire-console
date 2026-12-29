@@ -72,3 +72,15 @@ test('it saves the show, opens it again and gives DMX', () => {
   assert.equal(setup(files[0]).host.engine.state.show.name, 'Friday');
   assert.equal(setup('{"broken').host.engine.state.show.name, 'Demo show');
 });
+
+test('what is set in blind is not in the DMX', () => {
+  const { host } = setup();
+  const sent = () => host.frame(20).filter((_, i) => i % 2).map((b) => [...new Uint8Array(b)].join()).join('/');
+  const before = sent();
+  host.engine.run('blind');
+  host.engine.run('select', { ids: [1, 2, 101], mode: 'only' });
+  host.engine.run('set', { attr: 'dim', value: 80 });
+  assert.equal(sent(), before);
+  host.engine.run('blind', { on: false, keep: true, time: 0 });
+  assert.notEqual(sent(), before);
+});

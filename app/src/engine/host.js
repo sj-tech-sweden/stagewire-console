@@ -200,8 +200,8 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       time = now;
       timecode.frame(now);
       engine.tick(now);
-      const { out } = engine.output(now);
-      midi.feed(now, out);
+      const { out } = engine.output(now, { live: true });
+      midi.feed(now, () => (engine.state.blind ? engine.output(now).out : out));
       const levels = dmxOf(engine.state.show, out, engine.state.blackout ? null : engine.state.test);
       stagewire.light(levels, now);
       return [...levels].flatMap(([universe, levels]) => [universe, levels.buffer]);

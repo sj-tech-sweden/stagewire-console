@@ -24,6 +24,8 @@ const UNDO_STEPS = 40;
 const BESIDE = { uv: 0, wheel: AUTO };
 // What highlight makes of a fixture. Where it points, its zoom and its focus stay.
 const BRIGHT = { dim: 100, strobe: 0, r: 255, g: 255, b: 255, ...BESIDE, gobo: 0 };
+const BUSY = 'One of its cues is being changed';
+const BLIND = 'blind '; // in front of the values that are on their way in blind
 const DIMMED = 20; // percent, for lowlight
 const RANK = 1e6; // between priorities, more than there are ever starts
 const SWAPPED = 1e9; // a swap goes over everything for as long as it is held
@@ -45,6 +47,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     canUndo: false,
     highlight: false, // the selected fixtures are bright and white, to find and point them
     lowlight: false, // and the others in the row that is stepped through are dimmed
+    blind: false, // the programmer is not on the lights
+    aside: {}, // what the programmer held before that. It stays on the lights
+    preview: null, // { exec, cue }: the cue that is being changed in blind, shown by itself
     step: null, // { ids, at }: a selection that is gone through one by one, see stepOf
   };
   const state = wrap(raw);
@@ -155,7 +160,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const progress = (run, at) => (run.fade > 0 ? clamp((at - run.start) / run.fade, 0, 1) : 1);
 
   // settled: with the programmer's fades at their end. toggles: false leaves out the pool buttons.
-  function output(at = now(), { settled = false, toggles = true } = {}) {
+  // live: what goes to the lights. Without it, in blind, it is what the screen shows: with the programmer.
+  function output(at = now(), { settled = false, toggles = true, live = !raw.blind } = {}) {
+    if (!live) output(at, { live: true }); // the effects on the lights keep counting
+    const preview = live ? null : raw.preview;
     const out = {};
     const source = {};
     const channels = Object.fromEntries((raw.show.types ?? []).map((type) => [type.id, type.channels]));
@@ -176,7 +184,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       for (const [id, dim] of Object.entries(least)) out[id].dim = Math.max(out[id].dim, dim);
     };
     let swapped = false;
-    for (const { run, key, target, before, level, speed, size, brightest } of layers(at, toggles)) {
+    for (const { run, key, target, before, level, speed, size, brightest } of preview ? [] : layers(at, toggles)) {
       if (run.swap && !swapped) {
         raise();
         swapped = true;
@@ -208,28 +216,34 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
     if (!swapped) raise();
 
-    for (const [id, entries] of Object.entries(raw.programmer)) {
-      for (const [attr, entry] of Object.entries(entries)) {
-        const value = read(entry, +id, attr);
+    // The programmer goes over everything. In blind there are two: the one on the lights and the one that is not
+    const before = preview ? tracked(executor(preview.exec), preview.cue - 1) : raw.aside;
+    const held = !raw.blind ? [[raw.programmer, 'programmer', '']] : [[before, 'cue', ''], ...(live ? [] : [[raw.programmer, 'programmer', BLIND]])];
+    for (const [values, from, key] of held) {
+      for (const [id, entries] of Object.entries(values)) {
         if (!out[id]) continue;
-        if (value !== undefined && ['dim', 'fxDim'].includes(attr)) delete least[id];
-        source[id][attr] = 'programmer';
-        const move = settled ? null : moves[`${id} ${attr}`];
-        if (value !== undefined) out[id][attr] = move ? mix(attr, move.from, value, progress(move, at), jumps(id, attr)) : value;
-        else if (attr in FX_ATTRS) out[id][attr] = undefined;
+        for (const [attr, entry] of Object.entries(entries)) {
+          if (!(attr in out[id]) && !has(raw.show.fixtures.find((f) => f.id === +id), attr)) continue;
+          const value = read(entry, +id, attr);
+          if (value !== undefined && ['dim', 'fxDim'].includes(attr)) delete least[id];
+          source[id][attr] = from;
+          const move = settled || preview ? null : moves[`${key}${id} ${attr}`];
+          const to = value === undefined && !(attr in FX_ATTRS) ? out[id][attr] : value;
+          out[id][attr] = move ? mix(attr, move.from, to, progress(move, at), jumps(id, attr)) : to;
+        }
       }
     }
 
-    const lit = litInSwap();
+    const lit = preview ? null : litInSwap();
     for (const f of raw.show.fixtures) {
       out[f.id].base = { ...out[f.id] };
       // After `base`, so that it can't be stored or turned from
-      const marked = raw.highlight && highlight(out[f.id], f, kinds[f.id]);
+      const marked = raw.highlight && live === !raw.blind && highlight(out[f.id], f, kinds[f.id]);
       applyEffects(out[f.id], roundsOf, f);
       // an effect of another one doesn't pull it down either
       if (f.id in least && !marked && !moving.has(f.id)) for (const part of [out[f.id], ...(out[f.id].pixels ?? [])]) part.dim = Math.max(part.dim, least[f.id]);
       if (kinds[f.id].wheel >= 0) throughWheel(out[f.id], channels[f.type]);
-      const shown = (dim) => (raw.blackout || (lit && !lit.has(f.id)) ? 0 : (dim * raw.master) / 100);
+      const shown = (dim) => ((live && raw.blackout) || (lit && !lit.has(f.id)) ? 0 : (dim * (preview ? 100 : raw.master)) / 100);
       for (const pixel of out[f.id].pixels ?? []) pixel.level = shown(pixel.dim);
       out[f.id].level = shown(out[f.id].dim);
     }
@@ -320,7 +334,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   // ── Change things ──
   function remember() {
-    undo.push(clone({ show: state.show, selection: state.selection, programmer: state.programmer }));
+    undo.push(clone({ show: state.show, selection: state.selection, programmer: state.programmer, blind: state.blind, aside: state.aside, preview: state.preview }));
     if (undo.length > UNDO_STEPS) undo.shift();
     state.canUndo = true;
   }
@@ -328,8 +342,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   function put(id, attr, entry) {
     if (!state.programmer[id]) state.programmer[id] = {};
     state.programmer[id][attr] = entry;
-    delete moves[`${id} ${attr}`];
+    delete moves[moveOf(id, attr)];
   }
+  const moveOf = (id, attr) => `${state.blind ? BLIND : ''}${id} ${attr}`;
 
   // A colour that is mixed by hand takes back a wheel that was put somewhere
   function followColour(attr) {
@@ -347,7 +362,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       for (const [attr, entry] of Object.entries(entries)) {
         put(id, attr, entry);
         const fade = fadeOf(typeOf(attr), preset);
-        if (fade > 0) moves[`${id} ${attr}`] = { from: out[id].base[attr], start: now(), fade };
+        if (fade > 0) moves[moveOf(id, attr)] = { from: out[id].base[attr], start: now(), fade };
       }
     }
   }
@@ -384,6 +399,15 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     state.running[id] = { ...run, prev: tracked(exec, run.cue), start: now(), fade, off: true, flash: false };
   }
 
+  // The effects that were only in blind start again, as they do in an engine that never showed them.
+  function leaveBlind() {
+    Object.assign(state, { programmer: state.aside, aside: {}, blind: false, preview: null, highlight: false });
+    for (const key of Object.keys(moves)) if (key.startsWith(BLIND)) delete moves[key];
+    for (const clock of Object.values(clocks)) clock.used = false;
+    output();
+    for (const [key, clock] of Object.entries(clocks)) if (!clock.used) delete clocks[key];
+  }
+
   // The programmer's values, limited to one kind of preset when a type is given.
   function held(type) {
     const out = {};
@@ -398,6 +422,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   // For a cue: also what the pool buttons that are on hold, with the programmer on top.
   function everythingHeld() {
+    if (state.blind) return held(); // the buttons are on the lights
     const out = {};
     const on = Object.entries(state.toggles).filter(([, run]) => !run.off).sort((a, b) => a[1].order - b[1].order);
     const all = [...on.map(([id, run]) => linksTo(preset(+id), run.ids)), held()];
@@ -419,7 +444,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       state.toggles = {};
       state.selection = [];
       state.programmer = {};
-      Object.assign(state, { highlight: false, lowlight: false, step: null });
+      Object.assign(state, { highlight: false, lowlight: false, step: null, blind: false, aside: {}, preview: null });
     },
     nameShow({ name }) {
       if (!name.trim()) return 'A show needs a name';
@@ -438,6 +463,53 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         const all = known.every((id) => state.selection.includes(id));
         commands.select({ ids: known, mode: all ? 'remove' : 'add' });
       }
+    },
+
+    // Into blind and out of it. What the programmer holds stays on the lights when it begins. What was made in
+    // blind is thrown away at the end, or brought to the lights in `time`, or in the fade times of its kinds.
+    blind({ on = !state.blind, keep, time } = {}) {
+      if (on === state.blind) return;
+      if (on) {
+        remember();
+        Object.assign(state, { aside: state.programmer, programmer: {}, blind: true, highlight: false });
+        return;
+      }
+      const made = state.programmer;
+      if (Object.keys(made).length && keep === undefined) return 'Bring the values to the lights, or throw them away';
+      if (keep && state.preview) return 'Save the cue instead';
+      remember();
+      const { out } = output(now(), { live: true });
+      leaveBlind();
+      if (!keep) return;
+      for (const [id, entries] of Object.entries(made)) {
+        for (const [attr, entry] of Object.entries(entries)) {
+          put(id, attr, entry);
+          const fade = time === undefined ? fadeOf(typeOf(attr)) : seconds(time, state.bpm);
+          if (fade > 0 && out[id]) moves[moveOf(id, attr)] = { from: out[id].base[attr], start: now(), fade };
+        }
+      }
+    },
+    // Takes a cue into blind, where it is shown by itself, and stores it again
+    changeCue({ exec, cue }) {
+      const found = executor(exec)?.cues[cue];
+      if (!found) return 'That cue is not there any more';
+      if (state.blind && Object.keys(state.programmer).length) return 'Store or throw away what you have in Blind first';
+      remember();
+      if (!state.blind) Object.assign(state, { aside: state.programmer, blind: true, highlight: false });
+      state.programmer = clone(found.values);
+      state.preview = { exec, cue };
+      commands.select({ ids: state.show.fixtures.map((f) => f.id).filter((id) => id in found.values), mode: 'only' });
+    },
+    cueDone({ keep }) {
+      const { preview } = state;
+      if (!preview) return;
+      if (keep) {
+        if (!Object.keys(state.programmer).length) return 'There is nothing left in the cue. Delete it instead';
+        remember();
+        executor(preview.exec).cues[preview.cue].values = held();
+      } else remember();
+      leaveBlind();
+      state.selection = [];
     },
 
     highlight({ on = !state.highlight } = {}) { state.highlight = !!on; },
@@ -482,7 +554,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     pressPreset({ id, down = true, of = 'colour' }) {
       const found = preset(id);
       if (!found) return;
-      const how = howOf(found);
+      // in blind a button must not reach the lights, but one that was held when it began can be let go of
+      const letsGo = !down && howOf(found) === 'hold' && state.toggles[id];
+      const how = state.blind && !letsGo ? 'select' : howOf(found);
       if (found.type === 'time') return down ? commands.setFade({ of: found.of ?? of, time: found.time }) : undefined;
       if (how === 'select') {
         if (!down) return;
@@ -560,8 +634,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     // Takes effects off the selected fixtures, and every effect button that is on.
     effectOff() {
       remember();
-      commands.togglesOff({ type: 'effect' });
-      const under = () => output(now(), { toggles: false }).out;
+      if (!state.blind) commands.togglesOff({ type: 'effect' });
+      const under = () => output(now(), { toggles: state.blind }).out;
       for (const f of selected()) for (const attr of Object.keys(FX_ATTRS)) if (state.programmer[f.id]) delete state.programmer[f.id][attr];
       const left = under();
       for (const f of selected()) for (const attr of Object.keys(FX_ATTRS)) if (left[f.id].base[attr]) put(f.id, attr, null);
@@ -593,7 +667,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       remember();
       for (const [id, a] of gone) {
         delete state.programmer[id][a];
-        delete moves[`${id} ${a}`];
+        delete moves[moveOf(id, a)];
         if (!Object.keys(state.programmer[id]).length) delete state.programmer[id];
       }
     },
@@ -756,9 +830,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     editLook({ id }) {
       const found = preset(id);
       remember();
-      toggle(found, false);
+      if (!state.blind) toggle(found, false);
       state.programmer = {};
-      for (const key of Object.keys(moves)) delete moves[key];
+      for (const key of Object.keys(moves)) if (key.startsWith(BLIND) === state.blind) delete moves[key];
       for (const [fid, entries] of Object.entries(found.values)) if (fixture(+fid)) state.programmer[fid] = clone(entries);
       state.selection = state.show.fixtures.map((f) => f.id).filter((fid) => fid in state.programmer);
     },
@@ -851,6 +925,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (found) found.name = name;
     },
     remove({ kind, id }) {
+      if (kind === 'executors' && state.preview?.exec === id) return BUSY;
       remember();
       if (kind === 'executors') {
         forgetCue(state.show, id);
@@ -866,6 +941,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       state.show[kind] = state.show[kind].filter((item) => item.id !== id);
     },
     removeCue({ exec, cue }) {
+      if (state.preview?.exec === exec) return BUSY;
       const found = executor(exec);
       if (found.cues.length < 2) return commands.remove({ kind: 'executors', id: exec });
       remember();
@@ -891,7 +967,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   // Cues and the programmer that used a preset keep its values when it is deleted.
   function keepValuesOf(id) {
-    const maps = [state.programmer, ...state.show.presets.filter((p) => p.type === 'look' && p.id !== id).map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values))];
+    const maps = [state.programmer, state.aside, ...state.show.presets.filter((p) => p.type === 'look' && p.id !== id).map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values))];
     for (const map of maps) {
       for (const [fid, entries] of Object.entries(map)) {
         for (const [attr, entry] of Object.entries(entries)) {

@@ -63,6 +63,9 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
 - **Clear** lets go of the selection first and then of all values. The arrow next to it lets go of one kind of value, or of the selected
   fixtures only, and tapping an encoder twice lets go of that value. **Give back** is for a cue: from there on, what runs
   underneath decides about that kind of value.
+- In **Blind** you set values without the lights, for the next song. What you had set before stays on the lights, and executors keep
+  working. Pool buttons only set values then. Store as usual. When you leave, what is left is thrown away or fades to the lights.
+  The pen in a cue list opens a cue in Blind, by itself, to change and save it. A changed preset or look changes the lights if it is in use.
 - **Highlight** makes the selected fixtures bright and white, without effects on their light. Then go through them one by one to point
   and focus them, with the others dimmed if you like. It is never stored. A controller can have keys for it, and the command line knows
   `highlight`, `next` and `previous`.

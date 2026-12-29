@@ -148,6 +148,7 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
       }
       case 'pageBack': return on(state.page > 0);
       case 'pageNext': return on(state.page < pagesOf(state.show) - 1);
+      case 'blind': return state.blind ? 2 : 0;
       case 'highlight': return on(state.highlight);
       case 'lowlight': return on(state.lowlight);
       case 'whole': return on(stepOf(state));
@@ -247,10 +248,11 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
     how();
   }
   // `out` is what the engine puts out now
-  function feed(now, out) {
+  function feed(now, view) {
     if (now - fed < FEEDBACK_EVERY && now >= fed) return;
     fed = now;
-    const base = (id) => out[id].base;
+    let out;
+    const base = (id) => (out ??= view())[id].base;
     for (const d of devices.values()) {
       if (!d.open || !d.set.on || now - d.since < SETTLE) continue;
       for (const [key, action] of Object.entries(d.set.map)) {

@@ -9,7 +9,7 @@ export function runCommand(engine, text) {
 
   if (verb === 'clear') return engine.run('clear') ?? '';
   if (verb === 'undo') return engine.run('undo') ?? '';
-  if (verb === 'highlight' || verb === 'lowlight') return engine.run(verb, arg ? { on: arg !== 'off' } : {}) ?? '';
+  if (verb === 'blind' || verb === 'highlight' || verb === 'lowlight') return engine.run(verb, arg ? { on: arg !== 'off' } : {}) ?? '';
   if (words.length === 1 && ['next', 'previous'].includes(verb)) return engine.run('step', { by: verb === 'next' ? 1 : -1 }) ?? '';
   if (['go', 'back', 'off', 'store'].includes(verb)) {
     const exec = engine.executor(number(arg));
