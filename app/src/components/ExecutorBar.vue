@@ -40,7 +40,7 @@
         <v-fader :model-value="state.master" label="Grand master" @update:model-value="(value) => run('master', { value })" />
         <div class="exec__keys">
           <button type="button" class="key key--blackout" :aria-pressed="state.blackout" :aria-label="stays ? `Blackout, ${stays} parked stay on` : 'Blackout'" :title="stays ? `${stays} parked stay on` : 'Blackout'" @click="run('blackout')"><q-icon name="power_settings_new" size="22px" /><q-icon v-if="stays" name="push_pin" size="16px" /></button>
-          <button type="button" class="key" aria-label="All executors off" @click="run('allOff')"><q-icon name="stop" size="22px" /></button>
+          <button type="button" class="key key--alloff" aria-label="All executors off" title="Stops all executors, looks and effects" @click="allOff"><q-icon name="stop_circle" size="22px" /><small>All off</small></button>
         </div>
       </div>
     </article>
@@ -54,7 +54,7 @@ import VFader from './VFader.vue';
 import { PAGE_SIZE, pagesOf } from '../engine/engine.js';
 import { BUTTONS, buttonsOf, execName, FADERS, faderOf, signsOf } from '../engine/desk.js';
 import { litParked } from '../engine/park.js';
-import { frame, run, setupOf, state, tapExec } from '../useConsole.js';
+import { frame, run, say, setupOf, state, tapExec } from '../useConsole.js';
 
 const page = computed(() => state.page);
 const stays = computed(() => litParked(state.show));
@@ -85,6 +85,9 @@ const strips = computed(() => {
 });
 
 const only = computed(() => level.value === 'playback');
+function allOff() {
+  if (run('allOff') && !only.value) say('Everything is off. Undo brings it back');
+}
 const tapHead = (x) => only.value || tapExec(state.show.executors.find((e) => e.id === x.id));
 
 // Buttons that work for as long as they are pressed

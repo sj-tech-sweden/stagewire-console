@@ -31,6 +31,7 @@
               <q-item v-close-popup clickable @click="openAnother"><q-item-section>Open another window</q-item-section></q-item>
               <q-separator />
             </template>
+            <q-item v-close-popup clickable @click="lightsOpen = true"><q-item-section>Lights and DMX</q-item-section></q-item>
             <q-item v-close-popup clickable @click="patching = true"><q-item-section>Patch</q-item-section></q-item>
             <q-item v-close-popup clickable @click="fixturesOpen = true"><q-item-section>My fixtures</q-item-section></q-item>
             <q-item v-close-popup clickable @click="staging = true"><q-item-section>Stage and trusses</q-item-section></q-item>
@@ -140,13 +141,14 @@ import NewPresetDialog from './components/NewPresetDialog.vue';
 import GroupPanel from './components/GroupPanel.vue';
 import PresetPanel from './components/PresetPanel.vue';
 import CueListDialog from './components/CueListDialog.vue';
-import { cancel, editing, hasTabs, layout } from './useLayouts.js';
+import { listen, unlisten } from './keyboard.js';
+import { editing, hasTabs, layout } from './useLayouts.js';
 import { canOpen, openAnother, share } from './windows.js';
 import { countParked } from './engine/park.js';
 import { door, earlierShows, forget, level, lights, link, outside } from './link.js';
 import { first, news } from './useStagewire.js';
 import { condition, isUsed, label, timecode, timecodeOpen } from './useTimecode.js';
-import { arm, armed, arranging, confirmDelete, devicesOpen, earlierOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, parkOpen, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state, type } from './useConsole.js';
+import { armed, confirmDelete, devicesOpen, earlierOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, parkOpen, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state, type } from './useConsole.js';
 
 const $q = useQuasar();
 const parkedCount = computed(() => countParked(state.show));
@@ -190,13 +192,6 @@ function chosen(event) {
   if (picked) openFile(picked);
 }
 
-function onKey(event) {
-  if (event.key !== 'Escape' || document.querySelector('.q-dialog, .q-menu')) return;
-  if (editing.value) cancel();
-  else if (arranging.value) arranging.value = false;
-  else if (armed.value) arm(armed.value);
-  else run('clear');
-}
-onMounted(() => window.addEventListener('keydown', onKey));
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+onMounted(listen);
+onBeforeUnmount(unlisten);
 </script>

@@ -483,6 +483,23 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   }
 
   // At once, for another show
+  function everythingOff() {
+    for (const id of Object.keys(state.running)) stop(+id);
+    commands.togglesOff();
+    commands.hold({ list: [], anew: true });
+  }
+  function whatRuns() {
+    const on = (runs) => Object.fromEntries(Object.entries(runs).filter(([, run]) => !run.off && !run.borrowed));
+    const ran = clone({ running: on(raw.running), toggles: on(raw.toggles), played: raw.played });
+    return Object.values(ran).some((what) => Object.keys(what).length) ? ran : null;
+  }
+  // Next to what was started since then
+  function bringBack(ran) {
+    for (const kind of ['running', 'toggles']) {
+      for (const [id, run] of Object.entries(ran[kind])) if (!state[kind][id] || state[kind][id].off) state[kind][id] = { ...run, flash: false };
+    }
+    state.played = { ...ran.played, ...state.played };
+  }
   function stopAll() {
     for (const id of Object.keys(state.running)) delete state.running[id];
     state.toggles = {};
@@ -496,13 +513,15 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     if (at < 0) return id === undefined ? undefined : 'That step is not there any more';
     if (at < state.kept[from]) return LOCKED;
     while (list.length > at && steps.length) {
-      const { moved: cues, another, ...packed } = steps.pop();
+      const { moved: cues, another, ran, ...packed } = steps.pop();
       const step = unpack(packed);
-      others.push({ ...picture(), another, ...(cues ? { moved: cues } : {}) });
+      others.push({ ...picture(), another, ...(cues ? { moved: cues } : {}), ...(ran ? { ran: way === 'to' ? whatRuns() ?? ran : ran } : {}) });
       if (another) stopAll(); // what plays belongs to the show that goes away
       else keepFaders(step.show);
       state[into].push(list.pop());
       Object.assign(state, step);
+      if (ran && way === 'back') bringBack(ran);
+      else if (ran) everythingOff();
       if (cues && state.running[cues.exec]) state.running[cues.exec].cue = cues[way](state.running[cues.exec].cue);
     }
     for (const key of Object.keys(state.toggles)) if (!preset(+key)) delete state.toggles[key];
@@ -1142,9 +1161,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     goto({ exec, cue, fade }) { start(exec, cue, fade); },
     off({ exec, fade }) { stop(exec, fade); },
     allOff() {
-      for (const id of Object.keys(state.running)) stop(+id);
-      commands.togglesOff();
-      commands.hold({ list: [], anew: true });
+      const ran = whatRuns();
+      if (ran) {
+        remember();
+        undo.at(-1).ran = ran; // one press too many should not cost the show
+      }
+      everythingOff();
     },
 
     // A swap is a flash that also takes the light off everything else.

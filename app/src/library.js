@@ -4,7 +4,7 @@ import { attrsOf, pixelsOf, readType, typeName } from './engine/patch.js';
 import rows from './library.json' with { type: 'json' };
 
 // Search options for every fixture. The value is its row.
-export const libraryOptions = rows.map(([maker, model, kind], value) => ({ label: typeName({ maker, model }), caption: kind, value }));
+export const libraryOptions = rows.map(([maker, model, kind], value) => ({ label: typeName({ maker, model }), caption: kind, maker, model, value }));
 
 export const libraryRow = (row) => ({ maker: rows[row][0], model: rows[row][1] });
 

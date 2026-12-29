@@ -83,6 +83,9 @@ On a narrow screen the stage stays on top, and the parts under it are behind tab
 | Key | What it does |
 |---|---|
 | Escape | Puts away Store, Edit or Delete. When none of them is lit, it is **Clear** |
+| Space | Go for the cue list that was started last |
+| Numbers, + and - | Go to the [command line](command-line.md), wherever you tapped last |
+| Ctrl+Z or Cmd+Z | Undo. With Shift, or Ctrl+Y, it is Redo |
 | Arrow keys, on a value | One step up or down. Page Up and Page Down take ten |
 | Delete, on a value | Lets go of it |
 | Ctrl+N or Cmd+N | Opens another window |

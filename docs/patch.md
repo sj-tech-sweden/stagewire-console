@@ -10,7 +10,7 @@ top or under **⋮**.
 
 ## Add fixtures
 
-1. Press **Add fixtures** and type a part of the name. Types that are in this show come first, then
+1. Press **Add fixtures** and type a part of the name. Short names such as `adj` work too. Types that are in this show come first, then
    [your own](fixture-types.md#my-fixtures), then the library of more than 1,700 types.
 2. Choose the **mode** that is set on the fixture. The text below says what the console controls on it.
 3. Fill in how many there are and the first number. Several fixtures get 1, 2, 3 after the name.
@@ -44,7 +44,7 @@ down**. Do this before you store positions.
 
 ## Send DMX
 
-Tap the chip beside the name of the show, which says **Lights off** or what is being sent.
+Tap the chip beside the name of the show, which says **Lights off** or what is being sent, or choose **⋮ → Lights and DMX**.
 
 <img src="images/lights.webp" width="420" alt="The Lights dialog">
 
