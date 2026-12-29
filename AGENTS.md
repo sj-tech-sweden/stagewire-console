@@ -16,6 +16,8 @@
   changes them all. Effects also keep the place of the fixture in the row, in pixels too (`placesOf`).
 - **Effects with own steps** (`app/src/engine/effects.js`): a step holds entries like a cue, in `values` per fixture and in `any` for
   every fixture. `stepsFor` in `engine.js` reads them for one fixture. Whoever goes through all stored values takes `stepsIn(show)` too.
+- **Tracking** (`app/src/engine/tracking.js`): a change to a cue that must leave the later ones alone goes through `keepAfter`. When
+  cues take other places in a list, `moved` in `engine.js` lets what plays, the timeline and undo follow.
 - **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).
 - **Channels with ranges** (`app/src/engine/channels.js`): colour wheel, prism, focus and everything without a role have
   `{ rest, ranges }` as their `how`. `about(channels)` says which channel each value of the console turns. Values that are

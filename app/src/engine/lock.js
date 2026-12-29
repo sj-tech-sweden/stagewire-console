@@ -10,7 +10,7 @@ const LIVE = new Set([
 export const LOCKED = 'The show is locked. Hold the lock at the top to change it';
 
 // One executor can be locked by itself. These are the commands that change what is on it.
-const CHANGES = ['storeCue', 'editCue', 'removeCue', 'changeCue', 'setExec'];
+const CHANGES = ['storeCue', 'editCue', 'removeCue', 'trimCue', 'blockCue', 'changeCue', 'setExec'];
 
 // Why a command may not run now, or nothing
 export function refusal(state, command, args) {

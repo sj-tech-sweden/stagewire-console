@@ -100,6 +100,7 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.notEqual(await mark(1).locator('.mark__level').textContent(), '35');
     // a cue is changed there too
     await press(page.locator('.exec').nth(1).locator('.exec__head'));
+    await press(page.getByRole('button', { name: 'What is in cue 2' }));
     await press(page.getByRole('button', { name: 'Change what is in cue 2' }));
     await page.waitForTimeout(500);
     await shot('4-blind-cue');
@@ -183,6 +184,24 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.equal(await page.locator('.cues li').count(), 4);
     await page.waitForTimeout(400);
     await shot('6-cues');
+    // what a cue sets itself, and what comes from the ones before it
+    await press(page.getByRole('button', { name: 'What is in cue 3' }));
+    const cue = page.locator('.cue');
+    assert.match(await cue.innerText(), /Set in this cue[\s\S]*Comes from cue 1, Fan, cyan/);
+    await page.waitForTimeout(200);
+    await shot('6-cue-details');
+    await press(cue.getByRole('button', { name: /^Block/ }));
+    assert.match(await cue.innerText(), /Nothing comes from the cues before it/);
+    await press(cue.getByRole('button', { name: /^Take out what is the same/ }));
+    assert.match(await cue.innerText(), /Comes from cue 1/);
+    await cue.getByLabel('Number').fill('1,5');
+    await cue.getByLabel('Number').press('Enter');
+    assert.deepEqual(await page.locator('.cues__no').allInnerTexts(), ['1', '1.5', '2', '4']);
+    await press(cue.getByRole('button', { name: 'Delete cue 1.5' }));
+    await page.getByText('The cues after it stay as they are').waitFor();
+    await press(page.locator('.q-dialog').last().getByRole('button', { name: 'Delete', exact: true }));
+    await page.waitForFunction(() => document.querySelectorAll('.cues > li').length === 3);
+    await page.waitForTimeout(400);
     await press(page.getByRole('button', { name: 'Close' }));
     await page.waitForTimeout(400);
     await press(page.getByRole('button', { name: 'Sheet' }));

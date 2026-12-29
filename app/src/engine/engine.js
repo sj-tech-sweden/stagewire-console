@@ -12,7 +12,8 @@ import { inOther, seconds, timeAt } from './time.js';
 import { LOCKED, refusal } from './lock.js';
 import { patchCommands } from './patch.js';
 import { takeRig } from './sync.js';
-import { forgetCue, timecodeCommands } from './timecode.js';
+import { forgetCue, moveCues, timecodeCommands } from './timecode.js';
+import { cueNumber, keepAfter, repeatsIn, tracked } from './tracking.js';
 
 const NONE = []; // the channels of a fixture without a type
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -148,15 +149,6 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     return via;
   }
   const regroup = (change) => followGroups(state, change, linksTo);
-
-  // What a cue looks like with everything that tracks in from the cues before it.
-  function tracked(exec, cueIndex) {
-    const out = {};
-    for (const cue of exec.cues.slice(0, cueIndex + 1)) {
-      for (const [id, entries] of Object.entries(cue.values)) out[id] = { ...out[id], ...entries };
-    }
-    return out;
-  }
 
   // ── Output ──
   function mix(attr, from, to, t, snaps = false) {
@@ -516,6 +508,22 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   const stepsOf = (id) => Object.values(preset(id)?.any ?? {})[0]?.steps ?? [];
 
+  // Cues of an executor took other places: the one at i is at to(i) now, and back(i) is the way back for undo.
+  // What plays and the timeline go with them.
+  function moved(exec, to, back) {
+    const run = state.running[exec.id];
+    if (run) run.cue = to(run.cue);
+    moveCues(state.show, exec.id, to);
+    undo.at(-1).moved = { exec: exec.id, back };
+  }
+  // Takes entries out of the values of a cue. `gone` says which.
+  function dropFrom(cue, gone) {
+    for (const [fid, entries] of Object.entries(cue.values)) {
+      for (const attr of Object.keys(entries)) if (gone(fid, attr)) delete entries[attr];
+      if (!Object.keys(entries).length) delete cue.values[fid];
+    }
+  }
+
   const nextId = (list) => Math.max(0, ...list.map((item) => item.id)) + 1;
 
   const commands = {
@@ -596,13 +604,16 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       state.preview = { exec, cue };
       commands.select({ ids: state.show.fixtures.map((f) => f.id).filter((id) => id in found.values), mode: 'only', via: viaOf(found.values) });
     },
-    cueDone({ keep }) {
+    // `keepNext`: the cues after it stay as they were
+    cueDone({ keep, keepNext }) {
       const { preview } = state;
       if (!preview) return;
       if (keep) {
         if (!Object.keys(state.programmer).length) return 'There is nothing left in the cue. Delete it instead';
         remember();
-        executor(preview.exec).cues[preview.cue].values = held();
+        const found = executor(preview.exec);
+        const cue = found.cues[preview.cue];
+        keepAfter(found, keepNext && found.cues[preview.cue + 1], () => { cue.values = held(); });
       } else remember();
       leaveBlind();
       state.selection = [];
@@ -1059,41 +1070,77 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       state.show.presets.push({ id: nextId(state.show.presets), type, name: name || 'New preset', values: same ? {} : values, ...(same ? { any } : {}), ...(include ? { fixtures: Object.keys(values).map(Number) } : {}) });
     },
 
-    // how: 'new' adds a cue at the end, 'merge' adds to the current cue, 'overwrite' replaces it.
-    storeCue({ exec, how = 'new', name, keepNext }) {
+    // how: 'new' adds a cue at the end, or in between with a number (`no`), 'merge' adds to the current cue,
+    // 'overwrite' replaces it. `keepNext`: only this cue, the ones after it stay as they were.
+    storeCue({ exec, how = 'new', name, no, keepNext }) {
       const values = everythingHeld();
       const found = executor(exec);
       if (!Object.keys(values).length) return 'The programmer is empty';
       if (found.kind) return `Executor ${exec} is a fader for something else. Pick another one`;
-      remember();
-      const index = state.running[exec] && !state.running[exec].off ? state.running[exec].cue : found.cues.length - 1;
-      if (!found.cues.length || how === 'new') {
-        const no = Math.floor(found.cues.at(-1)?.no ?? 0) + 1;
-        if (!found.cues.length) Object.assign(found, { name: name || `Executor ${found.id}`, level: 100 });
-        found.cues.push({ no, name: `Cue ${no}`, fade: state.show.fade, values });
+      const { cues } = found;
+      if (!cues.length || how === 'new') {
+        const number = no === undefined ? Math.floor(cues.at(-1)?.no ?? 0) + 1 : cueNumber(no);
+        if (number === null) return 'A cue has a number such as 2 or 1.5';
+        if (cues.some((c) => c.no === number)) return `There is a cue ${number} already`;
+        const place = cues.filter((c) => c.no < number).length;
+        const next = cues[place];
+        if (next && state.preview?.exec === exec) return BUSY;
+        remember();
+        if (!cues.length) Object.assign(found, { name: name || `Executor ${found.id}`, level: 100 });
+        keepAfter(found, keepNext && next, () => cues.splice(place, 0, { no: number, name: `Cue ${number}`, fade: state.show.fade, values }));
+        if (next) moved(found, (i) => (i >= place ? i + 1 : i), (i) => (i > place ? i - 1 : i));
         return;
       }
-      const cue = found.cues[index];
-      const next = found.cues[index + 1];
-      if (keepNext && next) {
-        // cue only: the next cue gets the values as they were, so the change ends here
-        const was = tracked(found, index);
-        for (const [fid, entries] of Object.entries(values)) {
-          for (const attr of Object.keys(entries)) {
-            if (next.values[fid] && attr in next.values[fid]) continue;
-            (next.values[fid] ??= {})[attr] = clone(was[fid]?.[attr] ?? null);
-          }
-        }
-      }
-      if (how === 'overwrite') cue.values = values;
-      else for (const [fid, entries] of Object.entries(values)) cue.values[fid] = { ...cue.values[fid], ...entries };
+      remember();
+      const index = state.running[exec] && !state.running[exec].off ? state.running[exec].cue : cues.length - 1;
+      const cue = cues[index];
+      keepAfter(found, keepNext && cues[index + 1], () => {
+        if (how === 'overwrite') cue.values = values;
+        else for (const [fid, entries] of Object.entries(values)) cue.values[fid] = { ...cue.values[fid], ...entries };
+      });
     },
 
-    editCue({ exec, cue, name, fade }) {
+    // A new number can also give it another place in the list
+    editCue({ exec, cue, name, fade, no }) {
+      const list = executor(exec);
+      const found = list.cues[cue];
+      const others = list.cues.filter((_, i) => i !== cue);
+      const number = no === undefined ? found.no : cueNumber(no);
+      if (number === null) return 'A cue has a number such as 2 or 1.5';
+      if (no !== undefined && others.some((c) => c.no === number)) return `There is a cue ${number} already`;
+      const place = no === undefined ? cue : others.filter((c) => c.no < number).length;
+      if (place !== cue && state.preview?.exec === exec) return BUSY;
       remember();
-      const found = executor(exec).cues[cue];
       if (name !== undefined) found.name = name;
       if (fade !== undefined) found.fade = typeof fade === 'number' ? Math.max(0, fade) : { beats: Math.max(0, fade.beats) };
+      if (no !== undefined && found.name === `Cue ${found.no}`) found.name = `Cue ${number}`;
+      found.no = number;
+      if (place === cue) return;
+      list.cues.splice(cue, 1);
+      list.cues.splice(place, 0, found);
+      const from = (a, b) => (i) => (i === a ? b : i > a && i <= b ? i - 1 : i < a && i >= b ? i + 1 : i);
+      moved(list, from(cue, place), from(place, cue));
+    },
+    // Takes fixtures out of a cue, or one kind of value of them. What comes from the cues before shows again.
+    trimCue({ exec, cue, ids, type, keepNext }) {
+      if (state.preview?.exec === exec) return BUSY;
+      const list = executor(exec);
+      const found = list.cues[cue];
+      const gone = (fid, attr) => ids.includes(+fid) && (!type || typeOf(attr) === type);
+      if (!cue && Object.entries(found.values).every(([fid, entries]) => Object.keys(entries).every((attr) => gone(fid, attr)))) return 'That is all there is in it. Delete the cue instead';
+      remember();
+      keepAfter(list, keepNext && list.cues[cue + 1], () => dropFrom(found, gone));
+    },
+    // Stores everything that tracks in, so changes in the cues before it stop here. Or the other way, with
+    // `on: false`: takes out what is the same as before. Neither changes the light.
+    blockCue({ exec, cue, on = true }) {
+      if (state.preview?.exec === exec) return BUSY;
+      const list = executor(exec);
+      const same = repeatsIn(list, cue);
+      if (!on && !Object.keys(same).length) return 'Nothing in it is the same as before';
+      remember();
+      if (on) list.cues[cue].values = clone(tracked(list, cue));
+      else dropFrom(list.cues[cue], (fid, attr) => !!same[fid] && attr in same[fid]);
     },
     rename({ kind, id, name }) {
       remember();
@@ -1118,15 +1165,18 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (kind === 'groups') regroup(drop);
       else drop();
     },
-    removeCue({ exec, cue }) {
+    // `keepNext`: what the next cue had from this one is stored in it
+    removeCue({ exec, cue, keepNext }) {
       if (state.preview?.exec === exec) return BUSY;
       const found = executor(exec);
       if (found.cues.length < 2) return commands.remove({ kind: 'executors', id: exec });
       remember();
-      found.cues.splice(cue, 1);
+      keepAfter(found, keepNext && found.cues[cue + 1], () => found.cues.splice(cue, 1));
       forgetCue(state.show, exec, cue);
       const run = state.running[exec];
-      if (run) Object.assign(run, { cue: Math.min(run.cue, found.cues.length - 1), prev: null });
+      if (run?.cue === cue) run.prev = null;
+      const last = found.cues.length - 1;
+      moved(found, (i) => Math.min(i > cue ? i - 1 : i, last), (i) => (i >= cue ? i + 1 : i));
     },
 
     lock({ on }) {
@@ -1138,10 +1188,11 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
     undo() {
       if (state.locked && undo.length <= kept) return undo.length ? LOCKED : undefined;
-      const step = undo.pop();
+      const { moved: from, ...step } = undo.pop() ?? {};
       state.canUndo = undo.length > kept;
-      if (!step) return;
+      if (!step.show) return;
       Object.assign(state, step);
+      if (from && state.running[from.exec]) state.running[from.exec].cue = from.back(state.running[from.exec].cue);
       for (const id of Object.keys(state.toggles)) if (!preset(+id)) delete state.toggles[id];
       for (const [id, run] of Object.entries(state.running)) {
         const count = executor(+id)?.cues.length ?? 0;
