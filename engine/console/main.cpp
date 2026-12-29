@@ -258,9 +258,11 @@ public:
         close();
     }
 
-    /** New levels: [universe, ArrayBuffer, universe, ArrayBuffer, ...] */
+    /** New levels: [universe, ArrayBuffer, universe, ArrayBuffer, ...]. Anything else means that the rules failed: the last ones stay. */
     void show(const QJSValue &frame)
     {
+        if (!frame.isArray())
+            return;
         QMap<int, QByteArray> levels;
         const int length = frame.property("length").toInt();
         for (int i = 0; i + 1 < length; i += 2)
@@ -620,16 +622,17 @@ int main(int argc, char **argv)
     };
     if (!check(js.evaluate(QString::fromUtf8(rules), "host.js"), "host.js"))
         return 1;
-    // The last good show stays as a copy, in case the new one can't be read
     const QByteArray saved = readFile(data.filePath("show.json"));
-    if (!saved.isEmpty() && QJsonDocument::fromJson(saved).isObject())
-        writeFile(data.filePath("show.before.json"), saved);
     QJSValue host = js.globalObject().property("ConsoleHost").property("createHost")
                         .call({js.newQObject(&outside), QString::fromUtf8(saved), seconds(), QString::fromUtf8(readFile(data.filePath("midi.json"))),
                                QString::fromUtf8(readFile(data.filePath("stagewire.json"))), QString::fromUtf8(readFile(data.filePath("timecode.json"))),
-                               QString::fromUtf8(readFile(data.filePath("remote.json"))), QString::fromUtf8(readFile(data.filePath("fixtures.json")))});
+                               QString::fromUtf8(readFile(data.filePath("remote.json"))), QString::fromUtf8(readFile(data.filePath("fixtures.json"))),
+                               QString::fromUtf8(readFile(data.filePath("show.before.json")))});
     if (!check(host, "start"))
         return 1;
+    // The last good show stays as a copy, in case the next one can't be read. One that can't is kept too, for someone to look at.
+    if (!saved.isEmpty())
+        writeFile(data.filePath(host.property("damaged").toBool() ? "show.damaged.json" : "show.before.json"), saved);
     auto call = [&](const char *name, const QJSValueList &args) {
         const double from = seconds();
         const QJSValue result = host.property(name).callWithInstance(host, args);

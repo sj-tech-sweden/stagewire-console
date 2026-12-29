@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { createHost } from '../src/engine/host.js';
 import { createEngine } from '../src/engine/engine.js';
 import { demoShow } from '../src/engine/demo.js';
+import { canPlay, emptyShow } from '../src/engine/show.js';
 import { digestOf } from '../src/engine/digest.js';
 
-function setup(saved = '') {
+function setup(saved = '', before = '') {
   const got = {};
   const files = [];
   const host = createHost({
@@ -13,7 +14,7 @@ function setup(saved = '') {
     save: (text) => files.push(text),
     midiPorts: () => '[]',
     lights: (set) => JSON.stringify(set ? JSON.parse(set) : { protocol: 'off' }),
-  }, saved, 10);
+  }, saved, 10, '', '', '', '', '', before);
   const say = (screen, message, at = 11) => host.message(screen, JSON.stringify(message), at);
   const of = (screen, type) => got[screen].filter((m) => m.type === type);
   return { host, got, files, say, of };
@@ -97,4 +98,58 @@ test('a locked show is locked for every screen, and plays on', () => {
   say(2, { type: 'command', n: 2, command: 'go', args: { exec: 1 } }, 11);
   assert.ok(host.engine.state.running[1]);
   assert.match(of(2, 'ack')[0].problem, /The show is locked/);
+});
+
+// An effect that only a newer version knows, in a cue
+function newerShow() {
+  const show = demoShow();
+  const effect = show.presets.find((p) => p.type === 'effect');
+  Object.values(effect.any)[0].shape = 'future';
+  show.executors[0].cues = [{ no: 1, name: 'New', fade: 0, values: { [show.fixtures[0].id]: { [Object.keys(effect.any)[0]]: { p: effect.id, i: 0, n: 1 } } } }];
+  return show;
+}
+
+test('when the rules go wrong the lights are left as they are, and it says so', (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const { host, say, of } = setup(JSON.stringify(newerShow()));
+  host.opened(1);
+  assert.equal(host.damaged, false);
+  assert.ok(host.frame(11).length);
+  say(1, { type: 'command', n: 1, command: 'go', args: { exec: 1 } }, 12);
+  for (let i = 0; i < 100; i++) assert.equal(host.frame(12 + i / 50), null);
+  assert.equal(of(1, 'say').length, 1);
+  assert.match(of(1, 'say')[0].text, /lights stand still/);
+  assert.equal(log.mock.callCount(), 1);
+  say(1, { type: 'command', n: 2, command: 'off', args: { exec: 1, fade: 0 } }, 15);
+  host.engine.tick(15);
+  assert.ok(host.frame(15.1).length);
+});
+
+test('a show that can not be read makes place for the one of the start before', () => {
+  const good = JSON.stringify({ ...demoShow(), name: 'Friday' });
+  const broken = demoShow();
+  broken.executors[0] = null;
+  for (const bad of [JSON.stringify(broken), good.slice(0, 5000), '{}', 'null']) {
+    const { host, say, of } = setup(bad, good);
+    host.opened(1);
+    assert.deepEqual([host.damaged, host.engine.state.show.name], [true, 'Friday']);
+    assert.match(of(1, 'say')[0].text, /can't be read.*start before.*show\.damaged\.json/);
+    say(1, { type: 'command', n: 1, command: 'select', args: { ids: [1] } });
+    host.opened(2);
+    assert.equal(of(2, 'say').length, 0);
+  }
+  const { host, of } = setup('{', '{');
+  host.opened(1);
+  assert.match(of(1, 'say')[0].text, /demo show/);
+  assert.equal(setup().host.damaged, false);
+  assert.equal(setup(good, '{').host.damaged, false);
+});
+
+test('a show is tried before it is opened', () => {
+  assert.equal(canPlay(demoShow()), true);
+  assert.equal(canPlay(emptyShow()), true);
+  assert.equal(canPlay(newerShow()), false);
+  const show = demoShow();
+  delete show.executors[0].cues[0].values;
+  assert.equal(canPlay(show), false);
 });

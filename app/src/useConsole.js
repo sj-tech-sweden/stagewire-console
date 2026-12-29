@@ -9,7 +9,7 @@ import { ask as tellEngine, connect, GONE, hosted, level, link, now, outside } f
 import { runCommand } from './engine/command.js';
 import { LOCKED } from './engine/lock.js';
 import { demoShow } from './engine/demo.js';
-import { emptyShow, isShow, readShow } from './engine/show.js';
+import { canPlay, emptyShow, isShow, readShow } from './engine/show.js';
 import { newerTypes, withLibrary } from './library.js';
 import { share } from './windows.js';
 import { FX_ATTRS, TYPES, typeOf } from './engine/rig.js';
@@ -332,7 +332,10 @@ export async function openFile(file) {
   let show;
   try { ({ show } = JSON.parse(await file.text())); } catch { /* not our kind of file */ }
   if (!isShow(show)) return say(`"${file.name}" is not a show from this console`, true);
-  change(`Open "${show.name}"?`, 'Open', () => run('openShow', { show: withLibrary(readShow(show, demoShow)) }));
+  let next;
+  try { next = withLibrary(readShow(show, demoShow)); } catch { /* said below */ }
+  if (!next || !canPlay(next)) return say(`"${file.name}" can't be opened. It is damaged, or made with a newer version of the console`, true);
+  change(`Open "${show.name}"?`, 'Open', () => run('openShow', { show: next }));
 }
 
 // The console program keeps the show itself

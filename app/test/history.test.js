@@ -118,3 +118,22 @@ test('a screen that came later has the same list', () => {
   assert.equal(digestOf(engine.state), digestOf(screen.state));
   assert.equal(screen.state.past.length, 40);
 });
+
+test('what plays in another show stops when undo or redo leaves it', () => {
+  const { run, state } = setup();
+  const look = state.show.presets.find((p) => p.type === 'look').id;
+  run('openShow', { show: demoShow() });
+  run('go', { exec: 1 });
+  run('pressPreset', { id: look });
+  run('hold', { list: [{ id: look, on: true }] });
+  run('undo');
+  assert.deepEqual([state.running, state.toggles, state.played], [{}, {}, {}]);
+  run('go', { exec: 1 });
+  run('redo');
+  assert.deepEqual(state.running, {});
+  // an ordinary step leaves it alone
+  run('go', { exec: 1 });
+  run('nameShow', { name: 'X' });
+  run('undo');
+  assert.deepEqual(Object.keys(state.running), ['1']);
+});
