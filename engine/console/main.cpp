@@ -235,7 +235,13 @@ private:
             const auto next = m_waiting.extract(m_waiting.begin());
             lock.unlock();
             const double from = seconds();
-            const bool written = writeFile(next.key(), next.mapped().first, next.mapped().second);
+            bool written = writeFile(next.key(), next.mapped().first, next.mapped().second);
+            // On Windows a file can't be replaced while something reads it, such as a virus scanner or a backup
+            for (int i = 0; i < 5 && !written; i++)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(40 << i));
+                written = writeFile(next.key(), next.mapped().first, next.mapped().second);
+            }
             if (!written)
                 fprintf(stderr, "could not save %s\n", qPrintable(next.key()));
             times.add("write", from);
