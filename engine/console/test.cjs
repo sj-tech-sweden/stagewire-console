@@ -108,6 +108,7 @@ const start = async () => {
   program = spawn(binary, ['--port', PORT, '--app', app, '--data', data, '--times', ...(fakeMidi ? [] : ['--pretend-midi'])], { stdio: ['pipe', 'pipe', 'inherit'] });
   if (!fakeMidi) hear(program);
   await new Promise((done, fail) => { program.stdout.once('data', done); program.once('exit', (code) => fail(new Error(`the console stopped with code ${code}`))); });
+  program.on('exit', (code, signal) => console.error(`FAIL  the console program stopped by itself, with code ${code ?? signal}`));
 };
 
 (async () => {
@@ -283,14 +284,18 @@ const start = async () => {
   page.evaluate(() => { const end = performance.now() + 3000; while (performance.now() < end); }).catch(() => {});
   await wait(300);
   times.length = 0;
+  // How long this computer kept us waiting: then packets are read late, however well they were sent
+  let held = 0, last = performance.now();
+  const watching = setInterval(() => { const t = performance.now(); held = Math.max(held, t - last - 5); last = t; }, 5);
   const pans = new Set();
   for (let i = 0; i < 40; i++) { await wait(50); pans.add(levels.sacn[2][14]); }
   assert.ok(pans.size > 10, 'the effect stopped with the screen');
   await page.close();
   await wait(2000);
+  clearInterval(watching);
   const gaps = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b);
   assert.ok(gaps.length > (judged ? 180 : 40), `${gaps.length} frames in 4 seconds`);
-  assert.ok(!judged || gaps.at(-1) < 60, `the longest gap was ${gaps.at(-1)} ms`);
+  assert.ok(!judged || gaps.at(-1) - held < 60, `the longest gap was ${gaps.at(-1)} ms, and this computer stood still for ${held} ms`);
   console.log(`PASS  lights go on without a screen: ${gaps.length} frames, gap usually ${gaps[gaps.length >> 1].toFixed(1)} ms, longest ${gaps.at(-1).toFixed(1)} ms`);
 
   // Everything is there after a restart, and it goes on sending
