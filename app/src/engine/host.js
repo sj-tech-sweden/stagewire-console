@@ -116,7 +116,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       engine.tick(now);
       const { out } = engine.output(now);
       midi.feed(now, out);
-      const levels = dmxOf(engine.state.show, out);
+      const levels = dmxOf(engine.state.show, out, engine.state.blackout ? null : engine.state.test);
       stagewire.light(levels, now);
       return [...levels].flatMap(([universe, levels]) => [universe, levels.buffer]);
     },

@@ -2,9 +2,11 @@
 // needed. A type is { id, maker, model, mode, channels: [[name, role, how], ...], pixels, range } and is kept in the show,
 // so a show file has everything it needs.
 
+import { countCells, LIGHT, tidyCells } from './cells.js';
 import { ATTRS } from './rig.js';
 
 export const UNIVERSE = 512;
+export const TRY_FOR = 6; // seconds that levels from the fixture editor stay without being asked for again
 export const MAX_UNIVERSE = 63999; // what sACN allows
 
 // What a channel does. The console drives the ones in DRIVEN; the others are patched and left alone.
@@ -15,7 +17,6 @@ export const ROLES = {
   c: 'Cyan', m: 'Magenta', y: 'Yellow', wheel: 'Colour wheel', gobo: 'Gobo wheel', zoom: 'Zoom',
   focus: 'Focus', prism: 'Prism', '': 'Something else',
 };
-const LIGHT = ['r', 'g', 'b', 'w', 'a', 'uv', 'lime', 'indigo', 'c', 'm', 'y'];
 const NOT_YET = ['wheel', 'focus', 'prism'];
 
 // What fixtures hang on. x is the middle, metres as in rig.js. A tower stands up: its z is the top.
@@ -51,7 +52,8 @@ export function attrsOf(channels) {
 }
 // How many parts of it light up by themselves, as on an LED bar. QLC+'s library says so for most types.
 // For the others it is how often the colours come back in the channel list.
-export function pixelsOf({ channels, pixels }) {
+export function pixelsOf({ channels, pixels, cells }) {
+  if (cells) return countCells({ channels, cells });
   const count = (role) => channels.filter(([, r]) => r === role).length;
   return pixels ?? Math.max(1, Math.min(...['r', 'g', 'b'].map(count)), Math.min(...['c', 'm', 'y'].map(count)));
 }
@@ -64,6 +66,12 @@ export function kindOf(attrs, [, y, z]) {
   if (attrs.includes('pan')) return 'head';
   return z < 1 ? 'floor' : y > 2 ? 'front' : 'par';
 }
+
+// A type as it is kept in the show
+const readType = ({ maker = '', model, mode = '', channels, own = false, range, pixels, grid, cells }) => ({
+  maker: maker.trim(), model: model.trim(), mode: mode.trim(), own, ...(range ? { range } : {}),
+  ...tidyCells({ channels, pixels: pixelsOf({ channels, pixels, cells }), grid, cells }),
+});
 
 export function typeName(type) {
   if (!type) return 'No type';
@@ -149,7 +157,7 @@ export function spread(show, place, count) {
 }
 
 // The commands that change the patch. Each one answers with a text when it could not do it.
-export function patchCommands({ state, remember, takeRig }) {
+export function patchCommands({ state, remember, takeRig, now }) {
   const get = (id) => state.show.fixtures.find((f) => f.id === id);
   const sort = () => state.show.fixtures.sort((a, b) => a.id - b.id);
 
@@ -157,18 +165,20 @@ export function patchCommands({ state, remember, takeRig }) {
   function keepType(type) {
     state.show.types ??= [];
     if (type.id) return state.show.types.find((t) => t.id === type.id);
-    const { maker = '', model, mode = '', channels, own = false, range } = type;
-    const pixels = pixelsOf(type);
-    const same = state.show.types.find((t) => t.maker === maker && t.model === model && t.mode === mode && pixelsOf(t) === pixels && JSON.stringify(t.channels) === JSON.stringify(channels));
+    const next = readType(type);
+    const like = (t) => JSON.stringify([t.maker, t.model, t.mode, pixelsOf(t), t.channels, t.grid ?? null, t.cells ?? null]);
+    const same = state.show.types.find((t) => like(t) === like(next));
     if (same) return same;
     const id = Math.max(0, ...state.show.types.map((t) => t.id)) + 1;
-    state.show.types.push({ id, maker, model, mode, channels, pixels, own, ...(range ? { range } : {}) });
+    state.show.types.push({ id, ...next });
     return state.show.types.at(-1);
   }
-  function giveType(fixture, type) {
-    fixture.type = type.id;
+  function giveType(fixture, type, id = type.id) {
+    fixture.type = id;
     fixture.attrs = attrsOf(type.channels);
     fixture.pixels = pixelsOf(type);
+    if (type.grid) fixture.grid = type.grid;
+    else delete fixture.grid;
     fixture.kind = kindOf(fixture.attrs, fixture.pos);
   }
   const dropUnusedTypes = () => {
@@ -177,7 +187,9 @@ export function patchCommands({ state, remember, takeRig }) {
   function badType(type) {
     if (!type?.model?.trim()) return 'The type needs a name';
     if (!type.channels?.length) return 'The type needs at least one channel';
-    if (type.channels.length > UNIVERSE) return 'A type can have 512 channels at most';
+    if (type.channels.length > UNIVERSE) return `A type can have 512 channels at most, and this one has ${type.channels.length}`;
+    if (type.cells && type.cells.length !== type.channels.length) return 'The cells do not fit the channels';
+    if (type.grid && type.grid.cols * type.grid.rows !== pixelsOf(type)) return `${type.grid.cols} by ${type.grid.rows} is ${type.grid.cols * type.grid.rows} cells, but ${pixelsOf(type)} of them have light`;
     return '';
   }
   function badAddress(universe, address, size) {
@@ -309,6 +321,38 @@ export function patchCommands({ state, remember, takeRig }) {
       dropUnusedTypes();
     },
 
+    // Changes a type for every fixture that uses it, or keeps a new one in the show without a fixture.
+    // Several at once are the modes of one fixture. `gone` are ids of types to take away.
+    typesSave({ types = [], gone = [] }) {
+      const problem = types.map(badType).find(Boolean);
+      if (problem) return problem;
+      const used = state.show.fixtures.filter((f) => gone.includes(f.type)).map((f) => f.id);
+      if (used.length) return `Fixture ${used.slice(0, 5).join(', ')}${used.length > 5 ? ' and more' : ''} would lose its type. Give it another one first`;
+      for (const type of types) {
+        const users = state.show.fixtures.filter((f) => type.id && f.type === type.id);
+        const over = users.find((f) => f.address && f.address + type.channels.length - 1 > UNIVERSE);
+        if (over) return `Fixture ${over.id} would go past address 512. Give it another address first`;
+      }
+      remember();
+      state.show.types = (state.show.types ?? []).filter((t) => !gone.includes(t.id));
+      for (const type of types) {
+        const old = state.show.types.find((t) => t.id === type.id);
+        const next = { ...readType(type), own: true };
+        if (!old) {
+          const { id } = keepType(next);
+          state.show.types.find((t) => t.id === id).own = true;
+          continue;
+        }
+        state.show.types[state.show.types.indexOf(old)] = { id: old.id, ...next };
+        for (const f of state.show.fixtures) if (f.type === old.id) giveType(f, next, old.id);
+      }
+    },
+    // Tries levels on one fixture without changing anything. It ends by itself when nobody asks for it
+    // again, so a screen that disappears leaves no light on.
+    tryOut({ id, levels }) {
+      state.test = levels && get(id) ? { id, levels: levels.slice(0, UNIVERSE), until: now() + TRY_FOR } : null;
+    },
+
     patchPlace({ ids, place }) {
       const where = placesIn(state.show).find((p) => p.name === place);
       if (!where) return 'There is no such place';
@@ -381,7 +425,7 @@ export function patchCommands({ state, remember, takeRig }) {
       for (const f of state.show.fixtures) if (f.place === old.name) f.place = '';
     },
 
-    // How it hangs: flip (first pixel to the right), panInvert, tiltInvert, turn (degrees)
+    // How it hangs: flip (first pixel to the right), flipY (upside down), panInvert, tiltInvert, turn (degrees)
     patchHang({ ids, ...hang }) {
       remember();
       for (const id of ids) Object.assign(get(id), hang);

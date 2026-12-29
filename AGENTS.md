@@ -15,6 +15,9 @@
 - **Entries are links.** Cues, looks and the programmer hold `{ p }`, a link to a preset, so a changed preset
   changes them all. Effects also keep the place of the fixture in the row, in pixels too (`placesOf`).
 - **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).
+- **Cells** (`app/src/engine/cells.js`): a type has `pixels`, and only when it needs them `grid` (how they sit) and `cells`
+  (which channel is for which). A fixture has a copy of `pixels` and `grid`; `spotOf` says where one is as it hangs.
+  `app/src/qxf.js` reads and writes QLC+'s files, and `engine/make-library.js` makes the library with the same code.
 - **StageWire is optional.** Everything about the rig can be made and changed in the console (`app/src/engine/patch.js`).
 - **Timecode** (`app/src/engine/timecode.js`) is a hand that presses buttons: it runs ordinary commands, in the engine
   only. Times are seconds; frames are only how they are written. `engine/console/ltc.h` reads the sound.

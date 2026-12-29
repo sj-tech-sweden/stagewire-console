@@ -210,6 +210,24 @@ const choose = async (page, field, option) => {
   await page.locator('.presets .cell', { hasText: 'Pixel run' }).click();
   console.log('PASS  an effect runs along the pixels');
 
+  // The fixture editor lights one cell of a bar, and lets go of it
+  await page.getByRole('button', { name: 'Patch' }).click();
+  await page.locator('.patch__table tr', { hasText: 'LED bar 2' }).click();
+  await page.getByRole('button', { name: 'Edit type' }).click();
+  await page.locator('.type .q-toggle').click();
+  await page.locator('.type').getByRole('button', { name: 'Red', exact: true }).click();
+  await page.getByLabel('Cell 3', { exact: true }).click();
+  const bar = () => [...levels.sacn[3].subarray(26, 52)];
+  const third = [0, 0, 0, 0, 0, 0, 255, 0, 0];
+  await until(() => bar().slice(0, 9), third);
+  assert.equal(bar()[25], 255, 'the dimmer of the bar is open');
+  await wait(7000); // longer than it lasts by itself
+  assert.deepEqual(bar().slice(0, 9), third);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await until(() => bar()[25], 0);
+  await page.getByRole('button', { name: 'Close' }).click();
+  console.log('PASS  the fixture editor tries a cell on the real light');
+
   // From a press in the browser to the network
   const lag = [], waits = [], engine = [], slow = [];
   // Does this computer stall by itself while we wait?

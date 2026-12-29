@@ -114,9 +114,9 @@ test('pixels come from the library, or from how often the colours come back', ()
   assert.equal(pixelsOf({ channels: [...rgb, ...rgb, ...rgb] }), 3);
   assert.equal(pixelsOf({ channels: [...rgb, ...rgb], pixels: 1 }), 1);
   const library = JSON.parse(readFileSync(new URL('../src/library.json', import.meta.url)));
-  const find = (model, mode) => library.find((row) => row[1] === model)[3].find(([name]) => name === mode);
-  assert.equal(find('LED Light Bar 8', 'd-P4')[2], 8);
-  assert.equal(find('Pixel Bar 12', '36 Channels')[2], 12);
+  const find = (model, mode) => library.find((row) => row[1] === model)[3].find(([name]) => name === mode)[2].pixels;
+  assert.equal(find('LED Light Bar 8', 'd-P4'), 8);
+  assert.equal(find('Pixel Bar 12', '36 Channels'), 12);
 });
 
 test('trusses can be added, moved with what hangs on them, and taken away', () => {

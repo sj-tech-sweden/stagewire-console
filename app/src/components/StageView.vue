@@ -36,16 +36,16 @@
     >
       <rect :x="-72 / grow" y="-36" :width="144 / grow" :height="beside ? 72 : 112" fill="transparent" />
       <template v-if="f.bar">
-        <rect v-if="f.picked" :x="-f.half - 8" y="-22" :width="f.half * 2 + 16" height="44" rx="9" class="mark__ring" />
-        <rect :x="-f.half" y="-14" :width="f.half * 2" height="28" rx="5" class="mark__body" />
+        <rect v-if="f.picked" :x="-f.half - 8" :y="-f.bar.high - 8" :width="f.half * 2 + 16" :height="f.bar.high * 2 + 16" rx="9" class="mark__ring" />
+        <rect :x="-f.half" :y="-f.bar.high" :width="f.half * 2" :height="f.bar.high * 2" rx="5" class="mark__body" />
       </template>
       <circle v-else-if="f.picked" r="37" class="mark__ring" />
       <rect v-if="f.kind === 'head'" x="-27" y="-27" width="54" height="54" rx="12" class="mark__body" />
       <circle v-else-if="!f.bar" r="28" class="mark__body" />
       <template v-if="f.dots"><rect v-for="(d, i) in f.dots" :key="i" :x="d.x" :y="d.y" :width="d.w" :height="d.h" :rx="f.bar ? 1.5 : d.w / 2" :fill="d.fill" /></template>
       <circle v-else r="17" :fill="f.colour" class="mark__lens" />
-      <text class="mark__id" :class="{ beside }" :x="beside ? f.half + 9 : 0" :y="beside ? -3 : 54">{{ f.id }}</text>
-      <text class="mark__level" :class="[`from-${f.source}`, { beside }]" :x="beside ? f.half + 9 : 0" :y="beside ? 20 : 79">{{ f.percent }}</text>
+      <text class="mark__id" :class="{ beside }" :x="beside ? f.half + 9 : 0" :y="beside ? -3 : below(f)">{{ f.id }}</text>
+      <text class="mark__level" :class="[`from-${f.source}`, { beside }]" :x="beside ? f.half + 9 : 0" :y="beside ? 20 : below(f) + 25">{{ f.percent }}</text>
     </g>
   </svg>
 </template>
@@ -53,6 +53,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import { arranging, frame, pickedIds, rgb, run, state } from '../useConsole.js';
+import { gridOf, spotOf } from '../engine/cells.js';
 import { now } from '../link.js';
 
 // Seen from the audience: x to the right and height upwards, as many metres as the stage is set to.
@@ -79,7 +80,7 @@ const trusses = computed(() => stage.value.trusses.map((t) => {
   return { id: t.id, name: t.name, long, web, at: t.tower ? `translate(${X(t.x)} ${FLOOR.value}) rotate(-90)` : `translate(${X(t.x - t.length / 2)} ${Y(t.z)})` };
 }));
 
-const beams = computed(() => state.show.fixtures.map((f) => ({ ...f, bar: isBar(f) })).flatMap((f) => {
+const beams = computed(() => state.show.fixtures.map((f) => ({ ...f, bar: isBar(f) && shapeOf(f) })).flatMap((f) => {
   const o = frame.value.out[f.id];
   const flicker = o.strobe > 0 && now() * Math.min(o.strobe, 8) % 1 > 0.5;
   const lit = flicker ? 0 : 1;
@@ -89,16 +90,23 @@ const beams = computed(() => state.show.fixtures.map((f) => ({ ...f, bar: isBar(
 
 const isBar = (f) => f.pixels > 1 && f.kind !== 'head';
 const HALF = 56; // of a bar, in units of the mark
+// The size of a bar or a matrix, and of one cell on it
+function shapeOf(f) {
+  const { cols, rows } = gridOf(f);
+  if (rows === 1) return { cols, rows, w: (HALF * 2 - 8) / cols, h: 20, wide: HALF, high: 14 };
+  const w = Math.min((HALF * 2 - 8) / cols, 60 / rows);
+  return { cols, rows, w, h: w, wide: Math.max(14, (w * cols) / 2 + 4), high: (w * rows) / 2 + 4 };
+}
 const average = (list, key) => list.reduce((sum, one) => sum + one[key], 0) / list.length;
 
-// At most eight beams for a bar, so a rig full of pixels still draws fast
+// At most eight beams for a bar, so a rig full of pixels still draws fast. A matrix has one for a column.
 function slices(f, o) {
-  const count = Math.min(8, o.pixels.length);
-  const each = o.pixels.length / count;
-  return Array.from({ length: count }, (_, i) => {
-    const some = o.pixels.slice(Math.round(i * each), Math.round((i + 1) * each));
+  const count = Math.min(8, f.bar.cols);
+  const parts = Array.from({ length: count }, () => []);
+  o.pixels.forEach((p, k) => parts[Math.floor((spotOf(f, k)[0] * count) / f.bar.cols)].push(p));
+  return parts.map((some, i) => {
     const part = Object.fromEntries(['r', 'g', 'b', 'level'].map((key) => [key, average(some, key)]));
-    return { ...part, id: `${f.id}-${i}`, off: ((i + 0.5) / count - 0.5) * 2 * HALF * grow.value };
+    return { ...part, id: `${f.id}-${i}`, off: ((i + 0.5) / count - 0.5) * 2 * f.bar.wide * grow.value };
   });
 }
 
@@ -148,8 +156,11 @@ function beam(f, part, o) {
 function dotsOf(f, pixels) {
   const fill = (p) => rgb(p, 0.12 + (0.88 * p.level) / 100);
   if (isBar(f)) {
-    const w = (HALF * 2 - 8) / pixels.length;
-    return pixels.map((p, i) => ({ x: i * w - HALF + 4, y: -9, w: w * 0.88, h: 18, fill: fill(p) }));
+    const { cols, rows, w, h } = shapeOf(f);
+    return pixels.map((p, k) => {
+      const [col, row] = spotOf(f, k);
+      return { x: (col - cols / 2) * w + w * 0.06, y: (row - rows / 2) * h + h * 0.06, w: w * 0.88, h: h * 0.88, fill: fill(p) };
+    });
   }
   const n = pixels.length;
   const w = Math.min(15, 34 / Math.sqrt(n));
@@ -159,12 +170,14 @@ function dotsOf(f, pixels) {
   });
 }
 
+const below = (f) => Math.max(54, (f.bar?.high ?? 0) + 26); // where the number goes
+
 const marks = computed(() => state.show.fixtures.map((f) => {
   const o = frame.value.out[f.id];
   return {
     ...f,
-    bar: isBar(f),
-    half: isBar(f) ? HALF : 34,
+    bar: isBar(f) && shapeOf(f),
+    half: isBar(f) ? shapeOf(f).wide : 34,
     dots: o.pixels && dotsOf(f, o.pixels),
     x: X(f.pos[0]),
     y: Y(f.pos[2]),

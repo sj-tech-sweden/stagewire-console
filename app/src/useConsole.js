@@ -185,13 +185,14 @@ export const newShow = () => change('Start a new, empty show?', 'New show', () =
 });
 export const renameShow = () => ask('Rename the show', 'Name', state.show.name, (name) => run('nameShow', { name }));
 
-export function saveFile() {
+export function download(name, text, type) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'stagewire-console', version: 1, show: state.show })], { type: 'application/json' }));
-  link.download = `${state.show.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'show'}.console.json`;
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
+export const saveFile = () => download(`${state.show.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'show'}.console.json`, JSON.stringify({ app: 'stagewire-console', version: 1, show: state.show }), 'application/json');
 export async function openFile(file) {
   let show;
   try { ({ show } = JSON.parse(await file.text())); } catch { /* not our kind of file */ }
