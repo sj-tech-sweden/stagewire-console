@@ -7,6 +7,7 @@ import EcPromptDialog from '@sj-tech-sweden/ui/vue/EcPromptDialog.vue';
 import { createEngine } from './engine/engine.js';
 import { connect, GONE, hosted, level, link, now } from './link.js';
 import { runCommand } from './engine/command.js';
+import { LOCKED } from './engine/lock.js';
 import { demoShow } from './engine/demo.js';
 import { emptyShow, isShow, readShow } from './engine/show.js';
 import { newerTypes, withLibrary } from './library.js';
@@ -72,7 +73,7 @@ export function run(command, args) {
   return !problem;
 }
 
-watch([presetOf, staging, setupOf], () => say('')); // an old problem has nothing to do with a new panel
+watch([presetOf, staging, setupOf], () => { if (!state.locked) say(''); }); // an old problem has nothing to do with a new panel
 
 export function typed(text) {
   const problem = link.value === 'lost' ? GONE : runCommand(engine, text);
@@ -81,7 +82,24 @@ export function typed(text) {
   return !problem;
 }
 
+// While the show is locked nothing that would change it begins
+export function shut() {
+  if (state.locked) say(LOCKED, true);
+  return state.locked;
+}
+
+// What was open to change something closes when the show is locked, on this screen or another
+const panels = [presetOf, setupOf, storeTo, staging, patching, arranging, choosing, naming, fixturesOpen, stagewireOpen];
+watch([() => state.locked, ...panels], ([locked, ...open]) => {
+  if (!locked) return;
+  if (armed.value) arm(armed.value);
+  if (!open.some(Boolean)) return;
+  for (const panel of panels) panel.value = typeof panel.value === 'boolean' ? false : typeof panel.value === 'string' ? '' : null;
+  say(LOCKED, true);
+});
+
 export function arm(mode) {
+  if (!armed.value && shut()) return;
   armed.value = armed.value === mode ? '' : mode;
   const verb = { store: 'Store', edit: 'Edit', delete: 'Delete' }[armed.value];
   say(verb ? `${verb}: tap an executor, a group or a preset` : '');
@@ -131,6 +149,7 @@ export function tapExec(exec) {
 
 // A look is changed with the same tools that made it: its values go to the programmer and come back
 export function changeLook(look) {
+  if (shut()) return;
   if (armed.value) arm(armed.value);
   if (!run('editLook', { id: look.id })) return;
   presetOf.value = null;
@@ -153,6 +172,8 @@ export function blindKey() {
 }
 
 export function storeInto(exec) {
+  if (shut()) return;
+  if (exec.locked) return say(`Executor ${exec.id} is locked`, true);
   if (exec.kind) return say(`Executor ${exec.id} is a fader for something else. Pick another one`, true);
   if (!holding.value) return say('Set some values first, then store them', true);
   if (exec.cues.length) storeTo.value = exec.id;
@@ -162,12 +183,14 @@ export function storeInto(exec) {
 }
 
 export function newGroup() {
+  if (shut()) return;
   if (armed.value) arm(armed.value);
   if (!state.selection.length) return say('Select fixtures first, then add a group', true);
   ask('New group', 'Name', 'New group', (name) => run('storeGroup', { name }));
 }
 
 export function newPreset(wanted) {
+  if (shut()) return;
   if (armed.value) arm(armed.value);
   if (wanted === 'effect') return void (choosing.value = true);
   if (wanted === 'look' && !holding.value) return say('Set colours, positions or effects first, then keep them as a look', true);
@@ -178,6 +201,7 @@ export function newPreset(wanted) {
 
 // ── Shows ──
 function change(title, okLabel, done) {
+  if (shut()) return;
   Dialog.create({
     component: EcConfirmDialog,
     componentProps: { title, message: `"${state.show.name}" is replaced. You can undo this until you close the console.`, okLabel, cancelLabel: 'Cancel' },
@@ -191,7 +215,7 @@ export const newShow = () => change('Start a new, empty show?', 'New show', () =
   run('openShow', { show: emptyShow() });
   patching.value = true;
 });
-export const renameShow = () => ask('Rename the show', 'Name', state.show.name, (name) => run('nameShow', { name }));
+export const renameShow = () => shut() || ask('Rename the show', 'Name', state.show.name, (name) => run('nameShow', { name }));
 
 export function download(name, text, type) {
   const link = document.createElement('a');
@@ -227,6 +251,7 @@ if (!hosted) startDemo();
 let looked = !hosted;
 connect(engine, () => {
   refresh();
+  if (state.locked) return;
   if (looked || link.value !== 'on' || level.value === 'playback') return;
   looked = true;
   const types = newerTypes(state.show.types ?? []);

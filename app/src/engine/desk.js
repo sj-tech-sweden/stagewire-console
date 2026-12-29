@@ -65,6 +65,7 @@ export const rankOf = (exec) => ({ high: 1, low: -1 })[exec.priority] ?? 0;
 export const signsOf = (exec) => [
   ...(rankOf(exec) ? [{ name: PRIORITIES[exec.priority].short, icon: PRIORITIES[exec.priority].icon }] : []),
   ...(exec.brightest ? [{ name: 'The brightest wins', icon: 'brightness_high' }] : []),
+  ...(exec.locked ? [{ name: 'Locked', icon: 'lock' }] : []),
 ];
 // Whether it goes off by itself when others have taken over everything it does. A list of cues doesn't,
 // unless someone says so, because it would lose its place.

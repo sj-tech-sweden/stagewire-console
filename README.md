@@ -66,6 +66,8 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
 - In **Blind** you set values without the lights, for the next song. What you had set before stays on the lights, and executors keep
   working. Pool buttons only set values then. Store as usual. When you leave, what is left is thrown away or fades to the lights.
   The pen in a cue list opens a cue in Blind, by itself, to change and save it. A changed preset or look changes the lights if it is in use.
+- The **lock** at the top is for a show that runs. Executors, values, tempo and Blind work, and storing, changing, deleting, the patch and
+  opening shows don't, on any screen or device. Tap it to lock, and hold it for a second to unlock. An executor can also be locked by itself.
 - **Highlight** makes the selected fixtures bright and white, without effects on their light. Then go through them one by one to point
   and focus them, with the others dimmed if you like. It is never stored. A controller can have keys for it, and the command line knows
   `highlight`, `next` and `previous`.

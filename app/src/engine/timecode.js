@@ -410,7 +410,7 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
       keep();
     },
     record({ on }) {
-      recording = !!on && set.source !== 'off';
+      recording = !!on && set.source !== 'off' && !state.locked;
       recorded = 0;
     },
     // its own clock
@@ -477,7 +477,10 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
       news(clock.running);
     },
     // Around every command, to record what it changed. `before()` gives what `after` needs, or null.
-    before: () => (recording && clock.running && !playing ? picture() : null),
+    before: () => {
+      if (state.locked) recording = false;
+      return recording && clock.running && !playing ? picture() : null;
+    },
     after(was, now) { if (was) record(was, now); },
   };
 }

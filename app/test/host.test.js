@@ -84,3 +84,14 @@ test('what is set in blind is not in the DMX', () => {
   host.engine.run('blind', { on: false, keep: true, time: 0 });
   assert.notEqual(sent(), before);
 });
+
+test('a locked show is locked for every screen, and plays on', () => {
+  const { host, say, of } = setup();
+  say(1, { type: 'command', n: 1, command: 'lock', args: { on: true } }, 11);
+  const name = host.engine.state.show.name;
+  say(2, { type: 'command', n: 1, command: 'nameShow', args: { name: 'Other' } }, 11);
+  assert.equal(host.engine.state.show.name, name);
+  say(2, { type: 'command', n: 2, command: 'go', args: { exec: 1 } }, 11);
+  assert.ok(host.engine.state.running[1]);
+  assert.match(of(2, 'ack')[0].problem, /The show is locked/);
+});

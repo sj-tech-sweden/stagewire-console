@@ -8,6 +8,7 @@ import { about, AUTO, onlyChosen, wheelAt } from './channels.js';
 import { applyEffects, FX, newEffect, placesOf } from './effects.js';
 import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, rankOf, speedAt, stepOf, yieldsOf } from './desk.js';
 import { inOther, seconds, timeAt } from './time.js';
+import { LOCKED, refusal } from './lock.js';
 import { patchCommands } from './patch.js';
 import { takeRig } from './sync.js';
 import { forgetCue, timecodeCommands } from './timecode.js';
@@ -45,6 +46,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     size: 100,
     page: 0, // of the executors, the same on every screen and on motor faders
     canUndo: false,
+    locked: false, // nothing in the show can be changed, see lock.js
     highlight: false, // the selected fixtures are bright and white, to find and point them
     lowlight: false, // and the others in the row that is stepped through are dimmed
     blind: false, // the programmer is not on the lights
@@ -54,6 +56,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   };
   const state = wrap(raw);
   const undo = [];
+  let kept = 0; // how many steps are from before the lock. They can't be undone while it is on
   let order = 0;
   let beat = 0;
   let last = now();
@@ -335,7 +338,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   // ── Change things ──
   function remember() {
     undo.push(clone({ show: state.show, selection: state.selection, programmer: state.programmer, blind: state.blind, aside: state.aside, preview: state.preview }));
-    if (undo.length > UNDO_STEPS) undo.shift();
+    if (undo.length > UNDO_STEPS) {
+      undo.shift();
+      kept = Math.max(0, kept - 1);
+    }
     state.canUndo = true;
   }
 
@@ -734,7 +740,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       else if (x.fader === 'speed' || x.fader === 'size') x[x.fader] = clamp(value, 0, 100);
       else commands.level({ exec, value });
     },
-    // { kind, of, fader, buttons, name, stays, yields, priority, brightest }
+    // { kind, of, fader, buttons, name, stays, yields, priority, brightest, locked }
     setExec({ exec, ...changes }) {
       const x = executor(exec);
       if (changes.kind && changes.kind !== 'cues' && x.cues.length) return `"${x.name}" has cues. Use an empty executor for this, or delete it first`;
@@ -748,6 +754,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (x.kind === 'cues') delete x.kind;
       if (x.priority === 'normal') delete x.priority;
       if (!x.brightest) delete x.brightest;
+      if (!x.locked) delete x.locked;
       if ('fader' in changes) for (const key of ['speed', 'size']) if (x.fader !== key) delete x[key];
     },
 
@@ -951,9 +958,17 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (run) Object.assign(run, { cue: Math.min(run.cue, found.cues.length - 1), prev: null });
     },
 
+    lock({ on }) {
+      if (on && state.preview) return 'Save the cue or cancel first';
+      state.locked = !!on;
+      kept = on ? undo.length : 0;
+      state.canUndo = undo.length > kept;
+    },
+
     undo() {
+      if (state.locked && undo.length <= kept) return undo.length ? LOCKED : undefined;
       const step = undo.pop();
-      state.canUndo = undo.length > 0;
+      state.canUndo = undo.length > kept;
       if (!step) return;
       Object.assign(state, step);
       for (const id of Object.keys(state.toggles)) if (!preset(+id)) delete state.toggles[id];
@@ -1013,7 +1028,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     },
     run(command, args = {}) {
       if (!commands[command]) throw new Error(`unknown command ${command}`);
-      return commands[command](args);
+      return refusal(raw, command, args) ?? commands[command](args);
     },
   };
 }

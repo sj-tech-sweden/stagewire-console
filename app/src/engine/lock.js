@@ -1,0 +1,22 @@
+// The lock for a show that runs. What plays or sets values works, and what changes the show does not. A
+// command that is not named here is refused, so a new one has to be added when it belongs to playing.
+
+import { PLAYBACK } from './remote.js';
+
+const LIVE = new Set([
+  ...PLAYBACK, 'lock', 'undo', 'select', 'step', 'highlight', 'lowlight', 'set', 'nudge', 'preset', 'pressPreset', 'poolOn', 'togglesOff',
+  'effectOff', 'setFade', 'clear', 'clearAll', 'letGo', 'giveBack', 'blind',
+]);
+export const LOCKED = 'The show is locked. Hold the lock at the top to change it';
+
+// One executor can be locked by itself. These are the commands that change what is on it.
+const CHANGES = ['storeCue', 'editCue', 'removeCue', 'changeCue', 'setExec'];
+
+// Why a command may not run now, or nothing
+export function refusal(state, command, args) {
+  if (state.locked && !LIVE.has(command)) return LOCKED;
+  const id = CHANGES.includes(command) ? args.exec : ['remove', 'rename'].includes(command) && args.kind === 'executors' ? args.id : null;
+  if (id === null || !state.show.executors.find((e) => e.id === id)?.locked) return undefined;
+  if (command === 'setExec' && Object.keys(args).every((key) => ['exec', 'locked'].includes(key))) return undefined;
+  return `Executor ${id} is locked`;
+}

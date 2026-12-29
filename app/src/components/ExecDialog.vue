@@ -1,6 +1,8 @@
 <template>
   <ec-dialog v-model="open" size="sm" :title="`Executor ${exec?.id ?? ''}`" close-label="Close">
     <div v-if="exec" class="form">
+      <q-checkbox :model-value="!!exec.locked" label="Locked: it can’t be stored over, changed or deleted" @update:model-value="(locked) => set({ locked })" />
+      <template v-if="!exec.locked">
       <q-input outlined dense label="Name" :model-value="exec.name" :placeholder="execName(exec)" debounce="500" @update:model-value="(name) => set({ name: name.trim() })" />
       <q-select v-if="!isKey(exec)" outlined dense emit-value map-options label="What it is" :model-value="kind" :options="Object.entries(EXEC_KINDS).map(([value, k]) => ({ value, label: k.name }))" @update:model-value="become" />
       <div v-if="kind === 'cues'" class="form__buttons form__buttons--start">
@@ -20,9 +22,10 @@
       <q-checkbox v-if="kind === 'cues'" :model-value="!!exec.stays" label="Its fixtures stay lit when another executor swaps" @update:model-value="(stays) => set({ stays })" />
       <q-checkbox v-if="kind === 'cues'" :model-value="!!exec.brightest" label="Nothing else dims it: the brightest wins" @update:model-value="(brightest) => set({ brightest })" />
       <q-checkbox v-if="kind === 'cues' && exec.cues.length" :model-value="yieldsOf(exec)" label="Goes off when others have taken over all it does" @update:model-value="(yields) => set({ yields })" />
+      </template>
     </div>
     <template #actions>
-      <q-btn flat no-caps color="negative" @click="clear">Empty it</q-btn>
+      <q-btn v-if="!exec?.locked" flat no-caps color="negative" @click="clear">Empty it</q-btn>
       <q-btn no-caps color="primary" @click="open = false">Done</q-btn>
     </template>
   </ec-dialog>

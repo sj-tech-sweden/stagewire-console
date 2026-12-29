@@ -556,3 +556,12 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
 .is-blind .stage { outline: 2px solid var(--lc-blind); }
 .console .key--blind[aria-pressed='true'] { color: #fff; background: var(--lc-blind); border-color: var(--lc-blind); }
 @media (max-width: 899px) { .blind__more { display: none; } .blind__text { max-height: 2.4em; font-size: var(--ec-size-xs); } }
+
+/* ── The lock ── */
+.lock { position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; min-height: 40px; padding: 0 8px; font: inherit; font-weight: 600; color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.lock[aria-pressed='true'] { color: var(--ec-text-warning); border-color: currentColor; }
+.lock::after { content: ''; position: absolute; inset: auto 0 0; height: 4px; background: currentColor; transform: scaleX(0); transform-origin: left; }
+.lock.is-held::after { transform: scaleX(1); transition: transform 1s linear; }
+.is-locked :is(.key--store, .key--edit, .key--delete) { opacity: .5; }
+.cues__locked { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+@media (max-width: 599px) { .console .ec-header__title > .ellipsis { display: none; } }
