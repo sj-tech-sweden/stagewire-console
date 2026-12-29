@@ -350,8 +350,11 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       if (failed && !unsaved) everyone({ type: 'say', text: "The show can't be saved. Is the disk full? Keep it with Save to a file. The lights go on" });
       unsaved = failed;
       if (unsaved && now - savedAt > SAVE_AGAIN) toSave = true;
+      // One thing that takes a while at a time, so that effects don't pause
+      let busy = false;
       if (toSave && (now - changed > SAVE_AFTER || now - savedAt > SAVE_ANYWAY)) {
         toSave = false;
+        busy = true;
         savedAt = now;
         io.save(JSON.stringify(engine.state.show));
       }
@@ -366,9 +369,9 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       feed.idle(now);
       if (screens.size) {
         const sync = { type: 'sync', at: now, beat: engine.beat() };
-        if (toSync && now - changed > SYNC_AFTER) {
+        if (toSync && !busy && now - changed > SYNC_AFTER) {
           toSync = false;
-          sync.digest = digestOf(engine.state);
+          sync.digest = digestOf(engine.state, io.digest && ((text) => io.digest(text)));
         }
         everyone(sync);
         everyone(lights());

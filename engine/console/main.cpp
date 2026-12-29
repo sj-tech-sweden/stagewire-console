@@ -461,6 +461,14 @@ public:
         status["unsaved"] = unsaved();
         return QJsonDocument(status).toJson(QJsonDocument::Compact);
     }
+    // The number of digest.js
+    Q_INVOKABLE double digest(const QString &text)
+    {
+        quint32 sum = 2166136261u;
+        for (const QChar c : text)
+            sum = (sum ^ c.unicode()) * 16777619u;
+        return sum;
+    }
     // What plays, for when the program stops by accident. Nothing when it is closed as it should be
     Q_INVOKABLE void savePlaying(const QString &playing)
     {
@@ -716,6 +724,17 @@ int main(int argc, char **argv)
     int last = 0;
     Door here(&app, page, {"127.0.0.1:" + port, "localhost:" + port}, false);
     std::unique_ptr<Door> outdoors; // for other devices, when someone switched that on. The rules decide who gets in.
+    // At once, so a hand on a fader does not wait, and one time for all that came in together
+    bool toShow = false;
+    auto showSoon = [&] {
+        if (toShow)
+            return;
+        toShow = true;
+        QTimer::singleShot(0, &app, [&] {
+            toShow = false;
+            lights.show(call("frame", {seconds()}));
+        });
+    };
     auto arrive = [&](QWebSocket *socket, bool outside_) {
         const int id = ++last;
         outside.screens[id] = socket;
@@ -723,7 +742,7 @@ int main(int argc, char **argv)
             limit(socket, 4096);
         QObject::connect(socket, &QWebSocket::textMessageReceived, &app, [&, id](const QString &text) {
             call("message", {id, text, seconds()});
-            lights.show(call("frame", {seconds()})); // at once, so a hand on a fader does not wait
+            showSoon();
         });
         QObject::connect(socket, &QWebSocket::disconnected, &app, [&, id, socket] {
             outside.screens.remove(id);
