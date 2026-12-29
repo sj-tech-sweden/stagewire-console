@@ -175,7 +175,7 @@ export function spread(show, place, count) {
 }
 
 // The commands that change the patch. Each one answers with a text when it could not do it.
-export function patchCommands({ state, remember, takeRig, now }) {
+export function patchCommands({ state, remember, takeRig, now, regroup }) {
   const get = (id) => state.show.fixtures.find((f) => f.id === id);
   const sort = () => state.show.fixtures.sort((a, b) => a.id - b.id);
 
@@ -270,7 +270,7 @@ export function patchCommands({ state, remember, takeRig, now }) {
       const problem = rig.fixtures.map((f) => badType(f.type)).find(Boolean);
       if (problem) return problem;
       remember();
-      takeRig(state, { rig, remove }, { keepType, giveType, placeKind, spread, dropFixtures, dropUnusedTypes, freeNumber, moveTruss });
+      regroup(() => takeRig(state, { rig, remove }, { keepType, giveType, placeKind, spread, dropFixtures, dropUnusedTypes, freeNumber, moveTruss }));
       sort();
     },
 
@@ -314,7 +314,7 @@ export function patchCommands({ state, remember, takeRig, now }) {
       if (name !== undefined && !name.trim()) return 'The group needs a name';
       remember();
       if (name !== undefined) group.name = name.trim();
-      if (fixtures) group.fixtures = [...new Set(fixtures)].filter(get);
+      if (fixtures) regroup(() => { group.fixtures = [...new Set(fixtures)].filter(get); });
     },
 
     // A new number follows into groups, presets, cues and the programmer.
@@ -328,6 +328,10 @@ export function patchCommands({ state, remember, takeRig, now }) {
       for (const g of [...state.show.groups, ...state.show.presets]) if (g.fixtures) g.fixtures = swap(g.fixtures);
       for (const run of Object.values(state.toggles)) run.ids = swap(run.ids);
       state.selection = swap(state.selection);
+      for (const via of [state.via, ...Object.values(state.toggles).map((run) => run.via ?? {})]) {
+        if (id in via) via[to] = via[id];
+        delete via[id];
+      }
       for (const values of everyValues()) {
         if (!(id in values)) continue;
         values[to] = values[id];

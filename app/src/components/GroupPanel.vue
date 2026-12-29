@@ -12,6 +12,10 @@
       <p class="note">{{ state.selection.length ? `${count(state.selection.length)} selected now.` : 'Or select them on the stage. This panel stays open on a big screen.' }}</p>
 
       <h3>In the group</h3>
+<<<<<<< HEAD
+      <p class="note">Cues and looks that were stored with this group change along. When its fixtures have different values there, such as positions, a new one gets none.</p>
+=======
+>>>>>>> origin/main
       <p v-if="!group.fixtures.length" class="note">Nothing yet.</p>
       <template v-else>
         <q-select v-if="group.fixtures.length > 1" outlined dense emit-value map-options label="Put them in order" :model-value="null" :options="ORDERS" @update:model-value="arrange" />
@@ -29,7 +33,11 @@
     </div>
     <template #actions>
       <q-btn flat no-caps color="negative" label="Delete" @click="confirmDelete(`group &quot;${group.name}&quot;`, () => run('remove', { kind: 'groups', id: group.id }))" />
+<<<<<<< HEAD
+      <q-btn flat no-caps color="primary" label="Select them" :disable="!group?.fixtures.length" @click="run('select', { ids: group.fixtures, mode: 'only', group: group.id })" />
+=======
       <q-btn flat no-caps color="primary" label="Select them" :disable="!group?.fixtures.length" @click="run('select', { ids: group.fixtures, mode: 'only' })" />
+>>>>>>> origin/main
       <q-btn no-caps color="primary" label="Done" @click="open = false" />
     </template>
   </ec-side-panel>
