@@ -6,7 +6,7 @@
     @wheel.prevent="set(modelValue - Math.sign($event.deltaY) * 2)" @keydown="keyed"
   >
     <span class="fader__track"><i :style="{ height: `${modelValue}%` }" /></span>
-    <span class="fader__cap" :style="{ bottom: `calc(${modelValue}% - ${(modelValue / 100) * 26}px)` }" />
+    <span class="fader__cap" :style="{ bottom: `calc(${modelValue}% - ${modelValue / 100} * var(--cap))` }" />
   </div>
 </template>
 
@@ -22,7 +22,7 @@ const grip = ref(null);
 function grab(event) {
   if (props.disabled || event.button) return;
   event.currentTarget.setPointerCapture(event.pointerId);
-  grip.value = { y: event.clientY, from: props.modelValue, height: event.currentTarget.clientHeight - 26 };
+  grip.value = { y: event.clientY, from: props.modelValue, height: event.currentTarget.clientHeight - event.currentTarget.lastElementChild.offsetHeight };
 }
 function drag(event) {
   if (grip.value) set(grip.value.from + ((grip.value.y - event.clientY) / grip.value.height) * 100);

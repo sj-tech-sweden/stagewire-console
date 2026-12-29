@@ -38,6 +38,7 @@ export const fadeOf = ref('colour'); // the kind that a tap on a fade time is fo
 export const choosing = ref(false); // picking the shape of a new effect
 export const naming = ref(''); // the kind of preset that is about to be saved
 export const patching = ref(false); // the patch is open
+export const devicesOpen = ref(false); // the other devices
 export const staging = ref(false); // the stage and its trusses are being set up
 export const lookOf = ref(null); // the look that was taken into the programmer to be changed
 export const arranging = ref(false); // dragging moves fixtures instead of picking them

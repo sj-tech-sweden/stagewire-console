@@ -18,6 +18,9 @@
 - **Cells** (`app/src/engine/cells.js`): a type has `pixels`, and only when it needs them `grid` (how they sit) and `cells`
   (which channel is for which). A fixture has a copy of `pixels` and `grid`; `spotOf` says where one is as it hangs.
   `app/src/qxf.js` reads and writes QLC+'s files, and `engine/make-library.js` makes the library with the same code.
+- **Other devices** (`app/src/engine/remote.js`, `engine/console/door.h`): the console listens on this computer only, and on one network when
+  someone switched that on. `host.js` decides per message what a device may do (`may`), and it counts as outside until its connection is gone.
+  A new command for the executors goes in `PLAYBACK`. A command with a button that can be held goes in `HOLDS`.
 - **StageWire is optional.** Everything about the rig can be made and changed in the console (`app/src/engine/patch.js`).
 - **Timecode** (`app/src/engine/timecode.js`) is a hand that presses buttons: it runs ordinary commands, in the engine
   only. Times are seconds; frames are only how they are written. `engine/console/ltc.h` reads the sound.

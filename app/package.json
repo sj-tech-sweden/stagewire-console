@@ -13,6 +13,7 @@
     "@quasar/extras": "^2.0.0",
     "@sj-tech-sweden/ui": "^0.12.0",
     "quasar": "^2.24.0",
+    "uqr": "^0.1.3",
     "vue": "^3.5.11"
   },
   "devDependencies": {
