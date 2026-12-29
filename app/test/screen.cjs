@@ -423,6 +423,13 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await page.waitForTimeout(100);
     assert.equal(await page.locator('.mark').count(), 20);
 
+    // StageWire needs the program; the page to click around in says so
+    await press(page.getByRole('button', { name: 'More' }));
+    await press(page.locator('.q-menu .q-item', { hasText: 'StageWire' }));
+    await page.getByText('It can’t reach StageWire', { exact: false }).waitFor();
+    await press(page.getByRole('button', { name: 'Close' }));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+
     if (name === 'desktop') {
       await page.getByRole('button', { name: 'More' }).click();
       await page.getByText('Light', { exact: true }).click();

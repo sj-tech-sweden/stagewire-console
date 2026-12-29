@@ -16,6 +16,9 @@
   changes them all. Effects also keep the place of the fixture in the row, in pixels too (`placesOf`).
 - **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).
 - **StageWire is optional.** Everything about the rig can be made and changed in the console (`app/src/engine/patch.js`).
+- **The connection to StageWire** lives in the engine (`app/src/engine/stagewire.js`, `engine/console/web.h`), so the key
+  never reaches the screen. The screen reads the job (`app/src/stagewire.js`) and `sync.js` decides what comes in:
+  a fixture keeps `sw.was`, what StageWire last said, and only what changed there since is taken over.
 - **Layouts** are split trees (`app/src/layout.js`): windows can't overlap or leave holes. They are kept
   per computer, apart from the show.
 - **Executors** 1 to 16 have a fader; from 101 on they are one button (`isKey` in `desk.js`).

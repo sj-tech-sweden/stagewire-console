@@ -4,7 +4,10 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const dgram = require('node:dgram');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -58,11 +61,54 @@ const plugIn = async () => {
 const pullOut = () => (fakeMidi ? device.kill() : program.stdin.write(`-${TOUCH}\n`));
 const play = (...bytes) => (fakeMidi ? device.stdin.write(`${bytes.join(' ')}\n`) : program.stdin.write(`${TOUCH}: ${bytes.join(' ')}\n`));
 
+// A StageWire with one job, that has what the console asks for (the real one is tested by hand)
+const stagewire = { allowed: false, asked: [], heard: [] };
+const token = { access_token: 'short', refresh_token: 'long', user: { full_name: 'Kim', email: 'kim@example.com', role: 'manager' } };
+const job = { id: 'job1', title: 'Gala', stage_width_cm: 1000, stage_height_cm: 600 };
+const fixture = (n) => ({ id: `d${n}`, kind: 'fixture', name: `Rig par ${n}`, attributes: { fixture_id: `f${n}`, fixture_position: n, universe: 4, dmx_address: n * 4 - 3, fixture_type_id: 't', fixture_mode_id: 'm' } });
+const web = http.createServer((request, response) => {
+  const page = request.url.replace('/api/v1', '').split('?')[0];
+  stagewire.asked.push(`${request.method} ${page}`);
+  const signedIn = request.headers.authorization === 'Bearer short';
+  const [status, body] = {
+    '/env-config.js': [200, 'window.__APP_CONFIG__ = {}'],
+    '/auth/devices/start': [200, { device_code: 'secret', user_code: 'BCDF-GHJK', path: '/connect?code=BCDF-GHJK' }],
+    '/auth/devices/collect': stagewire.allowed ? [200, token] : [202, ''],
+    '/auth/refresh': request.headers['x-refresh-token'] === 'long' ? [200, token] : [401, {}],
+    '/jobs': [200, [job]], '/jobs/job1': [200, job], '/jobs/job1/graph': [200, { devices: [1, 2, 3].map(fixture), edges: [] }],
+    '/jobs/job1/fixture-types': [200, [{ id: 't', name: 'Gala par', manufacturer: '', modes: [{ id: 'm', name: '', footprint: 4, visual: { channels: ['dimmer', 'red', 'green', 'blue'].map((attribute, i) => ({ offset: i + 1, attribute })) } }] }]],
+  }[page] ?? [404, {}];
+  response.writeHead(page.startsWith('/jobs') && !signedIn ? 401 : status);
+  response.end(typeof body === 'string' ? body : JSON.stringify(body));
+});
+web.on('upgrade', (request, socket) => {
+  socket.on('error', () => {});
+  if (request.url !== '/api/v1/ws/jobs/job1?token=short') return socket.destroy();
+  const key = crypto.createHash('sha1').update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`);
+  stagewire.say = (message) => { const text = Buffer.from(JSON.stringify(message)); socket.write(Buffer.concat([Buffer.from([0x81, text.length]), text])); }; // up to 125 bytes
+  let rest = Buffer.alloc(0);
+  socket.on('data', (data) => {
+    rest = Buffer.concat([rest, data]);
+    for (;;) {
+      if (rest.length < 8) return;
+      const short = rest[1] & 127;
+      const [length, from] = short === 126 ? [rest.readUInt16BE(2), 4] : [short, 2];
+      if (rest.length < from + 4 + length) return;
+      const mask = rest.subarray(from, from + 4);
+      const text = Buffer.from(rest.subarray(from + 4, from + 4 + length).map((byte, i) => byte ^ mask[i % 4]));
+      if ((rest[0] & 15) === 1) stagewire.heard.push(JSON.parse(text));
+      rest = rest.subarray(from + 4 + length);
+    }
+  });
+});
+
 let program;
 const start = async () => {
   program = spawn(binary, ['--port', PORT, '--app', app, '--data', data, '--times', ...(fakeMidi ? [] : ['--pretend-midi'])], { stdio: ['pipe', 'pipe', 'inherit'] });
   if (!fakeMidi) hear(program);
   await new Promise((done, fail) => { program.stdout.once('data', done); program.once('exit', (code) => fail(new Error(`the console stopped with code ${code}`))); });
+  program.on('exit', (code, signal) => console.error(`FAIL  the console program stopped by itself, with code ${code ?? signal}`));
 };
 
 (async () => {
@@ -238,14 +284,18 @@ const start = async () => {
   page.evaluate(() => { const end = performance.now() + 3000; while (performance.now() < end); }).catch(() => {});
   await wait(300);
   times.length = 0;
+  // How long this computer kept us waiting: then packets are read late, however well they were sent
+  let held = 0, last = performance.now();
+  const watching = setInterval(() => { const t = performance.now(); held = Math.max(held, t - last - 5); last = t; }, 5);
   const pans = new Set();
   for (let i = 0; i < 40; i++) { await wait(50); pans.add(levels.sacn[2][14]); }
   assert.ok(pans.size > 10, 'the effect stopped with the screen');
   await page.close();
   await wait(2000);
+  clearInterval(watching);
   const gaps = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b);
   assert.ok(gaps.length > (judged ? 180 : 40), `${gaps.length} frames in 4 seconds`);
-  assert.ok(!judged || gaps.at(-1) < 60, `the longest gap was ${gaps.at(-1)} ms`);
+  assert.ok(!judged || gaps.at(-1) - held < 60, `the longest gap was ${gaps.at(-1)} ms, and this computer stood still for ${held} ms`);
   console.log(`PASS  lights go on without a screen: ${gaps.length} frames, gap usually ${gaps[gaps.length >> 1].toFixed(1)} ms, longest ${gaps.at(-1).toFixed(1)} ms`);
 
   // Everything is there after a restart, and it goes on sending
@@ -276,6 +326,48 @@ const start = async () => {
   await until(() => levels.artnet[1]?.[1], 255);
   console.log('PASS  it comes back after a crash, and Art-Net works too');
 
+  // StageWire: signing in, the rig, and light for its 3D view
+  await new Promise((done) => web.listen(0, '127.0.0.1', done));
+  const openMenu = async () => {
+    await again.getByRole('button', { name: 'More' }).click();
+    await again.locator('.q-menu .q-item', { hasText: 'StageWire' }).click();
+  };
+  await openMenu();
+  // A secure connection begins: Qt has what it needs for that in this folder
+  let hello;
+  const secure = net.createServer((socket) => { socket.on('error', () => {}); socket.once('data', (data) => { hello = data[0]; socket.destroy(); }); });
+  await new Promise((done) => secure.listen(0, '127.0.0.1', done));
+  await again.getByLabel('Address of StageWire').fill(`https://127.0.0.1:${secure.address().port}`);
+  await again.getByRole('button', { name: 'Connect', exact: true }).click();
+  await again.locator('.q-dialog .problem', { hasText: 'can’t be reached' }).waitFor();
+  assert.equal(hello, 22, `no secure connection: ${await again.locator('.q-dialog .problem').innerText()}`);
+  secure.close();
+  await again.getByLabel('Address of StageWire').fill(`127.0.0.1:${web.address().port}`);
+  await again.getByRole('button', { name: 'Connect', exact: true }).click();
+  await again.getByText('BCDF-GHJK', { exact: true }).waitFor();
+  stagewire.allowed = true;
+  await again.getByText(/as Kim/).waitFor();
+  await again.getByRole('combobox', { name: 'Job' }).click();
+  await again.locator('.q-menu .q-item', { hasText: 'Gala' }).click();
+  await again.getByRole('button', { name: 'Bring in the rig' }).click();
+  await again.getByText('The rig here is the same as in StageWire').waitFor();
+  if (shots) await again.screenshot({ path: `${shots}/console-stagewire.png` });
+  await again.getByRole('button', { name: 'Close' }).click();
+  await again.locator('.q-dialog').waitFor({ state: 'detached' });
+  await until(() => stagewire.heard[0]?.type, 'lighting.console.hello');
+  await wait(200);
+  assert.equal(stagewire.heard.length, 1, 'nobody looks yet');
+  stagewire.say({ type: 'lighting.console.wanted', payload: { seconds: 25 } });
+  await until(() => stagewire.heard.some((m) => m.payload.universe === 4 && m.payload.levels?.length === 512), true);
+  // The new pars got the first free numbers
+  const number = await again.locator('.mark').evaluateAll((marks) => marks.map((m) => Number(m.dataset.id)).sort((a, b) => a - b).find((id) => id > 8));
+  await type(again, `${number} at full`);
+  await until(() => levels.artnet[3]?.[0], 255);
+  await until(() => stagewire.heard.some((m) => m.payload.changes?.some(([channel, value]) => m.payload.universe === 4 && channel === 1 && value === 255)), true);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(data, 'stagewire.json')).mode & 0o777, 0o600, 'only this user may read the key');
+  await until(() => fs.readFileSync(path.join(data, 'show.json'), 'utf8').includes('Rig par 1'), true); // saved when it is quiet for a moment
+  console.log('PASS  StageWire: signing in, the rig of a job, and light for its 3D view');
+
   // The screen says so when the engine is gone
   program.removeAllListeners('exit');
   program.kill('SIGKILL');
@@ -283,7 +375,7 @@ const start = async () => {
   await type(again, '101 at 10');
   await until(async () => /does not answer/.test(await again.locator('.command__message').innerText()), true);
   await start();
-  await again.getByRole('button', { name: /Art-Net, 3/ }).waitFor();
+  await again.getByRole('button', { name: /Art-Net, 4/ }).waitFor();
   console.log('PASS  the screen says when the engine is gone, and finds it again');
   await browser.close();
   assert.deepEqual(problems, []);

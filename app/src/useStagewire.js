@@ -1,0 +1,61 @@
+// StageWire on the screen: the jobs to choose from, the rig of the job of this show, and what
+// taking it would change. The engine does the talking (engine/stagewire.js).
+
+import { computed, ref, shallowRef, watch } from 'vue';
+import { isEmpty, planRig } from './engine/sync.js';
+import { askStagewire, fromStagewire, stagewire } from './link.js';
+import { isBlank, rigFrom } from './stagewire.js';
+import { state } from './useConsole.js';
+
+export const jobs = shallowRef(null); // null until they came
+export const rig = shallowRef(null);
+export const asking = ref(''); // 'jobs' or 'rig' while StageWire is asked
+export const trouble = ref(''); // what went wrong with that
+
+export const job = computed(() => state.show.stagewire ?? null);
+export const connected = computed(() => stagewire.value?.step === 'on');
+
+export function askJobs() {
+  if (!connected.value) return;
+  asking.value = 'jobs';
+  trouble.value = '';
+  askStagewire('jobs');
+}
+export function askRig() {
+  if (!connected.value || !job.value) return;
+  asking.value = 'rig';
+  trouble.value = '';
+  askStagewire('rig', { job: job.value.id });
+}
+
+export const plan = computed(() => (rig.value && rig.value.job.id === job.value?.id ? planRig(state.show, rig.value) : null));
+// Nothing of this job is here yet
+export const first = computed(() => !state.show.fixtures.some((f) => rig.value?.fixtures.some((r) => r.sw === f.sw?.id)));
+export const news = computed(() => !!plan.value && !isEmpty(plan.value)); // something to take
+export const blank = computed(() => {
+  if (!plan.value) return 0;
+  return [...plan.value.add, ...plan.value.change.filter((c) => c.what.includes('type')).map((c) => c.from)].filter(isBlank).length;
+});
+
+let soon;
+watch(fromStagewire, (message) => {
+  if (message.type === 'swJobs') jobs.value = message.jobs;
+  else if (message.type === 'swRig') {
+    if (message.job.id === job.value?.id) rig.value = rigFrom(message);
+  } else if (message.type === 'swProblem') trouble.value = message.text;
+  else {
+    // Somebody is working on it, so wait until they pause
+    clearTimeout(soon);
+    soon = setTimeout(askRig, 1500);
+    return;
+  }
+  asking.value = '';
+});
+watch(() => [connected.value, job.value?.id], ([on, id], [, before]) => {
+  if (id !== before) rig.value = null;
+  if (on) askRig();
+  else {
+    jobs.value = null;
+    asking.value = '';
+  }
+});

@@ -12,6 +12,10 @@ export const lights = ref(null); // what the outputs do, from the engine
 export const midi = ref([]); // the MIDI controllers that the engine knows
 export const moved = ref(null); // the control on one of them that was used last
 
+export const stagewire = ref(null); // the connection to StageWire, as the engine sees it
+export const askStagewire = (what, more = {}) => socket?.send(JSON.stringify({ type: 'stagewire', do: what, ...more }));
+export const fromStagewire = ref(null); // the last answer: swJobs, swRig, swProblem or swChanged
+
 export const GONE = 'The engine does not answer. The lights stay as they are';
 
 let ahead = 0; // how much further the engine's clock is than this page's
@@ -65,6 +69,11 @@ export function connect(engine, changed, say) {
     midi({ devices }) { midi.value = devices; },
     moved({ name, key }) { moved.value = { name, key }; },
     say({ text }) { say(text, true); },
+    stagewire({ type, ...now_ }) { stagewire.value = now_; },
+    swJobs(message) { fromStagewire.value = message; },
+    swRig(message) { fromStagewire.value = message; },
+    swProblem(message) { fromStagewire.value = message; },
+    swChanged(message) { fromStagewire.value = { ...message }; },
   };
 
   function open() {

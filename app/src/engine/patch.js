@@ -149,7 +149,7 @@ export function spread(show, place, count) {
 }
 
 // The commands that change the patch. Each one answers with a text when it could not do it.
-export function patchCommands({ state, remember }) {
+export function patchCommands({ state, remember, takeRig }) {
   const get = (id) => state.show.fixtures.find((f) => f.id === id);
   const sort = () => state.show.fixtures.sort((a, b) => a.id - b.id);
 
@@ -187,6 +187,29 @@ export function patchCommands({ state, remember }) {
     return '';
   }
 
+  function dropFixtures(ids) {
+    const gone = new Set(ids);
+    state.show.fixtures = state.show.fixtures.filter((f) => !gone.has(f.id));
+    for (const g of [...state.show.groups, ...state.show.presets]) if (g.fixtures) g.fixtures = g.fixtures.filter((id) => !gone.has(id));
+    for (const run of Object.values(state.toggles)) run.ids = run.ids.filter((id) => !gone.has(id));
+    state.selection = state.selection.filter((id) => !gone.has(id));
+    for (const values of everyValues()) for (const id of ids) delete values[id];
+  }
+  const placeKind = (f) => { f.kind = kindOf(f.attrs, f.pos); };
+  // What hangs on it moves along.
+  function moveTruss(old, next) {
+    const hanging = state.show.fixtures.filter((f) => f.place === old.name);
+    const by = [next.x - old.x, next.y - old.y, next.tower ? 0 : next.z - old.z];
+    const other = next.tower !== old.tower;
+    Object.assign(old, next);
+    const spots = other ? spread({ fixtures: [] }, old, hanging.length) : hanging.map((f) => f.pos.map((at, i) => Math.round((at + by[i]) * 10) / 10));
+    hanging.forEach((f, i) => {
+      Object.assign(f, { place: old.name, pos: spots[i] });
+      if (old.tower) f.pos[2] = Math.min(f.pos[2], old.z);
+      placeKind(f);
+    });
+  }
+
   // Everything that names a fixture by its number, for renumbering and deleting.
   function everyValues() {
     return [state.programmer, ...state.show.presets.map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values)),
@@ -194,6 +217,21 @@ export function patchCommands({ state, remember }) {
   }
 
   return {
+    // The job in StageWire that this show belongs to: { id, title }, or nothing.
+    stagewireJob({ job }) {
+      remember();
+      if (job) state.show.stagewire = { id: job.id, title: job.title };
+      else delete state.show.stagewire;
+    },
+    // The rig of that job. `remove` takes away what is not in it (sync.js).
+    takeRig({ rig, remove }) {
+      const problem = rig.fixtures.map((f) => badType(f.type)).find(Boolean);
+      if (problem) return problem;
+      remember();
+      takeRig(state, { rig, remove }, { keepType, giveType, placeKind, spread, dropFixtures, dropUnusedTypes, freeNumber, moveTruss });
+      sort();
+    },
+
     patchAdd({ type, count = 1, first, name = '', universe, address, place, group }) {
       const size = type?.channels?.length;
       const problem = badType(type) || (address ? badAddress(universe, address, size) : '');
@@ -331,16 +369,7 @@ export function patchCommands({ state, remember }) {
         stage.trusses.push({ ...next, id: Math.max(0, ...stage.trusses.map((t) => t.id)) + 1 });
         return;
       }
-      const hanging = state.show.fixtures.filter((f) => f.place === old.name);
-      const by = [next.x - old.x, next.y - old.y, next.tower ? 0 : next.z - old.z];
-      const other = next.tower !== old.tower;
-      Object.assign(old, next);
-      const spots = other ? spread({ fixtures: [] }, old, hanging.length) : hanging.map((f) => f.pos.map((at, i) => Math.round((at + by[i]) * 10) / 10));
-      hanging.forEach((f, i) => {
-        Object.assign(f, { place: old.name, pos: spots[i] });
-        if (old.tower) f.pos[2] = Math.min(f.pos[2], old.z);
-        f.kind = kindOf(f.attrs, f.pos);
-      });
+      moveTruss(old, next);
     },
     // The fixtures stay where they are
     trussRemove({ id }) {
@@ -360,12 +389,7 @@ export function patchCommands({ state, remember }) {
 
     patchRemove({ ids }) {
       remember();
-      const gone = new Set(ids);
-      state.show.fixtures = state.show.fixtures.filter((f) => !gone.has(f.id));
-      for (const g of [...state.show.groups, ...state.show.presets]) if (g.fixtures) g.fixtures = g.fixtures.filter((id) => !gone.has(id));
-      for (const run of Object.values(state.toggles)) run.ids = run.ids.filter((id) => !gone.has(id));
-      state.selection = state.selection.filter((id) => !gone.has(id));
-      for (const values of everyValues()) for (const id of ids) delete values[id];
+      dropFixtures(ids);
       dropUnusedTypes();
     },
   };

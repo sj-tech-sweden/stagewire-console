@@ -1,9 +1,11 @@
 // Fixture types to choose from, made from QLC+'s library by engine/make_library.py.
 import { typeName } from './engine/patch.js';
-import rows from './library.json';
+import rows from './library.json' with { type: 'json' };
 
 // Search options for every fixture. The value is its row.
 export const libraryOptions = rows.map(([maker, model, kind], value) => ({ label: typeName({ maker, model }), caption: kind, value }));
+
+export const libraryRow = (row) => ({ maker: rows[row][0], model: rows[row][1] });
 
 // Its modes, as types that the patch can take
 export const libraryModes = (row) => {
