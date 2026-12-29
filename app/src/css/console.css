@@ -13,6 +13,10 @@
 }
 body.body--light .console { --lc-effect: #6d3fc4; }
 body { overscroll-behavior: none; }
+/* Two fingers work two things. They never zoom the page, which would let go of every key that is held */
+html, body, .q-dialog, .q-menu { touch-action: pan-x pan-y; }
+.cell--hold, .exec__keys .key--flash, .exec__keys .key--swap, .exec__keys .key--temp { touch-action: none !important; }
+@media (min-width: 900px) { .command, .exec, .page-keys { touch-action: none; } }
 
 .console button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
 .console button:disabled { cursor: default; opacity: 0.38; }

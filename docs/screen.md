@@ -2,7 +2,7 @@
 
 **In this guide:** [The parts](#the-parts) · [What the colours mean](#what-the-colours-mean) · [Layouts](#layouts) ·
 [Make your own layout](#make-your-own-layout) · [More screens](#more-screens) · [On a phone](#on-a-phone) ·
-[Keys on the keyboard](#keys-on-the-keyboard)
+[On a touch screen](#on-a-touch-screen) · [Keys on the keyboard](#keys-on-the-keyboard)
 
 ## The parts
 
@@ -77,6 +77,13 @@ show.
 
 On a narrow screen the stage stays on top, and the parts under it are behind tabs. How to connect a phone is in
 [Phones, tablets and other computers](controllers.md#phones-tablets-and-other-computers).
+
+## On a touch screen
+
+- Every finger works by itself: move several faders or values at once, and press keys while you hold a flash.
+- A fader moves with your finger from where it is. It never jumps to where you touch it.
+- One finger scrolls a list. Two fingers never zoom the screen, so they can't let go of a key by mistake.
+- Hold a group or a preset for its menu.
 
 ## Keys on the keyboard
 

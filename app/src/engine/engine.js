@@ -34,6 +34,7 @@ const within = (value, min, max) => {
 export const PAGE_SIZE = 8;
 export const KEYS_ON_PAGE = 16;
 export const pagesOf = (show) => Math.ceil(show.executors.filter((e) => !isKey(e)).length / PAGE_SIZE);
+const TOGETHER = 0.25; // seconds between two things that are turned at the same time
 const TURN = 1.5; // seconds without turning, and the next turn is a step of its own
 const UNDO_STEPS = 40;
 // What a colour means for these when it says nothing about them
@@ -456,12 +457,16 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     countSteps();
   }
   // Turning a value is one step for as long as the same hand goes on with the same fixtures
-  let turned = null; // { what, step, at }
-  function rememberTurn(what_) {
-    const what = `${what_} ${state.blind} ${state.selection}`;
-    if (turned?.what !== what || turned.step !== state.past.at(-1)?.id || now() - turned.at > TURN) {
+  let turned = null; // { what, step, at }, where `what` is a list: two hands can turn two things at once
+  function rememberTurn(what) {
+    const on = `${state.blind} ${state.selection}`;
+    const passed = turned && turned.on === on && turned.step === state.past.at(-1)?.id ? now() - turned.at : Infinity;
+    if (passed <= TOGETHER && !turned.what.includes(what)) {
+      turned.what.push(what);
+      state.past.at(-1).text = state.past.at(-1).text.replace(/^turned .+ of /, 'turned values of ');
+    } else if (passed > TURN || !turned.what.includes(what)) {
       remember();
-      turned = { what, step: state.stepNo };
+      turned = { what: [what], on, step: state.stepNo };
     }
     turned.at = now();
   }
