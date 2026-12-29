@@ -107,6 +107,31 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await press(page.getByRole('button', { name: 'Cancel' }));
     assert.equal(await page.locator('.blind').count(), 0);
 
+    // locked: a cue still runs, and nothing begins that would change the show. A tap does not unlock it
+    const lock = page.getByRole('button', { name: 'Lock the show' });
+    await press(lock);
+    await press(page.getByRole('button', { name: 'Store', exact: true }));
+    assert.match(await page.locator('.command__message').innerText(), /show is locked/);
+    assert.equal(await page.locator('.is-armed').count(), 0);
+    await shot('4-locked');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the header still fits');
+    await press(page.locator('.exec').nth(0).getByRole('button', { name: /^Set up/ }));
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator('.q-dialog').count(), 0);
+    await part('Presets');
+    await press(page.locator('.presets [role=tab]', { hasText: 'Effects' }));
+    await press(page.locator('.presets .cell').nth(1));
+    assert.doesNotMatch(await page.locator('.command__message').innerText(), /locked/);
+    await press(page.locator('.presets [role=tab]', { hasText: 'Colour' }));
+    await part('Faders');
+    await press(lock);
+    assert.equal(await lock.getAttribute('aria-pressed'), 'true');
+    await lock.dispatchEvent('pointerdown', { button: 0 });
+    await page.waitForTimeout(1200);
+    await lock.dispatchEvent('pointerup');
+    await lock.dispatchEvent('click');
+    assert.equal(await lock.getAttribute('aria-pressed'), 'false');
+
     // a priority shows on the executor
     await press(page.locator('.exec').nth(0).getByRole('button', { name: /^Set up/ }));
     await press(page.getByRole('combobox', { name: 'Priority' }));

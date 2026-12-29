@@ -1,14 +1,15 @@
 <template>
   <ec-side-panel v-model="open" :title="exec?.name ?? ''" subtitle="Cue list" close-label="Close" beside>
+    <p v-if="shut" class="note cues__locked"><q-icon name="lock" size="18px" />{{ state.locked ? LOCKED : `Executor ${exec.id} is locked` }}</p>
     <ol class="cues">
       <li v-for="(cue, i) in exec?.cues ?? []" :key="i" :class="{ 'is-running': i === current }">
         <button type="button" class="key key--go" :aria-label="`Go to cue ${cue.no}`" @click="run('goto', { exec: exec.id, cue: i })"><q-icon name="play_arrow" size="22px" /></button>
         <span class="cues__no">{{ cue.no }}</span>
-        <q-input dense borderless :model-value="cue.name" :aria-label="`Name of cue ${cue.no}`" debounce="400" @update:model-value="(name) => run('editCue', { exec: exec.id, cue: i, name })" />
-        <q-input dense borderless type="number" min="0" step="0.5" class="cues__fade" :model-value="cue.fade.beats ?? cue.fade" :aria-label="`Fade time of cue ${cue.no}`" debounce="400" @update:model-value="(fade) => run('editCue', { exec: exec.id, cue: i, fade: typeof cue.fade === 'number' ? Number(fade) || 0 : { beats: Number(fade) || 0 } })" />
-        <button type="button" class="key cues__unit" :aria-label="`Fade of cue ${cue.no} in ${typeof cue.fade === 'number' ? 'seconds' : 'beats'}, change`" @click="run('editCue', { exec: exec.id, cue: i, fade: inOther(cue.fade, state.bpm) })">{{ typeof cue.fade === 'number' ? 's' : 'beats' }}</button>
-        <q-btn flat dense round icon="edit" class="ec-tap" :aria-label="`Change what is in cue ${cue.no}`" title="Change what is in it, without the lights" @click="change(i)" />
-        <q-btn flat dense round icon="delete_outline" class="ec-tap" :aria-label="`Delete cue ${cue.no}`" @click="confirmDelete(`cue ${cue.no}`, () => removeCue(i))" />
+        <q-input dense borderless :readonly="shut" :model-value="cue.name" :aria-label="`Name of cue ${cue.no}`" debounce="400" @update:model-value="(name) => run('editCue', { exec: exec.id, cue: i, name })" />
+        <q-input dense borderless :readonly="shut" type="number" min="0" step="0.5" class="cues__fade" :model-value="cue.fade.beats ?? cue.fade" :aria-label="`Fade time of cue ${cue.no}`" debounce="400" @update:model-value="(fade) => run('editCue', { exec: exec.id, cue: i, fade: typeof cue.fade === 'number' ? Number(fade) || 0 : { beats: Number(fade) || 0 } })" />
+        <button type="button" class="key cues__unit" :disabled="shut" :aria-label="`Fade of cue ${cue.no} in ${typeof cue.fade === 'number' ? 'seconds' : 'beats'}, change`" @click="run('editCue', { exec: exec.id, cue: i, fade: inOther(cue.fade, state.bpm) })">{{ typeof cue.fade === 'number' ? 's' : 'beats' }}</button>
+        <q-btn flat dense round icon="edit" class="ec-tap" :disable="shut" :aria-label="`Change what is in cue ${cue.no}`" title="Change what is in it, without the lights" @click="change(i)" />
+        <q-btn flat dense round icon="delete_outline" class="ec-tap" :disable="shut" :aria-label="`Delete cue ${cue.no}`" @click="confirmDelete(`cue ${cue.no}`, () => removeCue(i))" />
       </li>
     </ol>
     <template #actions>
@@ -22,11 +23,13 @@
 <script setup>
 import { computed } from 'vue';
 import EcSidePanel from '@sj-tech-sweden/ui/vue/EcSidePanel.vue';
+import { LOCKED } from '../engine/lock.js';
 import { inOther } from '../engine/time.js';
 import { confirmDelete, cuesOf, run, setupOf, state } from '../useConsole.js';
 
 const open = computed({ get: () => cuesOf.value !== null, set: (value) => { if (!value) cuesOf.value = null; } });
 const exec = computed(() => state.show.executors.find((e) => e.id === cuesOf.value));
+const shut = computed(() => state.locked || !!exec.value?.locked);
 const current = computed(() => {
   const running = state.running[cuesOf.value];
   return running && !running.off ? running.cue : -1;

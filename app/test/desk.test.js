@@ -667,3 +667,43 @@ test('a cue is changed in blind, shown by itself', () => {
   run('undo');
   assert.equal(JSON.stringify(exec(2).cues[1].values), was);
 });
+
+test('a locked show plays and takes values, and nothing in it changes', () => {
+  const { run, state, look, preset, wait } = setup();
+  run('nameShow', { name: 'Friday' });
+  run('lock', { on: true });
+  assert.equal(state.canUndo, false);
+  const before = JSON.stringify(state.show);
+  assert.equal(run('select', { ids: [1], mode: 'only' }), undefined);
+  assert.equal(run('pressPreset', { id: preset('colour', 'Red').id }), undefined);
+  run('set', { attr: 'dim', value: 40 });
+  run('go', { exec: 1 });
+  run('blind');
+  run('blind', { on: false, keep: true, time: 0 });
+  wait(1);
+  assert.equal(look(1).dim, 40);
+  for (const [command, args] of [['storeCue', { exec: 1 }], ['storePreset', { type: 'colour', name: 'X' }], ['remove', { kind: 'groups', id: 1 }], ['patchRemove', { ids: [1] }], ['openShow', { show: {} }], ['changeCue', { exec: 1, cue: 0 }], ['setExec', { exec: 1, name: 'X' }], ['nameShow', { name: 'X' }], ['storeEvent', { at: 1 }]]) {
+    assert.match(run(command, args), /locked/, command);
+  }
+  for (let i = 0; i < 100 && state.canUndo; i++) run('undo');
+  run('undo');
+  assert.equal(JSON.stringify(state.show), before);
+  run('lock', { on: false });
+  assert.equal(state.canUndo, true);
+  run('undo');
+  assert.notEqual(state.show.name, 'Friday');
+});
+
+test('one executor can be locked by itself', () => {
+  const { run, exec } = setup();
+  run('setExec', { exec: 1, locked: true });
+  const before = JSON.stringify(exec(1));
+  for (const [command, args] of [['storeCue', { exec: 1 }], ['setExec', { exec: 1, name: 'X' }], ['setExec', { exec: 1, name: 'X', locked: false }], ['remove', { kind: 'executors', id: 1 }], ['removeCue', { exec: 1, cue: 0 }]]) {
+    assert.equal(run(command, args), 'Executor 1 is locked', command);
+  }
+  assert.equal(JSON.stringify(exec(1)), before);
+  assert.equal(run('go', { exec: 1 }), undefined);
+  assert.equal(run('setExec', { exec: 2, name: 'Other' }), undefined);
+  run('setExec', { exec: 1, locked: false });
+  assert.equal(run('setExec', { exec: 1, name: 'X' }), undefined);
+});

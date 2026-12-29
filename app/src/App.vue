@@ -1,6 +1,6 @@
 <template>
   <pair-screen v-if="door.step !== 'in'" />
-  <q-layout v-else view="hHh lpr fFf" class="console" :class="{ 'is-armed': armed, 'is-deleting': armed === 'delete', 'is-cut-off': cutOff, 'is-blind': state.blind && !only }">
+  <q-layout v-else view="hHh lpr fFf" class="console" :class="{ 'is-armed': armed, 'is-deleting': armed === 'delete', 'is-cut-off': cutOff, 'is-blind': state.blind && !only, 'is-locked': state.locked }">
     <ec-header title="Console" :logo="logo">
       <template #title>
         <ec-status-chip class="chip-show" :label="state.show.name" tone="info" />
@@ -11,6 +11,7 @@
       <button v-if="isUsed" type="button" class="chip-lights chip-time" aria-haspopup="dialog" :title="condition.text" @click="timecodeOpen = true"><ec-status-chip :label="timecode.armed ? label : `${label} disarmed`" :tone="condition.tone" /></button>
       <layout-tabs v-if="wide && !only" />
       <q-btn v-if="wide && !only" flat dense no-caps class="patch-button" icon="cable" label="Patch" @click="patching = true" />
+      <lock-key v-if="!only" />
       <q-btn flat dense no-caps class="bpm" aria-label="Tap tempo" @click="run('tap')">
         <q-icon name="touch_app" size="20px" /><b>{{ state.bpm }}</b><span class="gt-xs">BPM</span>
       </q-btn>
@@ -99,6 +100,7 @@ import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import EcThemeOptions from '@sj-tech-sweden/ui/vue/EcThemeOptions.vue';
 import logo from '@sj-tech-sweden/ui/assets/logo-mark.svg';
 import BlindBar from './components/BlindBar.vue';
+import LockKey from './components/LockKey.vue';
 import KeyWindow from './components/KeyWindow.vue';
 import StageSetup from './components/StageSetup.vue';
 import StagePanel from './components/StagePanel.vue';
