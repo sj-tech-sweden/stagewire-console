@@ -169,6 +169,10 @@ A fixture that is not there can be made in the patch, and one that is wrong can 
 - Choose several channels at once to say what they do, which cell they belong to and what their values mean.
 - **Try it** sends what you see to one real fixture, cell by cell or a channel at a time. It stops when the
   editor closes, in a blackout, and when the screen is lost.
+- **My fixtures** in the menu holds the ones you made, on this computer and for every show. The fixture editor
+  keeps a fixture there too, unless you say no. A show has its own copy.
+- With StageWire connected, **Send to StageWire** puts a fixture in the fixture library there, for planning in every
+  job. Fixtures that others sent can be fetched to this console.
 - QLC+ fixture files (`.qxf`) can be opened and saved, with all their modes. The console says what it left out.
 
 Pan, tilt and dimmers can have a fine channel. Colour wheels, prisms, focus and macros are patched and stay on one value.

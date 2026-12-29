@@ -42,6 +42,7 @@ export const devicesOpen = ref(false); // the other devices
 export const staging = ref(false); // the stage and its trusses are being set up
 export const lookOf = ref(null); // the look that was taken into the programmer to be changed
 export const arranging = ref(false); // dragging moves fixtures instead of picking them
+export const fixturesOpen = ref(false); // My fixtures
 export const lightsOpen = ref(false); // where the DMX goes
 export const midiOpen = ref(false); // the MIDI controllers
 export const stagewireOpen = ref(false); // the job in StageWire
@@ -91,12 +92,10 @@ export function ask(title, label, initial, done) {
     .onOk((name) => done(String(name).trim()));
 }
 
-export function confirmDelete(what, done, text = 'You can undo this.') {
-  Dialog.create({
-    component: EcConfirmDialog,
-    componentProps: { title: `Delete ${what}?`, message: text, okLabel: 'Delete', cancelLabel: 'Cancel', danger: true },
-  }).onOk(done);
+export function confirmDo(title, message, okLabel, done, danger = false) {
+  Dialog.create({ component: EcConfirmDialog, componentProps: { title, message, okLabel, cancelLabel: 'Cancel', danger } }).onOk(done);
 }
+export const confirmDelete = (what, done, text = 'You can undo this.') => confirmDo(`Delete ${what}?`, text, 'Delete', done, true);
 
 // A tap on a group, a preset or an executor while Store or Delete is lit. True when it was used up.
 export function tapTarget(kind, item) {

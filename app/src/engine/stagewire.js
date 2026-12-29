@@ -11,6 +11,7 @@
 // keeps the key on this computer, apart from the show, and computer() is the name of this computer.
 
 const API = '/api/v1';
+const OWN = '/lighting/own-fixtures/console';
 const POLL = 2; // seconds between two looks if it is allowed yet
 const RENEW = 45 * 60; // StageWire's short key lasts an hour
 const HELLO = 10;
@@ -86,15 +87,16 @@ export function createStagewire(io, saved, { engine, tell, send }) {
       for (const one of waiting) one(answer ? '' : why(status, text));
     });
   }
-  function api(path, done, again = true) {
-    const go = () => http('GET', `${kept.api}${API}${path}`, { headers: { authorization: `Bearer ${access}` } }, (status, text) => {
+  // done(text of what went wrong, the answer, its status)
+  function api(path, done, { method = 'GET', body } = {}, again = true) {
+    const go = () => http(method, `${kept.api}${API}${path}`, { headers: { authorization: `Bearer ${access}` }, body }, (status, text) => {
       if (status === 401 && again) {
         access = '';
-        api(path, done, false);
-      } else done(status === 200 ? '' : why(status, text), text);
+        api(path, done, { method, body }, false);
+      } else done(status === 200 ? '' : why(status, text), text, status);
     });
     if (access && time - renewed < RENEW) go();
-    else renew((text) => (text ? done(text) : go()));
+    else renew((text) => (text ? done(text, '', 0) : go()));
   }
 
   // --- signing in ---
@@ -205,20 +207,40 @@ export function createStagewire(io, saved, { engine, tell, send }) {
       api('/jobs?newest_first=true&limit=200', (bad, text) => send(screen, bad ? JSON.stringify({ type: 'swProblem', text: bad }) : `{"type":"swJobs","jobs":${text}}`));
     },
     rig({ job }, screen) {
-      const parts = { job: `/jobs/${encodeURIComponent(job)}`, graph: `/jobs/${encodeURIComponent(job)}/graph`, types: `/jobs/${encodeURIComponent(job)}/fixture-types` };
+      const parts = { job: `/jobs/${encodeURIComponent(job)}`, graph: `/jobs/${encodeURIComponent(job)}/graph`, types: `/jobs/${encodeURIComponent(job)}/fixture-types`, own: OWN };
       const got = [];
       let failed = false;
       for (const [name, path] of Object.entries(parts)) {
-        api(path, (bad, text) => {
+        api(path, (bad, answer, status) => {
           if (failed) return;
-          if (bad) {
+          // A StageWire from before it had own fixtures
+          const none = name === 'own' && status === 404;
+          const text = none ? '[]' : answer;
+          if (bad && !none) {
             failed = true;
             return send(screen, JSON.stringify({ type: 'swProblem', text: bad }));
           }
           got.push(`"${name}":${text}`);
-          if (got.length === 3) send(screen, `{"type":"swRig",${got.join()}}`);
+          if (got.length === 4) send(screen, `{"type":"swRig",${got.join()}}`);
         });
       }
+    },
+    // The fixtures that this company made itself, with every channel
+    fixtures(_, screen) {
+      api(OWN, (bad, text, status) => {
+        if (status === 404) send(screen, '{"type":"swFixtures","fixtures":[],"old":true}');
+        else send(screen, bad ? JSON.stringify({ type: 'swProblem', text: bad }) : `{"type":"swFixtures","fixtures":${text}}`);
+      });
+    },
+    // One of ours to StageWire. When it has one of that name, the person has to say that it may be replaced.
+    send({ fixture }, screen) {
+      const { name } = fixture;
+      api('/lighting/own-fixtures', (bad, _, status) => {
+        if (status === 409) send(screen, JSON.stringify({ type: 'swTaken', name }));
+        else if ([404, 405].includes(status)) send(screen, JSON.stringify({ type: 'swProblem', text: 'This StageWire is too old to keep fixtures. Update StageWire first.' }));
+        else if (status === 422) send(screen, JSON.stringify({ type: 'swProblem', text: `StageWire did not accept ${name}. Look at its modes: each needs a name of its own.` }));
+        else send(screen, JSON.stringify(bad ? { type: 'swProblem', text: bad } : { type: 'swSent', name }));
+      }, { method: 'PUT', body: fixture });
     },
   };
 
@@ -226,7 +248,7 @@ export function createStagewire(io, saved, { engine, tell, send }) {
     status,
     message(screen, message, now) {
       time = now;
-      if (Object.hasOwn(wants, message.do) && (step === 'on' || !['jobs', 'rig'].includes(message.do))) wants[message.do](message, screen);
+      if (Object.hasOwn(wants, message.do) && (step === 'on' || !['jobs', 'rig', 'fixtures', 'send'].includes(message.do))) wants[message.do](message, screen);
       say();
     },
     web(id, code, text, url, now) {

@@ -3,13 +3,14 @@
 
 import { computed, ref, shallowRef, watch } from 'vue';
 import { isEmpty, planRig } from './engine/sync.js';
-import { askStagewire, fromStagewire, stagewire } from './link.js';
-import { isBlank, rigFrom } from './stagewire.js';
-import { state } from './useConsole.js';
+import { fixtureKey } from './engine/fixtures.js';
+import { askStagewire, fromStagewire, ownFixtures, stagewire } from './link.js';
+import { fromStagewireOwn, isBlank, rigFrom, toStagewire } from './stagewire.js';
+import { confirmDo, say, state } from './useConsole.js';
 
 export const jobs = shallowRef(null); // null until they came
 export const rig = shallowRef(null);
-export const asking = ref(''); // 'jobs' or 'rig' while StageWire is asked
+export const asking = ref(''); // 'jobs', 'rig', 'fixtures' or 'send' while StageWire is asked
 export const trouble = ref(''); // what went wrong with that
 
 export const job = computed(() => state.show.stagewire ?? null);
@@ -28,6 +29,21 @@ export function askRig() {
   askStagewire('rig', { job: job.value.id });
 }
 
+// The fixtures that StageWire keeps, null until they came
+export const shared = shallowRef(null);
+export const tooOld = ref(false); // this StageWire keeps none
+export function askShared() {
+  if (!connected.value) return;
+  asking.value = 'fixtures';
+  trouble.value = '';
+  askStagewire('fixtures');
+}
+export function sendFixture(fixture, replace = false) {
+  asking.value = 'send';
+  trouble.value = '';
+  askStagewire('send', { fixture: toStagewire(fixture, replace) });
+}
+
 export const plan = computed(() => (rig.value && rig.value.job.id === job.value?.id ? planRig(state.show, rig.value) : null));
 // Nothing of this job is here yet
 export const first = computed(() => !state.show.fixtures.some((f) => rig.value?.fixtures.some((r) => r.sw === f.sw?.id)));
@@ -41,7 +57,17 @@ let soon;
 watch(fromStagewire, (message) => {
   if (message.type === 'swJobs') jobs.value = message.jobs;
   else if (message.type === 'swRig') {
-    if (message.job.id === job.value?.id) rig.value = rigFrom(message);
+    if (message.job.id === job.value?.id) rig.value = rigFrom(message, ownFixtures.value);
+  } else if (message.type === 'swFixtures') {
+    shared.value = message.fixtures.map((f) => ({ id: f.id, by: f.updated_by, ...fromStagewireOwn(f) })).filter((f) => f.types);
+    tooOld.value = !!message.old;
+  } else if (message.type === 'swSent') {
+    say(`${message.name} is in StageWire. Every job can use it from its fixture library.`);
+    return askShared();
+  } else if (message.type === 'swTaken') {
+    const mine = ownFixtures.value.find((f) => f.model === message.name);
+    const there = mine && shared.value?.find((f) => fixtureKey(f) === fixtureKey(mine));
+    if (mine) confirmDo(`Replace ${mine.model} in StageWire?`, `It is there already${there?.by ? `, from ${there.by}` : ''}. Jobs that use it keep the one they have.`, 'Replace', () => sendFixture(mine, true));
   } else if (message.type === 'swProblem') trouble.value = message.text;
   else {
     // Somebody is working on it, so wait until they pause
@@ -56,6 +82,7 @@ watch(() => [connected.value, job.value?.id], ([on, id], [, before]) => {
   if (on) askRig();
   else {
     jobs.value = null;
+    shared.value = null;
     asking.value = '';
   }
 });

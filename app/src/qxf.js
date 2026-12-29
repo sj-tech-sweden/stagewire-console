@@ -150,6 +150,11 @@ function rangeOf(physicals) {
   if (out[3] <= out[2]) out[2] = out[3] = 0;
   return out;
 }
+// Kilos and watts, the first ones that are said
+function loadOf(physicals) {
+  const first = (tag, key) => physicals.map((p) => Number(p.one(tag)?.get(key))).find((value) => value > 0);
+  return { weight: first('Dimensions', 'Weight'), power: first('Technical', 'PowerConsumption') };
+}
 const physicalsIn = (tag) => tag.tags.flatMap((t) => (t.name === 'Physical' ? [t] : t.name === 'Mode' ? physicalsIn(t) : []));
 
 // Heads that share all their channels are one light, and a head without light is none. A channel that
@@ -214,15 +219,15 @@ if (pixels > 1 && rows > 1 && cols * rows !== pixels) notes.add(`"${name}" says 
     const how = channels[i][2] ?? 0;
     notes.add(`"${channels[i][0]}" has different functions for different values. The console leaves it on ${how}`);
   });
-  return { maker: root.textOf('Manufacturer'), model: root.textOf('Model'), kind: root.textOf('Type'), channels, range, modes, notes: [...notes] };
+  return { maker: root.textOf('Manufacturer'), model: root.textOf('Model'), kind: root.textOf('Type'), channels, range, modes, notes: [...notes], ...loadOf(physicalsIn(root)) };
 }
 
 // The types in a file, one for each mode, and what to know about them
 export function typesFrom(text) {
-  const { maker, model, channels, range, modes, notes } = readFixture(text);
+  const { maker, model, channels, range, modes, notes, weight, power } = readFixture(text);
   if (!model.trim() || !modes.length) throw new Error('There is no fixture with channels in this file');
   return {
-    notes,
+    notes, weight, power,
     types: modes.map((m) => ({
       maker, model, mode: m.name, own: true, channels: m.order.map((i) => [...channels[i]]), pixels: 1, ...(range.some(Boolean) ? { range } : {}), ...m.more,
     })),
@@ -269,13 +274,13 @@ const nameFor = ([name, role, how]) => {
   return name.trim() || 'Channel';
 };
 
-const physicalXml = ([pan, tilt, from, to] = [0, 0, 0, 0], roles, deep) => [
-  '<Bulb Type="" Lumens="0" ColourTemperature="0"/>', '<Dimensions Weight="0" Width="0" Height="0" Depth="0"/>', `<Lens Name="Other" DegreesMin="${from}" DegreesMax="${to}"/>`,
-  `<Focus Type="${roles.has('pan') ? 'Head' : 'Fixed'}" PanMax="${Math.round(pan)}" TiltMax="${Math.round(tilt)}"/>`, '<Technical PowerConsumption="0" DmxConnector="Other"/>',
+const physicalXml = ([pan, tilt, from, to] = [0, 0, 0, 0], roles, deep, { weight, power }) => [
+  '<Bulb Type="" Lumens="0" ColourTemperature="0"/>', `<Dimensions Weight="${weight || 0}" Width="0" Height="0" Depth="0"/>`, `<Lens Name="Other" DegreesMin="${from}" DegreesMax="${to}"/>`,
+  `<Focus Type="${roles.has('pan') ? 'Head' : 'Fixed'}" PanMax="${Math.round(pan)}" TiltMax="${Math.round(tilt)}"/>`, `<Technical PowerConsumption="${Math.round(power || 0)}" DmxConnector="Other"/>`,
 ].map((line) => `${' '.repeat(2 + deep)}${line}`);
 
 // A file with all of these types as modes of one fixture
-export function writeFixture(types) {
+export function writeFixture(types, load = {}) {
   const first = types[0];
   const roles = new Set(types.flatMap((t) => t.channels.map(([, role]) => role)));
   const notes = new Set();
@@ -302,7 +307,7 @@ export function writeFixture(types) {
     if (heads.some((k, i) => k !== i)) notes.add('QLC+ counts cells row by row from the top left, so the cells have other numbers in the file. They light up in the same places');
     return [
       ` <Mode Name="${escape(type.mode || `${type.channels.length} channels`)}${types.some((t, i) => i < n && t.mode === type.mode) ? ` (${n + 1})` : ''}">`,
-      '  <Physical>', ...physicalXml(type.range, roles, 1), `   <Layout Width="${grid.cols}" Height="${grid.rows}"/>`, '  </Physical>',
+      '  <Physical>', ...physicalXml(type.range, roles, 1, load), `   <Layout Width="${grid.cols}" Height="${grid.rows}"/>`, '  </Physical>',
       ...names.map((name, i) => `  <Channel Number="${i}">${escape(name)}</Channel>`),
       ...heads.flatMap((k) => ['  <Head>', ...cells.flatMap((cell, i) => (cell === k ? [`   <Channel>${i}</Channel>`] : [])), '  </Head>']),
       ' </Mode>',
@@ -318,7 +323,7 @@ export function writeFixture(types) {
     ` <Manufacturer>${escape(first.maker || 'Own')}</Manufacturer>`, ` <Model>${escape(first.model)}</Model>`, ` <Type>${kind}</Type>`,
     ...[...channels.values()].flatMap(({ channel, inCell }) => channelXml(channel, inCell)),
     ...modes.flat(),
-    ' <Physical>', ...physicalXml(types.find((t) => t.range)?.range, roles, 0), ' </Physical>', '</FixtureDefinition>', '',
+    ' <Physical>', ...physicalXml(types.find((t) => t.range)?.range, roles, 0, load), ' </Physical>', '</FixtureDefinition>', '',
   ].join('\n');
   return { text, notes: [...notes], name: `${[first.maker || 'Own', first.model].join('-').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}.qxf` };
 }

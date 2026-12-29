@@ -523,6 +523,10 @@ public:
     {
         return QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex();
     }
+    Q_INVOKABLE void saveFixtures(const QString &fixtures)
+    {
+        m_saver->save(m_data.filePath("fixtures.json"), fixtures.toUtf8());
+    }
     Q_INVOKABLE void saveRemote(const QString &settings)
     {
         m_saver->save(m_data.filePath("remote.json"), settings.toUtf8(), true);
@@ -608,7 +612,7 @@ int main(int argc, char **argv)
     QJSValue host = js.globalObject().property("ConsoleHost").property("createHost")
                         .call({js.newQObject(&outside), QString::fromUtf8(saved), seconds(), QString::fromUtf8(readFile(data.filePath("midi.json"))),
                                QString::fromUtf8(readFile(data.filePath("stagewire.json"))), QString::fromUtf8(readFile(data.filePath("timecode.json"))),
-                               QString::fromUtf8(readFile(data.filePath("remote.json")))});
+                               QString::fromUtf8(readFile(data.filePath("remote.json"))), QString::fromUtf8(readFile(data.filePath("fixtures.json")))});
     if (!check(host, "start"))
         return 1;
     auto call = [&](const char *name, const QJSValueList &args) {

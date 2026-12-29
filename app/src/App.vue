@@ -24,6 +24,7 @@
             <template v-if="!only">
             <q-separator />
             <q-item v-close-popup clickable @click="patching = true"><q-item-section>Patch</q-item-section></q-item>
+            <q-item v-close-popup clickable @click="fixturesOpen = true"><q-item-section>My fixtures</q-item-section></q-item>
             <q-item v-close-popup clickable @click="staging = true"><q-item-section>Stage and trusses</q-item-section></q-item>
             <q-item v-close-popup clickable @click="stagewireOpen = true"><q-item-section>StageWire</q-item-section></q-item>
             <q-item v-close-popup clickable @click="timecodeOpen = true"><q-item-section>Timecode</q-item-section></q-item>
@@ -70,6 +71,7 @@
 
     <input ref="file" type="file" accept=".json,application/json" hidden aria-label="Show file" @change="chosen">
     <patch-dialog />
+    <fixtures-dialog v-if="fixturesOpen" />
     <type-dialog v-if="draft" />
     <stage-setup />
     <lights-dialog />
@@ -105,6 +107,7 @@ import LayoutBar from './components/LayoutBar.vue';
 import LayoutNode from './components/LayoutNode.vue';
 import LayoutTabs from './components/LayoutTabs.vue';
 import PatchDialog from './components/PatchDialog.vue';
+import FixturesDialog from './components/FixturesDialog.vue';
 import TypeDialog from './components/TypeDialog.vue';
 import { draft } from './useTypes.js';
 import LightsDialog from './components/LightsDialog.vue';
@@ -123,7 +126,7 @@ import { cancel, editing, layout } from './useLayouts.js';
 import { door, forget, level, lights, link, outside } from './link.js';
 import { first, news } from './useStagewire.js';
 import { condition, isUsed, label, timecode, timecodeOpen } from './useTimecode.js';
-import { arm, armed, arranging, confirmDelete, devicesOpen, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state } from './useConsole.js';
+import { arm, armed, arranging, confirmDelete, devicesOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state } from './useConsole.js';
 
 const $q = useQuasar();
 const lightsText = computed(() => {

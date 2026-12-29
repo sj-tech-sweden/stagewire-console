@@ -62,7 +62,7 @@ const pullOut = () => (fakeMidi ? device.kill() : program.stdin.write(`-${TOUCH}
 const play = (...bytes) => (fakeMidi ? device.stdin.write(`${bytes.join(' ')}\n`) : program.stdin.write(`${TOUCH}: ${bytes.join(' ')}\n`));
 
 // A StageWire with one job, that has what the console asks for (the real one is tested by hand)
-const stagewire = { allowed: false, asked: [], heard: [] };
+const stagewire = { allowed: false, asked: [], heard: [], own: [] };
 const token = { access_token: 'short', refresh_token: 'long', user: { full_name: 'Kim', email: 'kim@example.com', role: 'manager' } };
 const job = { id: 'job1', title: 'Gala', stage_width_cm: 1000, stage_height_cm: 600 };
 const fixture = (n) => ({ id: `d${n}`, kind: 'fixture', name: `Rig par ${n}`, attributes: { fixture_id: `f${n}`, fixture_position: n, universe: 4, dmx_address: n * 4 - 3, fixture_type_id: 't', fixture_mode_id: 'm' } });
@@ -75,11 +75,18 @@ const web = http.createServer((request, response) => {
     '/auth/devices/start': [200, { device_code: 'secret', user_code: 'BCDF-GHJK', path: '/connect?code=BCDF-GHJK' }],
     '/auth/devices/collect': stagewire.allowed ? [200, token] : [202, ''],
     '/auth/refresh': request.headers['x-refresh-token'] === 'long' ? [200, token] : [401, {}],
+    '/lighting/own-fixtures/console': [200, stagewire.own],
+    '/lighting/own-fixtures': [stagewire.own.length ? 409 : 200, {}],
     '/jobs': [200, [job]], '/jobs/job1': [200, job], '/jobs/job1/graph': [200, { devices: [1, 2, 3].map(fixture), edges: [] }],
     '/jobs/job1/fixture-types': [200, [{ id: 't', name: 'Gala par', manufacturer: '', modes: [{ id: 'm', name: '', footprint: 4, visual: { channels: ['dimmer', 'red', 'green', 'blue'].map((attribute, i) => ({ offset: i + 1, attribute })) } }] }]],
   }[page] ?? [404, {}];
-  response.writeHead(page.startsWith('/jobs') && !signedIn ? 401 : status);
-  response.end(typeof body === 'string' ? body : JSON.stringify(body));
+  let sent = '';
+  request.on('data', (part) => { sent += part; }).on('end', () => {
+    const { replace, ...own } = request.method === 'PUT' ? JSON.parse(sent) : {};
+    if (own.name && (replace || status === 200)) stagewire.own = [{ id: 'own1', updated_by: 'Kim', ...own }];
+    response.writeHead(/^.(jobs|lighting)/.test(page) && !signedIn ? 401 : replace ? 200 : status);
+    response.end(typeof body === 'string' ? body : JSON.stringify(body));
+  });
 });
 web.on('upgrade', (request, socket) => {
   socket.on('error', () => {});
@@ -468,6 +475,34 @@ const choose = async (page, field, option) => {
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(data, 'stagewire.json')).mode & 0o777, 0o600, 'only this user may read the key');
   await until(() => fs.readFileSync(path.join(data, 'show.json'), 'utf8').includes('Rig par 1'), true); // saved when it is quiet for a moment
   console.log('PASS  StageWire: signing in, the rig of a job, and light for its 3D view');
+
+  // My fixtures: made here, sent to StageWire, changed and sent again, and fetched on a computer that has none
+  const dialog = again.locator('.q-dialog').last();
+  await again.getByRole('button', { name: 'More' }).click();
+  await again.locator('.q-menu .q-item', { hasText: 'My fixtures' }).click();
+  await dialog.getByRole('button', { name: 'Make a fixture' }).click();
+  const edit = async (label, value) => { await again.getByLabel(label).fill(value); await again.getByRole('button', { name: 'Save type' }).click(); await again.locator('.type').waitFor({ state: 'detached' }); };
+  await edit('Name of the type', 'Home par');
+  const send = again.getByRole('button', { name: 'Send Home par to StageWire' });
+  await send.click();
+  await again.getByText('In StageWire', { exact: true }).waitFor();
+  assert.deepEqual(stagewire.own[0].modes.map((m) => [m.footprint, m.visual.channels.map((c) => c.attribute).join()]), [[4, 'dimmer,red,green,blue']]);
+  await again.getByRole('button', { name: /^Home par/ }).click();
+  await edit('Power, W', '90');
+  await again.getByText('Differs from StageWire').waitFor();
+  await send.click();
+  await again.getByRole('button', { name: 'Replace' }).click();
+  await until(() => stagewire.own[0].power_watts, 90);
+  await again.getByText('In StageWire', { exact: true }).waitFor();
+  await until(() => fs.existsSync(path.join(data, 'fixtures.json')) && JSON.parse(fs.readFileSync(path.join(data, 'fixtures.json'), 'utf8'))[0]?.power, 90);
+  if (shots) await again.screenshot({ path: `${shots}/console-fixtures.png` });
+  await again.getByRole('button', { name: 'Delete Home par' }).click();
+  await again.getByRole('button', { name: 'Delete', exact: true }).last().click();
+  await again.getByRole('button', { name: 'Get it' }).click();
+  await until(() => JSON.parse(fs.readFileSync(path.join(data, 'fixtures.json'), 'utf8'))[0]?.power, 90);
+  await again.getByRole('button', { name: 'Close' }).click();
+  await again.locator('.q-dialog').waitFor({ state: 'detached' });
+  console.log('PASS  my fixtures go to StageWire and come back');
 
   // Another device: it can't get in, is let in with a code, and loses its connection while it holds a flash
   assert.ok(lan, 'this computer has no network to try it on');
