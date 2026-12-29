@@ -8,19 +8,23 @@ import { askStagewire, fromStagewire, ownFixtures, stagewire } from './link.js';
 import { fromStagewireOwn, isBlank, rigFrom, toStagewire } from './stagewire.js';
 import { confirmDo, say, state } from './useConsole.js';
 
-export const jobs = shallowRef(null); // null until they came
+export const jobs = shallowRef(null); // the newest ones that fit what was typed, null until they came
+export const searched = ref(''); // what those were searched for
+export const searching = ref(false);
+let typed = '';
 export const rig = shallowRef(null);
-export const asking = ref(''); // 'jobs', 'rig', 'fixtures' or 'send' while StageWire is asked
+export const asking = ref(''); // 'rig', 'fixtures' or 'send' while StageWire is asked
 export const trouble = ref(''); // what went wrong with that
 
 export const job = computed(() => state.show.stagewire ?? null);
 export const connected = computed(() => stagewire.value?.step === 'on');
 
-export function askJobs() {
+export function askJobs(search = '') {
   if (!connected.value) return;
-  asking.value = 'jobs';
+  typed = search.trim().slice(0, 200);
+  searching.value = true;
   trouble.value = '';
-  askStagewire('jobs');
+  askStagewire('jobs', { search: typed });
 }
 export function askRig() {
   if (!connected.value || !job.value) return;
@@ -55,8 +59,14 @@ export const blank = computed(() => {
 
 let soon;
 watch(fromStagewire, (message) => {
-  if (message.type === 'swJobs') jobs.value = message.jobs;
-  else if (message.type === 'swRig') {
+  if (message.type === 'swJobs') {
+    if (message.search !== typed) return; // more was typed since
+    jobs.value = message.jobs;
+    searched.value = message.search;
+    searching.value = false;
+    return;
+  }
+  if (message.type === 'swRig') {
     if (message.job.id === job.value?.id) rig.value = rigFrom(message, ownFixtures.value);
   } else if (message.type === 'swFixtures') {
     shared.value = message.fixtures.map((f) => ({ id: f.id, by: f.updated_by, ...fromStagewireOwn(f) })).filter((f) => f.types);
@@ -68,8 +78,10 @@ watch(fromStagewire, (message) => {
     const mine = ownFixtures.value.find((f) => f.model === message.name);
     const there = mine && shared.value?.find((f) => fixtureKey(f) === fixtureKey(mine));
     if (mine) confirmDo(`Replace ${mine.model} in StageWire?`, `It is there already${there?.by ? `, from ${there.by}` : ''}. Jobs that use it keep the one they have.`, 'Replace', () => sendFixture(mine, true));
-  } else if (message.type === 'swProblem') trouble.value = message.text;
-  else {
+  } else if (message.type === 'swProblem') {
+    trouble.value = message.text;
+    searching.value = false;
+  } else {
     // Somebody is working on it, so wait until they pause
     clearTimeout(soon);
     soon = setTimeout(askRig, 1500);
@@ -84,5 +96,6 @@ watch(() => [connected.value, job.value?.id], ([on, id], [, before]) => {
     jobs.value = null;
     shared.value = null;
     asking.value = '';
+    searching.value = false;
   }
 });

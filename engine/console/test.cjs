@@ -65,6 +65,9 @@ const play = (...bytes) => (fakeMidi ? device.stdin.write(`${bytes.join(' ')}\n`
 const stagewire = { allowed: false, asked: [], heard: [], own: [] };
 const token = { access_token: 'short', refresh_token: 'long', user: { full_name: 'Kim', email: 'kim@example.com', role: 'manager' } };
 const job = { id: 'job1', title: 'Gala', stage_width_cm: 1000, stage_height_cm: 600 };
+// More jobs than a page: Gala is so old that only a search finds it, by its venue too
+const jobs = [...Array.from({ length: 60 }, (_, i) => ({ id: `new${i}`, title: `Newer ${i}`, venue_name: 'Club' })), { ...job, venue_name: 'Old theatre' }];
+const findJobs = (query) => jobs.filter((j) => `${j.title}|${j.venue_name}`.toLowerCase().includes((query.get('search') ?? '').toLowerCase())).slice(0, query.get('limit') ?? 100);
 const fixture = (n) => ({ id: `d${n}`, kind: 'fixture', name: `Rig par ${n}`, attributes: { fixture_id: `f${n}`, fixture_position: n, universe: 4, dmx_address: n * 4 - 3, fixture_type_id: 't', fixture_mode_id: 'm' } });
 const web = http.createServer((request, response) => {
   const page = request.url.replace('/api/v1', '').split('?')[0];
@@ -77,7 +80,7 @@ const web = http.createServer((request, response) => {
     '/auth/refresh': request.headers['x-refresh-token'] === 'long' ? [200, token] : [401, {}],
     '/lighting/own-fixtures/console': [200, stagewire.own],
     '/lighting/own-fixtures': [stagewire.own.length ? 409 : 200, {}],
-    '/jobs': [200, [job]], '/jobs/job1': [200, job], '/jobs/job1/graph': [200, { devices: [1, 2, 3].map(fixture), edges: [] }],
+    '/jobs': [200, findJobs(new URL(request.url, 'http://x').searchParams)], '/jobs/job1': [200, job], '/jobs/job1/graph': [200, { devices: [1, 2, 3].map(fixture), edges: [] }],
     '/jobs/job1/fixture-types': [200, [{ id: 't', name: 'Gala par', manufacturer: '', modes: [{ id: 'm', name: '', footprint: 4, visual: { channels: ['dimmer', 'red', 'green', 'blue'].map((attribute, i) => ({ offset: i + 1, attribute })) } }] }]],
   }[page] ?? [404, {}];
   let sent = '';
@@ -456,7 +459,14 @@ const choose = async (page, field, option) => {
   stagewire.allowed = true;
   await again.getByText(/as Kim/).waitFor();
   await again.getByRole('combobox', { name: 'Job' }).click();
+  await again.locator('.q-menu .q-item', { hasText: 'Newer 0' }).waitFor();
+  await again.getByRole('combobox', { name: 'Job' }).fill('nowhere');
+  await again.getByText('No job fits that').waitFor();
+  await again.getByRole('combobox', { name: 'Job' }).fill('old thea');
+  await again.locator('.q-menu .q-item', { hasText: 'Gala' }).waitFor();
+  if (shots) await again.screenshot({ path: `${shots}/console-jobs.png` });
   await again.locator('.q-menu .q-item', { hasText: 'Gala' }).click();
+  await until(() => again.getByRole('combobox', { name: 'Job' }).inputValue(), 'Gala');
   await again.getByRole('button', { name: 'Bring in the rig' }).click();
   await again.getByText('The rig here is the same as in StageWire').waitFor();
   if (shots) await again.screenshot({ path: `${shots}/console-stagewire.png` });

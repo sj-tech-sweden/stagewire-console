@@ -69,7 +69,7 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
 ## StageWire
 
 Choose StageWire under ⋮ and type its address. A page opens in the browser with a code: check that it is the
-same and choose Allow. Then choose a job.
+same and choose Allow. Then choose a job. The search is the one of StageWire’s own list: title, venue or Stockwire id, over all jobs.
 
 - Its fixtures, types, addresses, places and trusses come in. Fixtures that were already patched by hand on
   the same address are taken as the same ones.

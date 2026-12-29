@@ -12,6 +12,7 @@
 
 const API = '/api/v1';
 const OWN = '/lighting/own-fixtures/console';
+const JOBS = 50; // a page of StageWire's own list; the search finds the rest
 const POLL = 2; // seconds between two looks if it is allowed yet
 const RENEW = 45 * 60; // StageWire's short key lasts an hour
 const HELLO = 10;
@@ -203,8 +204,12 @@ export function createStagewire(io, saved, { engine, tell, send }) {
       if (kept.refresh) http('POST', `${kept.api}${API}/auth/logout`, { headers: { 'x-refresh-token': kept.refresh } }, () => {});
       forget();
     },
-    jobs(_, screen) {
-      api('/jobs?newest_first=true&limit=200', (bad, text) => send(screen, bad ? JSON.stringify({ type: 'swProblem', text: bad }) : `{"type":"swJobs","jobs":${text}}`));
+    // StageWire searches, as in its own list of jobs. The text goes back with the answer, because an
+    // answer to what was typed before can come later.
+    jobs({ search }, screen) {
+      const text = typeof search === 'string' ? search.trim().slice(0, 200) : '';
+      const path = `/jobs?newest_first=true&limit=${JOBS}${text ? `&search=${encodeURIComponent(text)}` : ''}`;
+      api(path, (bad, answer) => send(screen, bad ? JSON.stringify({ type: 'swProblem', text: bad }) : `{"type":"swJobs","search":${JSON.stringify(text)},"jobs":${answer}}`));
     },
     rig({ job }, screen) {
       const parts = { job: `/jobs/${encodeURIComponent(job)}`, graph: `/jobs/${encodeURIComponent(job)}/graph`, types: `/jobs/${encodeURIComponent(job)}/fixture-types`, own: OWN };

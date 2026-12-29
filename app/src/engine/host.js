@@ -4,7 +4,7 @@
 //
 // To a screen:   snapshot { at, mine, state }, command { at, command, args }, ack { n }, sync { at, digest, beat }, lights { ... },
 //                midi { devices }, moved { name, key, share }, say { text }, stagewire { step, ... }, timecode { ... }, swChanged,
-//                swJobs { jobs }, swRig { job, graph, types, own }, swFixtures { fixtures }, swSent { name },
+//                swJobs { search, jobs }, swRig { job, graph, types, own }, swFixtures { fixtures }, swSent { name },
 //                swTaken { name } and swProblem { text }, for the one that asked
 // From a screen: command { n, command, args }, again {} (asks for a snapshot), lights { set }, midi { set },
 //                timecode { do: 'source', 'arm', 'record', 'play', 'pause', 'to', 'test' or 'look', ... },
