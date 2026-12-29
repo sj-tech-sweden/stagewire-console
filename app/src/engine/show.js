@@ -2,6 +2,7 @@
 
 import { FX, newEffect } from './effects.js';
 import { FIRST_KEY } from './desk.js';
+import { newTimeline, readTimeline } from './timecode.js';
 import { PLACES, pixelsOf, standardStage } from './patch.js';
 
 const NO_FADES = { dimmer: 0, colour: 0, position: 0, beam: 0, effect: 0 };
@@ -49,7 +50,7 @@ const empty = (count, first) => Array.from({ length: count }, (_, i) => ({ id: f
 export const noExecutors = () => [...empty(16, 1), ...empty(32, FIRST_KEY)];
 
 export function emptyShow(name = 'New show') {
-  return { name, fade: 2, fades: { ...NO_FADES }, types: [], stage: standardStage(), fixtures: [], groups: [], presets: standardPresets(), executors: noExecutors() };
+  return { name, fade: 2, fades: { ...NO_FADES }, types: [], stage: standardStage(), fixtures: [], groups: [], presets: standardPresets(), executors: noExecutors(), timecode: newTimeline() };
 }
 
 export const isShow = (show) => [show?.fixtures, show?.groups, show?.presets, show?.executors].every(Array.isArray);
@@ -81,5 +82,5 @@ export function readShow(show, demo) {
   const used = PLACES.filter((p) => next.fixtures.some((f) => f.place === p.name)).map((p) => p.name);
   const stage = next.stage ?? standardStage(used.length ? used : undefined);
   const executors = [...next.executors, ...noExecutors().filter((e) => !next.executors.some((x) => x.id === e.id))];
-  return { ...next, stage, executors, fixtures: next.fixtures.map((f) => ({ ...f, pixels: count(f) })) };
+  return { ...next, stage, executors, timecode: readTimeline(next.timecode), fixtures: next.fixtures.map((f) => ({ ...f, pixels: count(f) })) };
 }

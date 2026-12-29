@@ -30,6 +30,19 @@
       "depNameTemplate": "RtMidi",
       "packageNameTemplate": "thestk/rtmidi",
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "miniaudio's releases, by their commit",
+      "managerFilePatterns": [
+        "/^engine/test\\.py$/"
+      ],
+      "matchStrings": [
+        "MINIAUDIO_COMMIT = \"(?<currentDigest>[a-f0-9]{40})\"  # (?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "miniaudio",
+      "packageNameTemplate": "mackron/miniaudio",
+      "datasourceTemplate": "github-tags"
     }
   ],
   "packageRules": [

@@ -6,6 +6,7 @@
         <button type="button" class="chip-lights" aria-haspopup="dialog" @click="lightsOpen = true"><ec-status-chip :label="lightsText.label" :tone="lightsText.tone" /></button>
       </template>
       <button v-if="news && !first" type="button" class="chip-lights" aria-haspopup="dialog" @click="stagewireOpen = true"><ec-status-chip label="Rig changed in StageWire" tone="warning" /></button>
+      <button v-if="isUsed" type="button" class="chip-lights chip-time" aria-haspopup="dialog" :title="condition.text" @click="timecodeOpen = true"><ec-status-chip :label="timecode.armed ? label : `${label} disarmed`" :tone="condition.tone" /></button>
       <layout-tabs v-if="wide" />
       <q-btn v-if="wide" flat dense no-caps class="patch-button" icon="cable" label="Patch" @click="patching = true" />
       <q-btn flat dense no-caps class="bpm" aria-label="Tap tempo" @click="run('tap')">
@@ -19,6 +20,7 @@
             <q-item v-close-popup clickable @click="patching = true"><q-item-section>Patch</q-item-section></q-item>
             <q-item v-close-popup clickable @click="staging = true"><q-item-section>Stage and trusses</q-item-section></q-item>
             <q-item v-close-popup clickable @click="stagewireOpen = true"><q-item-section>StageWire</q-item-section></q-item>
+            <q-item v-close-popup clickable @click="timecodeOpen = true"><q-item-section>Timecode</q-item-section></q-item>
             <q-item v-close-popup clickable @click="midiOpen = true"><q-item-section>MIDI controllers</q-item-section></q-item>
             <q-separator />
             <q-item v-close-popup clickable @click="newShow"><q-item-section>New show</q-item-section></q-item>
@@ -59,6 +61,7 @@
     <lights-dialog />
     <midi-dialog />
     <stagewire-dialog />
+    <timecode-dialog />
     <store-dialog />
     <cue-list-dialog />
     <exec-dialog />
@@ -90,6 +93,7 @@ import PatchDialog from './components/PatchDialog.vue';
 import LightsDialog from './components/LightsDialog.vue';
 import MidiDialog from './components/MidiDialog.vue';
 import StagewireDialog from './components/StagewireDialog.vue';
+import TimecodeDialog from './components/TimecodeDialog.vue';
 import StoreDialog from './components/StoreDialog.vue';
 import ExecDialog from './components/ExecDialog.vue';
 import NewEffectDialog from './components/NewEffectDialog.vue';
@@ -99,6 +103,7 @@ import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, layout } from './useLayouts.js';
 import { lights, link } from './link.js';
 import { first, news } from './useStagewire.js';
+import { condition, isUsed, label, timecode, timecodeOpen } from './useTimecode.js';
 import { arm, armed, arranging, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state } from './useConsole.js';
 
 const $q = useQuasar();

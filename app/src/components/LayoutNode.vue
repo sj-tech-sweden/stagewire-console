@@ -33,6 +33,7 @@ import PresetPool from './PresetPool.vue';
 import EncoderBar from './EncoderBar.vue';
 import ExecutorBar from './ExecutorBar.vue';
 import KeyWindow from './KeyWindow.vue';
+import TimecodeWindow from './TimecodeWindow.vue';
 import { KINDS } from '../layout.js';
 import { carried, editing, moveLine, removeIt, splitIt, swapIt } from '../useLayouts.js';
 
@@ -46,6 +47,7 @@ const part = computed(() => {
   if (id === 'groups') return { is: GroupPool, props: {} };
   if (id === 'values') return { is: EncoderBar, props: {} };
   if (id === 'buttons') return { is: KeyWindow, props: {} };
+  if (id === 'timecode') return { is: TimecodeWindow, props: {} };
   if (id === 'faders') return { is: ExecutorBar, props: {} };
   return { is: PresetPool, props: { only: id === 'presets' ? '' : id } };
 });

@@ -76,6 +76,7 @@ public:
                 return false;
             device.from = std::make_unique<From>(From{name, m_shared});
             device.in = std::make_unique<RtMidiIn>(RtMidi::UNSPECIFIED, "StageWire Console");
+            device.in->ignoreTypes(false, false, true); // timecode is among what it leaves out otherwise
             device.in->setCallback(&Midi::heard, device.from.get());
             device.in->openPort(in, "Controls");
             if (out >= 0) // some only send
@@ -154,7 +155,9 @@ private:
     static void heard(double, Bytes *bytes, void *user)
     {
         const From *from = static_cast<From *>(user);
-        if (bytes->size() >= 2 && bytes->size() <= 3)
+        // Of the long messages only the one that says where a tape stands
+        const bool place = bytes->size() == 10 && (*bytes)[0] == 0xf0 && (*bytes)[1] == 0x7f && (*bytes)[3] == 1;
+        if ((bytes->size() >= 2 && bytes->size() <= 3) || place)
             from->shared->add(from->name, *bytes);
     }
 

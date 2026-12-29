@@ -1,4 +1,4 @@
-"""Fetches QLC+ and RtMidi, builds its engine with our tests, and runs them. Works on Linux, macOS and Windows.
+"""Fetches QLC+, RtMidi and miniaudio, builds its engine with our tests, and runs them. Works on Linux, macOS and Windows.
 
   python3 engine/test.py [--soak SECONDS] [--build-only] [-D<cmake option> ...]
 
@@ -14,10 +14,12 @@ import sys
 QLC_REPO = "https://github.com/mcallegari/qlcplus"
 QLC_COMMIT = "0f5f612ac4554ba28796cd5d00d43af1b0288d2d"
 RTMIDI_REPO = "https://github.com/thestk/rtmidi"
+MINIAUDIO_REPO = "https://github.com/mackron/miniaudio"
+MINIAUDIO_COMMIT = "9634bedb5b5a2ca38c1ee7108a9358a4e233f14d"  # 0.11.26
 RTMIDI_COMMIT = "7e31b5bfcc9350058fbaf81d62a8eb39dd29c5f7"  # 6.1.0
 
 here = pathlib.Path(__file__).resolve().parent
-qlc, rtmidi, build = here / "qlcplus", here / "rtmidi", here / "build"
+qlc, rtmidi, miniaudio, build = here / "qlcplus", here / "rtmidi", here / "miniaudio", here / "build"
 
 
 def run(*command, **options):
@@ -42,7 +44,7 @@ parser.add_argument("--soak", default="20", help="seconds to measure the frame r
 parser.add_argument("--build-only", action="store_true")
 args, cmake_options = parser.parse_known_args()
 
-for folder, repo, commit in ((qlc, QLC_REPO, QLC_COMMIT), (rtmidi, RTMIDI_REPO, RTMIDI_COMMIT)):
+for folder, repo, commit in ((qlc, QLC_REPO, QLC_COMMIT), (rtmidi, RTMIDI_REPO, RTMIDI_COMMIT), (miniaudio, MINIAUDIO_REPO, MINIAUDIO_COMMIT)):
     if not folder.exists():
         # Without the history and the files of older versions, which are most of the download.
         need("git", "clone", "--filter=blob:none", "--no-checkout", repo, folder)

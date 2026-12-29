@@ -216,11 +216,14 @@ function startDemo() {
 if (!hosted) startDemo();
 connect(engine, refresh, say);
 
+const eachFrame = [];
+export const everyFrame = (what) => eachFrame.push(what);
 let drawn = 0;
 function loop(at) {
   requestAnimationFrame(loop);
   if (at - drawn < 30) return;
   drawn = at;
+  for (const what of eachFrame) what();
   engine.tick();
   frame.value = engine.output();
 }
