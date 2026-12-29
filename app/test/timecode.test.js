@@ -14,7 +14,7 @@ function player(events = [], settings = { source: 'own' }, line = {}) {
   const done = [];
   let tc;
   const run = (command, args) => {
-    const was = tc.before();
+    const was = tc.before(command, args);
     const problem = engine.run(command, args);
     if (command !== 'storeEvent') done.push(`${command} ${args.exec ?? args.id ?? args.on ?? args.value}${args.cue !== undefined ? `.${args.cue}` : ''}`);
     tc.after(was, time);
@@ -219,4 +219,178 @@ test('in the console: a controller that is off still gives its timecode, and the
   assert.equal(host.engine.state.running[5].cue, 0);
   assert.equal(sent.filter((m) => m.type === 'timecode').at(-1).lock, 'locked');
   assert.ok(sent.some((m) => m.type === 'command' && m.command === 'goto'));
+});
+
+const near = (a, b, by = 1.5) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
+const exec = (p, id) => p.state.show.executors.find((x) => x.id === id);
+const events = (p) => p.state.show.timecode.events;
+function recorder() {
+  const p = player([cue(1, 5)]);
+  p.engine.run('removeEvents', { ids: [1] });
+  p.ask('record', { on: true });
+  p.ask('play');
+  return p;
+}
+// Moves a fader over some seconds, a step every frame
+function glide(p, command, args, from, to, seconds) {
+  const start = p.now();
+  p.go(seconds, (now) => p.run(command, { ...args, value: Math.round((from + ((to - from) * Math.min(1, (now - start) / seconds))) * 100) / 100 }));
+}
+
+test('fader moves are recorded as curves and played back, wherever the fader was left', () => {
+  const p = recorder();
+  p.engine.run('level', { exec: 2, value: 80 });
+  p.engine.run('off', { exec: 2, fade: 0 });
+  p.go(1);
+  p.run('press', { exec: 2, button: 0 });
+  p.go(1);
+  glide(p, 'fader', { exec: 2 }, 80, 20, 2);
+  p.go(0.5); // rests, and goes on
+  glide(p, 'fader', { exec: 2 }, 20, 60, 1);
+  glide(p, 'master', {}, 100, 50, 1);
+  p.go(1.2);
+  p.ask('record', { on: false });
+  assert.deepEqual(events(p).map((e) => [e.do, e.exec ?? e.of]), [['cue', 2], ['fader', 2], ['fader', 'master']]);
+  assert.equal(events(p)[0].level, 80);
+  const { points } = events(p)[1];
+  assert.ok(points.length <= 8, `${points.length} points`);
+  near(points.at(-1)[0], 3.5, 0.1);
+
+  p.engine.run('allOff');
+  p.engine.run('level', { exec: 2, value: 0 });
+  p.engine.run('master', { value: 100 });
+  p.ask('to', { at: 0 });
+  p.go(1.5);
+  assert.equal(exec(p, 2).level, 80, 'the start brings the fader along');
+  p.go(1.5);
+  near(exec(p, 2).level, 50);
+  p.go(1.25);
+  near(exec(p, 2).level, 20);
+  p.go(1.75);
+  near(exec(p, 2).level, 60);
+  near(p.state.master, 75, 4);
+  p.go(1);
+  assert.equal(p.state.master, 50);
+  // jumps: into the middle of a move, which goes on, and past all of them
+  p.ask('to', { at: 3 });
+  p.go(0.04);
+  near(exec(p, 2).level, 50);
+  p.go(0.5);
+  near(exec(p, 2).level, 35);
+  p.ask('to', { at: 30 });
+  p.go(0.1);
+  assert.deepEqual([exec(p, 2).level, p.state.master], [60, 50]);
+  p.engine.run('undo');
+  assert.equal(events(p).length, 0, 'one step back takes the recording away');
+});
+
+test('a fader that starts and stops its executor does so again', () => {
+  const p = recorder();
+  p.engine.run('level', { exec: 2, value: 0 });
+  p.go(1);
+  glide(p, 'fader', { exec: 2 }, 0, 100, 1);
+  p.go(2);
+  glide(p, 'fader', { exec: 2 }, 100, 0, 1);
+  p.go(1.2);
+  p.ask('record', { on: false });
+  assert.deepEqual(events(p).filter((e) => e.do !== 'fader').map((e) => [e.do, e.fade, e.level]), [['cue', 0, undefined], ['off', 0, undefined]]);
+  p.engine.run('level', { exec: 2, value: 70 }); // left somewhere else
+  p.engine.run('off', { exec: 2, fade: 0 });
+  p.ask('to', { at: 0 });
+  p.go(1.5);
+  assert.equal(p.state.running[2].off, false);
+  near(exec(p, 2).level, 50, 3);
+  p.go(3.8);
+  assert.ok(!p.state.running[2] || p.state.running[2].off);
+  assert.equal(exec(p, 2).level, 0);
+});
+
+test('a hand takes a fader over, and a new recording takes the place of the old one', () => {
+  const move = (at, points, more = { exec: 2 }) => ({ at, do: 'fader', ...more, points });
+  const p = player([move(1, [[0, 0], [4, 100]]), move(8, [[2, 40]])]);
+  p.ask('play');
+  p.go(2);
+  near(exec(p, 2).level, 25);
+  p.run('fader', { exec: 2, value: 90 });
+  p.go(2);
+  assert.equal(exec(p, 2).level, 90, 'the hand has it');
+  p.go(5);
+  near(exec(p, 2).level, 65, 2); // the next one goes on from there
+  p.go(2);
+  assert.equal(exec(p, 2).level, 40);
+  // the middle of the first one anew
+  p.ask('to', { at: 0 });
+  p.ask('record', { on: true });
+  p.go(2);
+  glide(p, 'fader', { exec: 2 }, 60, 70, 1);
+  p.go(1.2);
+  p.ask('record', { on: false });
+  [[1, 1, 25], [2, 1, 70], [8, 2, 40]].forEach((want, i) => { const e = events(p)[i]; [e.at, ...e.points.at(-1)].forEach((v, k) => near(v, want[k], [0.1, 0.1, 1][k])); });
+});
+
+test('curves go to a file and back, and broken ones are left out', () => {
+  const all = [{ at: 1, do: 'fader', of: 'master', points: [[0, 100], [2.5, 0]] }, { at: 2, do: 'fader', exec: 2, points: [[3, 50.5]] }, { ...cue(3, 2, 1), level: 80, fade: 0 }, { at: 4, do: 'off', exec: 2, fade: 0 }];
+  const p = player(all);
+  const { events: back, wrong } = fromCsv(p.state.show, toCsv(p.state.show));
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(back, all);
+  for (const points of [[], [[1, 200]], [[2, 1], [1, 1]], 'x', [[0]]]) assert.match(p.engine.run('storeEvent', { at: 1, do: 'fader', exec: 2, points }), /not a time or an action/);
+  const { id } = events(p)[1];
+  p.engine.run('level', { exec: 2, value: 0 });
+  p.ask('test', { id });
+  p.go(3.1);
+  assert.equal(exec(p, 2).level, 50.5, 'it can be tried without the clock');
+});
+
+test('presets pressed on fixtures are recorded, with letting go of them, and stay out of the programmer', () => {
+  const p = recorder();
+  const { show } = p.state;
+  const group = show.groups[0];
+  const ids = [...group.fixtures];
+  const [red, blue] = show.presets.filter((x) => x.type === 'colour' && !x.fixtures);
+  const holds = () => events(p).map((e) => [e.do, e.of ?? e.value, e.on, e.ids?.length]);
+  p.run('select', { ids, mode: 'only', group: group.id });
+  p.go(1);
+  p.run('pressPreset', { id: red.id });
+  p.go(1);
+  p.run('pressPreset', { id: blue.id });
+  p.run('set', { attr: 'r', value: 7 }); // by hand, so not recorded
+  p.go(1);
+  p.run('clear', {});
+  p.run('clear', {});
+  p.run('bpm', { value: 90 });
+  p.go(0.5);
+  p.run('bpm', { value: 96 });
+  p.go(0.5);
+  p.ask('record', { on: false });
+  assert.deepEqual(holds(), [['hold', red.id, true, ids.length], ['hold', blue.id, true, ids.length], ['hold', blue.id, false, ids.length], ['bpm', 96, undefined, undefined]]);
+  assert.equal(events(p)[0].via[ids[0]], group.id);
+
+  const colour = () => { const { r, g, b } = p.engine.baseValues()[ids[0]]; return [r, g, b].join(); };
+  const rest = colour();
+  p.engine.run('select', { ids, mode: 'only' });
+  p.engine.run('preset', { id: red.id });
+  const isRed = colour();
+  p.engine.run('clearAll');
+  p.ask('to', { at: 0 });
+  p.go(1.5);
+  assert.equal(colour(), isRed);
+  assert.deepEqual(p.state.programmer, {}, 'the programmer is for hands');
+  // a new fixture in the group is in the event, and on the lights
+  const extra = show.fixtures.find((f) => !ids.includes(f.id) && f.attrs.includes('r')).id;
+  p.engine.run('setGroup', { id: group.id, fixtures: [...ids, extra] });
+  assert.ok(events(p)[0].ids.includes(extra) && p.state.played[extra]);
+  p.engine.run('patchNumber', { id: extra, to: 900 });
+  assert.ok(events(p)[0].ids.includes(900) && p.state.played[900]);
+  const { events: back, wrong } = fromCsv(show, toCsv(show));
+  assert.deepEqual([wrong, back.map((e) => [e.do, e.of, e.on, e.ids, e.via])], [[], events(p).map((e) => [e.do, e.of, e.on, e.ids, e.via])]);
+  p.go(2);
+  assert.deepEqual(p.state.played, {});
+  assert.equal(colour(), rest);
+  p.ask('to', { at: 1.5 }); // back to where it is red
+  p.go(0.1);
+  assert.equal(p.state.played[ids[0]].r.p, red.id);
+  p.ask('pause');
+  p.engine.run('clear');
+  assert.deepEqual(p.state.played, {}, 'Clear takes it away');
 });

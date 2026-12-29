@@ -717,6 +717,22 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       await press(dialog.getByRole('button', { name: 'Recording' }));
       await press(dialog.getByRole('button', { name: 'Pause' }));
       assert.equal(await dialog.locator('tbody tr').count(), 2);
+      // a fader that goes up, as a curve that can be changed
+      await press(dialog.locator('tbody button').first());
+      assert.equal(await dialog.getByLabel('Put its fader at, %').inputValue(), '100');
+      await choose('What happens', 'Move a fader');
+      assert.equal(await dialog.locator('.curve li').count(), 2);
+      await press(dialog.getByRole('button', { name: 'Point', exact: true }));
+      await dialog.getByLabel('Point 3, percent').fill('40');
+      await dialog.getByLabel('Point 3, percent').press('Tab');
+      assert.match(await dialog.locator('.patch__form h3').innerText(), /to 40 % in 4 s/);
+      await shot('21-curve');
+      assert.ok(await page.evaluate(() => document.querySelector('.patch__form').scrollWidth <= document.querySelector('.patch__form').clientWidth + 1), `${name}: the curve is too wide`);
+      await choose('What happens', 'Preset on fixtures');
+      assert.match(await dialog.locator('.patch__form .note').first().innerText(), /No fixtures yet|Fixtures \d|its own fixtures/);
+      await shot('21-preset');
+      await choose('What happens', 'Go to a cue');
+      if (small) await press(dialog.getByRole('button', { name: 'Timeline' }));
       await press(dialog.locator('tbody button').first());
       await dialog.getByLabel('Time', { exact: true }).fill('00:00:20:05');
       await dialog.getByLabel('Time', { exact: true }).press('Enter');

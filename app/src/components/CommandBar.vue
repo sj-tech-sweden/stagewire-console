@@ -8,7 +8,7 @@
     <button type="button" class="key key--store" :aria-pressed="armed === 'store'" @click="arm('store')">Store</button>
     <button type="button" class="key key--edit" :aria-pressed="armed === 'edit'" @click="arm('edit')">Edit</button>
     <button type="button" class="key key--delete" :aria-pressed="armed === 'delete'" @click="arm('delete')">Delete</button>
-    <button type="button" class="key" :class="{ 'has-values': holding }" :disabled="!holding && !state.selection.length" @click="run('clear')">Clear</button>
+    <button type="button" class="key" :class="{ 'has-values': holding }" :disabled="!holding && !state.selection.length && !Object.keys(state.played).length" @click="run('clear')">Clear</button>
     <button type="button" class="key key--part" aria-label="Clear a part" title="Clear a part" :disabled="!kinds.length && !state.selection.length"><q-icon name="arrow_drop_up" size="24px" />
       <q-menu ref="parts" anchor="top right" self="bottom right" max-height="70vh">
         <q-list class="parts">

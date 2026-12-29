@@ -107,7 +107,12 @@ StageWire has to be new enough to know the console.
 Choose Timecode under ⋮. The console follows **MIDI timecode**, **sound timecode** (LTC, on any channel of a
 sound input) or a clock of its own, and runs a timeline: cues, looks, effects, flashes, blackout and tempo.
 
-- **Record** puts everything you press on the timeline while the clock runs. Faders are not recorded.
+- **Record** puts everything you press on the timeline while the clock runs, and the faders of executors, the grand master and the speed and size of effects as
+  curves with points that can be changed. Presets that are pressed on selected fixtures are recorded too, and so is
+  letting go of them with **Clear**, and the tempo. Values that are set by hand without a preset are not: store them in a preset or a cue.
+- Presets from the timeline lie over the executors and under the programmer. When both are empty, **Clear** takes them away.
+- A fader that the timeline moves can be taken by hand. It keeps away from it until its next move there.
+- An executor that is started gets its fader where it stood in the recording.
 - When the time jumps, the console goes to what should be on there, or waits for the next event.
 - When the time is lost it runs on for a moment, and then keeps the lights as they are, turns off what the
   timeline started, or starts an executor of your choice.

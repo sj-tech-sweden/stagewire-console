@@ -229,11 +229,13 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
     return '';
   }
 
+  // Pool buttons that are on, and events on the timeline that know their fixtures
+  const withFixtures = () => [...Object.values(state.toggles), ...state.show.timecode.events.filter((e) => e.ids)];
   function dropFixtures(ids) {
     const gone = new Set(ids);
     state.show.fixtures = state.show.fixtures.filter((f) => !gone.has(f.id));
     for (const g of [...state.show.groups, ...state.show.presets]) if (g.fixtures) g.fixtures = g.fixtures.filter((id) => !gone.has(id));
-    for (const run of Object.values(state.toggles)) run.ids = run.ids.filter((id) => !gone.has(id));
+    for (const run of withFixtures()) run.ids = run.ids.filter((id) => !gone.has(id));
     state.selection = state.selection.filter((id) => !gone.has(id));
     for (const values of everyValues()) for (const id of ids) delete values[id];
   }
@@ -254,7 +256,7 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
 
   // Everything that names a fixture by its number, for renumbering and deleting.
   function everyValues() {
-    return [state.programmer, state.aside, ...state.show.presets.map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values)),
+    return [state.programmer, state.aside, state.played, ...state.show.presets.map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values)),
       ...Object.values(state.running).map((r) => r.prev).filter(Boolean)];
   }
 
@@ -326,9 +328,9 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
       const swap = (list) => list.map((one) => (one === id ? to : one));
       get(id).id = to;
       for (const g of [...state.show.groups, ...state.show.presets]) if (g.fixtures) g.fixtures = swap(g.fixtures);
-      for (const run of Object.values(state.toggles)) run.ids = swap(run.ids);
+      for (const run of withFixtures()) run.ids = swap(run.ids);
       state.selection = swap(state.selection);
-      for (const via of [state.via, ...Object.values(state.toggles).map((run) => run.via ?? {})]) {
+      for (const via of [state.via, ...withFixtures().map((run) => run.via ?? {})]) {
         if (id in via) via[to] = via[id];
         delete via[id];
       }

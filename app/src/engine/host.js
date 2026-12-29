@@ -57,7 +57,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
   // Runs a command and lets the screens follow, all but the one that ran it already
   function run(command, args, but) {
     let problem;
-    const was = timecode.before();
+    const was = timecode.before(command, args);
     try { problem = engine.run(command, args); } catch (e) { problem = String(e); }
     changed = time;
     toSync = true;

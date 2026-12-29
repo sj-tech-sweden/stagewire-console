@@ -16,8 +16,9 @@ export function followGroups(state, change, linksTo) {
   const fixture = (id) => show.fixtures.find((f) => f.id === id);
   const looks = show.presets.filter((p) => p.type === 'look');
   // Looks first: what links to them asks them for the new fixtures
-  const maps = [...looks.map((p) => p.values), state.programmer, state.aside, ...show.executors.flatMap((e) => e.cues.map((c) => c.values))];
-  const runs = Object.entries(state.toggles);
+  const maps = [...looks.map((p) => p.values), state.programmer, state.aside, state.played, ...show.executors.flatMap((e) => e.cues.map((c) => c.values))];
+  // Pool buttons that are on, and events on the timeline with fixtures
+  const runs = [...Object.entries(state.toggles), ...show.timecode.events.filter((e) => e.ids).map((e) => [e.of, e])];
 
   for (const [group, old] of before) {
     const now = show.groups.find((g) => g.id === group)?.fixtures;
