@@ -43,8 +43,9 @@ export const setLights = (set) => socket?.send(JSON.stringify({ type: 'lights', 
 export const setMidi = (set) => socket?.send(JSON.stringify({ type: 'midi', set }));
 
 // Follows the engine at the other end. `changed` is called when something came in, and `say` when a
-// controller asked for something that can't be done.
-export function connect(engine, changed, say) {
+// controller asked for something that can't be done. `keys` is what keys on another device do here: key(key),
+// tap({ kind, id }) and pad(), which is asked for what is lit and typed.
+export function connect(engine, changed, say, keys) {
   if (!hosted) return;
   const alone = engine.run;
   const waiting = new Set(); // commands that have no answer yet
@@ -69,6 +70,7 @@ export function connect(engine, changed, say) {
       ahead = at - performance.now() / 1000;
       engine.restore(from);
       link.value = 'on';
+      if (!outside) keys.pad();
     },
     command({ command, args }) { alone(command, args); },
     ack({ n, problem }) {
@@ -86,6 +88,9 @@ export function connect(engine, changed, say) {
     midi({ devices }) { midi.value = devices; },
     moved({ name, key }) { moved.value = { name, key }; },
     say({ text }) { say(text, true); },
+    key({ key }) { keys.key(key); },
+    tap(target) { keys.tap(target); },
+    pad() { keys.pad(); },
     stagewire({ type, ...now_ }) { stagewire.value = now_; },
     timecode(message) { timecode.value = message; },
     fixtures({ list }) { ownFixtures.value = list; },

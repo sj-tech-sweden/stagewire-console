@@ -514,6 +514,48 @@ const choose = async (page, field, option) => {
   await again.locator('.q-dialog').waitFor({ state: 'detached' });
   console.log('PASS  my fixtures go to StageWire and come back');
 
+  // Companion on this computer: a program without a page, that needs a code all the same
+  const knock = (origin) => new Promise((done) => {
+    const headers = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'AAAAAAAAAAAAAAAAAAAAAA==', ...(origin ? { origin } : {}) };
+    const ask = http.get(`http://127.0.0.1:${PORT}/`, { headers, agent: false }, (r) => { r.resume(); done(r.statusCode); });
+    ask.on('upgrade', (r, socket) => { socket.destroy(); done(r.statusCode); });
+    ask.on('error', () => done('refused'));
+  });
+  assert.equal(await knock(), 101);
+  assert.notEqual(await knock('http://evil.example'), 101, 'another page in the browser can not');
+  const companion = (first) => new Promise((done) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/`);
+    const heard = [];
+    socket.onopen = () => socket.send(JSON.stringify({ ...first, feed: 'desk' }));
+    socket.onmessage = ({ data }) => { heard.push(JSON.parse(data)); if (heard.at(-1).type === 'desk') done({ socket, heard }); };
+    socket.onclose = () => done({ heard });
+  });
+  assert.deepEqual((await companion({ type: 'pair', code: '000000' })).heard, [], 'not while it is switched off');
+  await again.getByRole('button', { name: 'More' }).click();
+  await again.locator('.q-menu .q-item', { hasText: 'Other devices' }).click();
+  const others = again.locator('.q-dialog');
+  await others.locator('.q-toggle').click();
+  await choose(again, 'On this network', 'Only this computer');
+  await others.getByRole('button', { name: 'Add a device' }).click();
+  const { socket: keys, heard } = await companion({ type: 'pair', code: (await others.locator('.pairing__code').innerText()).replace(/\s/g, ''), name: 'Companion' });
+  assert.deepEqual(heard.map((m) => m.type), ['welcome', 'desk']);
+  await others.getByText('Connected').waitFor();
+  await others.getByRole('button', { name: 'Close' }).click();
+  await others.waitFor({ state: 'detached' });
+  for (const key of ['1', 'thru', '4', 'back', '3']) keys.send(JSON.stringify({ type: 'key', key }));
+  await until(() => again.locator('#command-line').inputValue(), '1 thru 3');
+  keys.send(JSON.stringify({ type: 'key', key: 'clear' }));
+  await until(() => again.locator('#command-line').inputValue(), '');
+  keys.close();
+  await again.getByRole('button', { name: 'More' }).click();
+  await again.locator('.q-menu .q-item', { hasText: 'Other devices' }).click();
+  await others.getByRole('button', { name: /^Remove/ }).click();
+  await again.locator('.q-dialog').last().getByRole('button', { name: /Delete|Remove/ }).last().click();
+  await others.locator('.q-toggle').click();
+  await others.getByRole('button', { name: 'Close' }).click();
+  await others.waitFor({ state: 'detached' });
+  console.log('PASS  Companion on this computer needs a code, types on the command line, and a page can not pretend to be it');
+
   // Another device: it can't get in, is let in with a code, and loses its connection while it holds a flash
   assert.ok(lan, 'this computer has no network to try it on');
   const outside = `http://${lan}:${PORT}/`;

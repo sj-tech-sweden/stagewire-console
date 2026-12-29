@@ -5,7 +5,7 @@ import { Dialog } from 'quasar';
 import EcConfirmDialog from '@sj-tech-sweden/ui/vue/EcConfirmDialog.vue';
 import EcPromptDialog from '@sj-tech-sweden/ui/vue/EcPromptDialog.vue';
 import { createEngine } from './engine/engine.js';
-import { connect, GONE, hosted, level, link, now } from './link.js';
+import { ask as tellEngine, connect, GONE, hosted, level, link, now, outside } from './link.js';
 import { runCommand } from './engine/command.js';
 import { LOCKED } from './engine/lock.js';
 import { demoShow } from './engine/demo.js';
@@ -29,6 +29,7 @@ export const frame = shallowRef(engine.output());
 
 export const type = ref('colour'); // the kind of preset in view
 export const armed = ref(''); // 'store', 'edit' or 'delete': the next tap picks the target
+export const line = ref(''); // what is typed on the command line
 export const message = ref('');
 export const failed = ref(false);
 export const storeTo = ref(null); // the executor that a filled programmer is about to go into
@@ -84,6 +85,72 @@ export function typed(text) {
   refresh();
   say(problem, true);
   return !problem;
+}
+
+// Enter. While Store, Edit or Delete is lit, a number is the executor that it is for, and "group 2" a group.
+export function enterLine() {
+  const target = armed.value && /^(group )?(\d+)$/.exec(line.value.trim().toLowerCase());
+  if (!target) {
+    if (typed(line.value)) line.value = '';
+    return;
+  }
+  const kind = target[1] ? 'groups' : 'executors';
+  const item = state.show[kind].find((one) => one.id === Number(target[2]));
+  if (!item) return say(`There is no ${target[1] ? 'group' : 'executor'} ${target[2]}`, true);
+  line.value = '';
+  tapTarget(kind, item);
+}
+// A key of the keypad, here or on another device: see KEYS in engine/feed.js
+export function padKey(key) {
+  if (['store', 'edit', 'delete'].includes(key)) arm(key);
+  else if (key === 'blind') blindKey();
+  else if (key === 'enter') enterLine();
+  else if (key === 'back') line.value = line.value.trim().replace(/([\d.]|[^\d.\s]+)$/, '').trimEnd();
+  else if (key === 'clear') {
+    if (line.value) line.value = '';
+    else run('clear');
+  } else line.value = (line.value + (/[\d.]/.test(key) && /(^|[\d.])$/.test(line.value) ? key : ` ${key}`)).trimStart();
+}
+
+// ── Keys on another device, such as a Stream Deck ──
+// They change what is lit and typed here, and what they ask is asked here. That can be answered with the
+// keys too, but only when a key asked it.
+const asks = ref('');
+let byKey = false;
+// One that is on its way out has been answered
+const dialog = () => [...document.querySelectorAll('.q-dialog')].filter((one) => !one.querySelector('[class*="-leave-active"]')).at(-1);
+const yes = (open) => (open.querySelector('.ec-dialog__actions') ?? open.querySelector('.ec-dialog__body'))?.querySelector('.q-btn:not(.q-btn--flat, .q-btn--outline)');
+function look() {
+  const open = dialog();
+  const title = open?.querySelector('.ec-dialog__title')?.textContent.trim();
+  if (!open) byKey = false;
+  asks.value = !title ? '' : byKey && yes(open) ? `${title}${title.endsWith('?') ? '' : '.'} Enter: ${yes(open).textContent.trim()}. Clear: no` : `${title}: go on at the screen`;
+}
+function keyed(what) {
+  const editing = armed.value === 'edit'; // that opens something to work in, not a question
+  what();
+  byKey = !editing;
+  setTimeout(look, 60); // a dialog takes a moment to be there
+}
+function keyFromOutside(key) {
+  const open = dialog();
+  if (!open) return void keyed(() => padKey(key));
+  if (byKey && key === 'enter') yes(open)?.click();
+  else if (byKey && key === 'clear') (open.querySelector('.ec-dialog__close') ?? open.querySelector('.ec-dialog__actions .q-btn--flat'))?.click();
+  setTimeout(look, 60);
+}
+function tapFromOutside({ kind, id }) {
+  const item = state.show[kind]?.find((one) => one.id === id);
+  if (item && armed.value && !dialog()) keyed(() => tapTarget(kind, item));
+}
+// The engine passes it on to them. `front` says that this is the window that is used now.
+function tellPad(front = false) {
+  if (hosted && !outside && link.value === 'on') tellEngine('pad', { front, armed: armed.value, line: line.value, text: message.value, bad: failed.value, asks: asks.value });
+}
+if (hosted && !outside) {
+  watch([armed, line, message, failed, asks], () => tellPad());
+  for (const what of ['focus', 'pointerdown']) window.addEventListener(what, () => tellPad(true), true);
+  new MutationObserver(look).observe(document.body, { childList: true });
 }
 
 // While the show is locked nothing that would change it begins
@@ -260,7 +327,7 @@ connect(engine, () => {
   looked = true;
   const types = newerTypes(state.show.types ?? []);
   if (types.length) run('typesKnow', { types });
-}, say);
+}, say, { key: keyFromOutside, tap: tapFromOutside, pad: () => tellPad(document.hasFocus()) });
 
 const eachFrame = [];
 export const everyFrame = (what) => eachFrame.push(what);
