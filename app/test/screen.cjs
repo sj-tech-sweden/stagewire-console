@@ -160,6 +160,49 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.equal(await page.locator('.stage__steps').count(), 0);
     await press(clear);
 
+    // selection tools: every other one, the next, another order, and a value that is spread
+    await press(page.locator('.stage').getByRole('button', { name: 'All', exact: true }));
+    const tools = page.locator('.stage__tools');
+    await press(page.getByRole('button', { name: 'Selection tools' }));
+    await press(tools.getByRole('button', { name: 'Every other' }));
+    assert.equal(await page.locator('.mark.is-picked').count(), count / 2);
+    assert.equal(await mark(1).evaluate((e) => e.classList.contains('is-picked')), true);
+    await press(tools.getByRole('button', { name: 'Every other' }));
+    assert.match(await tools.innerText(), /2 of 2/);
+    assert.equal(await mark(1).evaluate((e) => e.classList.contains('is-picked')), false);
+    await shot('4-tools');
+    await press(tools.getByRole('button', { name: `Select all ${count} again` }));
+    assert.equal(await page.locator('.mark.is-picked').count(), count);
+    await press(clear);
+    await page.locator('#command-line').fill('1 thru 4 at 100 thru 40');
+    await page.locator('#command-line').press('Enter');
+    await page.waitForTimeout(80);
+    for (const [id, level] of [[1, 100], [2, 80], [3, 60], [4, 40]]) assert.equal(await mark(id).locator('.mark__level').textContent(), `${level}`);
+    await press(tools.getByRole('button', { name: 'Order' }));
+    await page.waitForTimeout(300);
+    await shot('4-order');
+    await press(page.locator('.q-menu .q-item', { hasText: 'The other way round' }));
+    await page.locator('.q-menu').waitFor({ state: 'detached' });
+    await press(tools.getByRole('button', { name: 'Spread' }));
+    await press(page.locator('.q-menu .q-item', { hasText: 'The first stays' }));
+    await page.locator('.q-menu').waitFor({ state: 'detached' });
+    await part('Values');
+    await page.locator('.encoder--dim').focus();
+    await page.keyboard.press('PageUp');
+    await page.waitForTimeout(80);
+    assert.equal(await mark(4).locator('.mark__level').textContent(), '40', 'the first in the order stays');
+    assert.equal(await mark(2).locator('.mark__level').textContent(), '87');
+    assert.match(await page.locator('.encoder--dim output').innerText(), /^40 to 100$/);
+    await shot('4-spread');
+    await press(tools.getByRole('button', { name: 'Spread' }));
+    await press(page.locator('.q-menu .q-item', { hasText: 'The same on all' }));
+    await page.locator('.q-menu').waitFor({ state: 'detached' });
+    await press(page.getByRole('button', { name: 'Selection tools' }));
+    assert.equal(await tools.count(), 0);
+    await part('Faders');
+    await press(clear);
+    await press(clear);
+
     // command line, number keys, cue list, undo
     await page.locator('#command-line').fill('1 thru 4 at 35');
     await page.locator('#command-line').press('Enter');
@@ -214,6 +257,20 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 40 });
       await page.mouse.up();
       assert.equal(await page.locator('.mark.is-picked').count(), 6);
+      // a box around them, from right to left, and the same again lets go of them
+      await press(clear);
+      const around = async (from, to) => {
+        await page.mouse.move(...from);
+        await page.mouse.down();
+        await page.mouse.move(...to, { steps: 8 });
+        await shot('8-box');
+        await page.mouse.up();
+        return page.locator('.mark.is-picked').count();
+      };
+      const corners = [[b.x + b.width + 40, b.y - 12], [a.x - 12, a.y + a.height + 6]];
+      assert.equal(await around(...corners), 6);
+      assert.equal(await page.locator('.stage-view__box').count(), 0);
+      assert.equal(await around(...corners), 0);
     }
 
     // it is all there after a restart
@@ -342,6 +399,8 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     const members = () => side.locator('.members li b').allInnerTexts();
     await side.locator('.members li').first().waitFor();
     assert.deepEqual(await members(), ['1', '2', '3', '4']);
+    assert.doesNotMatch(await side.innerText(), /<<<|>>>|===/);
+    assert.equal(await side.getByRole('button', { name: 'Select them' }).count(), 1);
     await press(side.getByRole('button', { name: 'Add the 1 selected' }));
     await side.getByLabel('Find a fixture').fill('202');
     await press(page.locator('.q-menu .q-item', { hasText: '202' }));

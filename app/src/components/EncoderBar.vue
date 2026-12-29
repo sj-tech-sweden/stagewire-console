@@ -3,8 +3,8 @@
     <template v-for="e in encoders" :key="e.id">
       <button v-if="e.more" type="button" class="encoder encoder--more" :class="{ 'is-held': e.held }" @click="type = e.to"><q-icon :name="e.to === 'beam' ? 'more_horiz' : 'arrow_back'" size="20px" />{{ e.more }}</button>
       <div
-        v-else class="encoder" :class="[{ 'is-off': e.off, 'is-held': e.held, 'has-ranges': e.ranges?.length }, `encoder--${e.id}`]"
-        role="slider" :tabindex="e.off ? -1 : 0" :aria-label="e.name" :aria-valuetext="e.text" :aria-valuenow="Math.round(e.share)" aria-valuemin="0" aria-valuemax="100" :aria-disabled="e.off"
+        v-else class="encoder" :class="[{ 'is-off': e.off, 'is-held': e.held, 'has-ranges': e.ranges?.length, 'is-fanned': e.fans }, `encoder--${e.id}`]"
+        role="slider" :tabindex="e.off ? -1 : 0" :aria-label="e.fans ? `${e.name}, spread` : e.name" :aria-valuetext="e.text" :aria-valuenow="Math.round(e.share)" aria-valuemin="0" aria-valuemax="100" :aria-disabled="e.off"
         @pointerdown="grab($event, e)" @pointermove="drag($event)" @pointerup="grip = null" @pointercancel="grip = null"
         @wheel.prevent="turn(e, -Math.sign($event.deltaY))" @keydown="keyed($event, e)"
         @dblclick="letGo(e)" :title="e.held && e.attr ? 'Tap twice to let go of it' : null"
@@ -57,15 +57,16 @@ function ofValues() {
     const values = of.map((f) => frame.value.out[f.id].base[id]);
     const low = Math.min(...values);
     const high = Math.max(...values);
-    const show = (v) => `${Math.round(v * 10) / 10}`;
+    const show = (v) => `${high - low >= 10 ? Math.round(v) : Math.round(v * 10) / 10}`;
+    const down = values[0] > values.at(-1); // read in the order of the selection
     const off = !values.length;
     const channels = a.some && typeIn(state.show, of[0])?.channels;
     const auto = id === 'wheel' && high < 0;
     const at = channels && low === high && (auto ? rangeOf(channels, id, wheelAt(channels, frame.value.out[of[0].id]).value) : rangeOf(channels, id, high));
     const back = !off && of.every((f) => state.programmer[f.id]?.[id] === null);
-    const plain = back ? 'Back' : off ? '–' : show(low) === show(high) ? show(low) + a.unit : `${show(low)} to ${show(high)}`;
+    const plain = back ? 'Back' : off ? '–' : show(low) === show(high) ? show(low) + a.unit : `${show(down ? high : low)} to ${show(down ? low : high)}`;
     return {
-      id, attr: id, off, name: a.raw ? attrName(state.show, of[0], id) : a.name,
+      id, attr: id, off, fans: state.fan && of.length > 1, name: a.raw ? attrName(state.show, of[0], id) : a.name,
       text: back ? plain : auto ? (at?.[2] ? `Auto: ${at[2]}` : 'Auto') : (id !== 'focus' && at?.[2]) || plain,
       at: auto ? null : at, ranges: channels ? rangesOf(channelOf(channels, id)?.[2]) : [], auto: id === 'wheel' ? { on: auto } : null,
       set: (value) => run('set', { attr: id, value: id === 'focus' ? Math.round(value / 0.255) / 10 : value }),

@@ -75,6 +75,11 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
 - **Highlight** makes the selected fixtures bright and white, without effects on their light. Then go through them one by one to point
   and focus them, with the others dimmed if you like. It is never stored. A controller can have keys for it, and the command line knows
   `highlight`, `next` and `previous`.
+- **The selection is a row**, in the order the fixtures were picked (`app/src/engine/selection.js`). Drag a box around fixtures on the stage,
+  or use the selection tools above it: every other one, every third or a half, with one more press for the next part, and another
+  order, such as from left to right, from the middle out or random. A group keeps the order it was stored with, and effects follow it.
+- **Spread** a value over the selection: `1 thru 8 at 100 thru 20` in the command line, `at 20 thru 100 thru 20` from the middle, or switch on
+  Spread in the selection tools and turn a value. Knobs on a controller do the same then.
 - A **look** shows what is in it under Edit. Its values can be taken to the stage, changed there and saved again.
 - **The stage** has its own trusses and towers, kept in the show. Fixtures move along with what they hang on.
 

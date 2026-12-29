@@ -1,4 +1,4 @@
-// The command line: "1 thru 8 at 50", "101 + 103 at full", "group 2 at 30", "go 2", "store 5", "clear",
+// The command line: "1 thru 8 at 50", "1 thru 8 at 100 thru 20", "101 + 103 at full", "group 2 at 30", "go 2", "store 5", "clear",
 // "highlight", "next", "previous".
 
 export function runCommand(engine, text) {
@@ -29,9 +29,16 @@ export function runCommand(engine, text) {
   if (at >= 0) {
     if (!engine.state.selection.length) return 'Select fixtures first';
     const level = words.slice(at + 1).join('');
-    const value = level === 'full' ? 100 : level === 'zero' ? 0 : number(level);
+    const read = (word) => (word === 'full' ? 100 : word === 'zero' ? 0 : number(word));
+    if (level.includes('thru')) {
+      const [from, to, back, more] = level.split('thru').map(read);
+      if ([from, to].some((v) => v === null || v === undefined || v > 100) || more !== undefined || (back !== undefined && back !== from)) return 'Type two levels to spread, such as "at 100 thru 20", or "at 20 thru 100 thru 20" for the middle';
+      // there and back again is from the middle
+      return engine.run('spread', { attr: 'dim', ...(back === undefined ? { from, to } : { from: to, to: from, middle: true }) }) ?? '';
+    }
+    const value = read(level);
     const step = /^([+-])(\d+)$/.exec(level);
-    if (step) engine.run('nudge', { attr: 'dim', by: Number(level) });
+    if (step) engine.run('nudge', { attr: 'dim', by: Number(level), fan: '' });
     else if (value === null || value > 100) return 'A level is 0 to 100, or "full"';
     else engine.run('set', { attr: 'dim', value });
   }

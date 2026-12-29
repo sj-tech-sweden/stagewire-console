@@ -12,14 +12,11 @@
       <p class="note">{{ state.selection.length ? `${count(state.selection.length)} selected now.` : 'Or select them on the stage. This panel stays open on a big screen.' }}</p>
 
       <h3>In the group</h3>
-<<<<<<< HEAD
       <p class="note">Cues and looks that were stored with this group change along. When its fixtures have different values there, such as positions, a new one gets none.</p>
-=======
->>>>>>> origin/main
       <p v-if="!group.fixtures.length" class="note">Nothing yet.</p>
       <template v-else>
-        <q-select v-if="group.fixtures.length > 1" outlined dense emit-value map-options label="Put them in order" :model-value="null" :options="ORDERS" @update:model-value="arrange" />
-        <p class="note">This is the order in which Previous and Next go through them.</p>
+        <q-select v-if="group.fixtures.length > 1" outlined dense emit-value map-options label="Put them in order" :model-value="null" :options="orders" @update:model-value="arrange" />
+        <p class="note">Previous and Next, effects and spread values follow this order.</p>
         <ol>
           <li v-for="(f, i) in members" :key="f.id" :class="{ 'is-picked': pickedIds.has(f.id) }">
             <b>{{ f.id }}</b><span>{{ f.name }}</span>
@@ -33,11 +30,7 @@
     </div>
     <template #actions>
       <q-btn flat no-caps color="negative" label="Delete" @click="confirmDelete(`group &quot;${group.name}&quot;`, () => run('remove', { kind: 'groups', id: group.id }))" />
-<<<<<<< HEAD
       <q-btn flat no-caps color="primary" label="Select them" :disable="!group?.fixtures.length" @click="run('select', { ids: group.fixtures, mode: 'only', group: group.id })" />
-=======
-      <q-btn flat no-caps color="primary" label="Select them" :disable="!group?.fixtures.length" @click="run('select', { ids: group.fixtures, mode: 'only' })" />
->>>>>>> origin/main
       <q-btn no-caps color="primary" label="Done" @click="open = false" />
     </template>
   </ec-side-panel>
@@ -47,9 +40,10 @@
 import { computed } from 'vue';
 import EcSelect from '@sj-tech-sweden/ui/vue/EcSelect.vue';
 import EcSidePanel from '@sj-tech-sweden/ui/vue/EcSidePanel.vue';
+import { inOrder, ORDERS } from '../engine/selection.js';
 import { confirmDelete, failed, groupOf, message, pickedIds, run, state } from '../useConsole.js';
 
-const ORDERS = [{ value: 'id', label: 'By number' }, { value: 'x', label: 'From left to right on the stage' }, { value: 'back', label: 'The other way round' }];
+const orders = Object.entries(ORDERS).map(([value, label]) => ({ value, label }));
 
 const group = computed(() => state.show.groups.find((g) => g.id === groupOf.value));
 const open = computed({ get: () => !!group.value, set: (value) => { if (!value) groupOf.value = null; } });
@@ -65,10 +59,5 @@ function shift(i, by) {
   [list[i], list[i + by]] = [list[i + by], list[i]];
   put(list);
 }
-function arrange(how) {
-  const list = [...members.value];
-  if (how === 'back') list.reverse();
-  else list.sort((a, b) => (how === 'x' ? a.pos[0] - b.pos[0] : 0) || a.id - b.id);
-  put(list.map((f) => f.id));
-}
+const arrange = (how) => put(inOrder(how, members.value.map((f) => f.id), state.show, Math.random() * 2 ** 32));
 </script>

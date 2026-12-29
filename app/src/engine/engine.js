@@ -11,6 +11,7 @@ import { followGroups, withGroup } from './groups.js';
 import { inOther, seconds, timeAt } from './time.js';
 import { LOCKED, refusal } from './lock.js';
 import { patchCommands } from './patch.js';
+import { FANS, inOrder, ORDERS, partOf, sharesOf, takePart } from './selection.js';
 import { takeRig } from './sync.js';
 import { forgetCue, timecodeCommands } from './timecode.js';
 
@@ -57,6 +58,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     aside: {}, // what the programmer held before that. It stays on the lights
     preview: null, // { exec, cue }: the cue that is being changed in blind, shown by itself
     step: null, // { ids, at }: a selection that is gone through one by one, see stepOf
+    part: null, // { ids, via, split, block, at }: a part of a selection, such as every other one, see selection.js
+    fan: '', // encoders spread values over the selection, see FANS
   };
   const state = wrap(raw);
   const undo = [];
@@ -471,7 +474,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       state.selection = [];
       state.via = {};
       state.programmer = {};
-      Object.assign(state, { highlight: false, lowlight: false, step: null, blind: false, aside: {}, preview: null });
+      Object.assign(state, { highlight: false, lowlight: false, step: null, part: null, blind: false, aside: {}, preview: null });
     },
     nameShow({ name }) {
       if (!name.trim()) return 'A show needs a name';
@@ -482,6 +485,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     // `group` is the one that these fixtures are picked with, or `via` says it for each of them
     select({ ids, mode = 'toggle', group, via = {} }) {
       state.step = null;
+      state.part = null;
       const known = ids.filter(fixture);
       const picks = mode === 'toggle' ? [] : known;
       if (mode === 'only' || mode === 'invert') state.via = {};
@@ -553,6 +557,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     // One fixture of the selection at a time: by 1 or -1, and 0 is all of them again
     step({ by }) {
       const now_ = stepOf(state);
+      const { part } = state; // one step is still in it
       const ids = (now_?.ids ?? state.selection).filter(fixture);
       const via = now_ ? now_.via : { ...state.via };
       if (by === 0) commands.select({ ids, mode: 'only', via });
@@ -563,6 +568,27 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         commands.select({ ids: [ids[next]], mode: 'only' });
         state.step = { ids: [...ids], at: next, via };
       }
+      state.part = part;
+    },
+    // Puts the selected fixtures in another order. Spread values, effects and new groups follow it.
+    order({ how, seed }) {
+      if (!Object.hasOwn(ORDERS, how)) return 'There is no such order';
+      if (state.selection.length < 2) return 'Select more than one fixture first';
+      const { part } = state;
+      commands.select({ ids: inOrder(how, state.selection, state.show, seed), mode: 'only', via: { ...state.via } });
+      state.part = part;
+    },
+    // Every other one, every third, or with `block` a half: the first press takes the first part and the next
+    // one the next. A split of 1 is all of them again.
+    part({ split, block = false }) {
+      const now_ = partOf(state);
+      const ids = (now_?.ids ?? state.selection).filter(fixture);
+      const via = now_ ? now_.via : { ...state.via };
+      if (!(split >= 1) || ids.length < Math.max(2, split)) return 'Select more fixtures first';
+      const at = now_ && now_.split === split && now_.block === block ? (now_.at + 1) % split : 0;
+      const part = { ids: [...ids], via, split, block, at };
+      commands.select({ ids: takePart(part), mode: 'only', via });
+      if (split > 1) state.part = part;
     },
 
     set({ attr, value, quiet }) {
@@ -572,12 +598,41 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       followColour(attr);
     },
 
-    // Turn an encoder: every selected fixture moves by the same amount from where it is.
-    nudge({ attr, by }) {
-      const { min, max } = ATTRS[attr];
+    // Turn an encoder: every selected fixture moves by the same amount from where it is. With `fan` each
+    // one moves by its share of it, so what was different stays different.
+    nudge({ attr, by, fan = state.fan }) {
+      const { min, max, snap } = ATTRS[attr];
       const base = baseValues();
-      for (const f of able(attr, true)) put(f.id, attr, withGroup({ v: clamp(Math.round((base[f.id][attr] + by) * 10) / 10, min, max) }, state.via[f.id]));
+      const row = able(attr, true);
+      const shares = fan && row.length > 1 ? sharesOf(row.length, fan) : null;
+      if (shares && snap && shares.some((share) => share !== 1)) { // these have no values in between, so they go in a straight line
+        const at = (i) => base[row[i].id][attr];
+        const last = row.length - 1;
+        const middle = fan === 'middle';
+        commands.spread({ attr, from: middle ? at(Math.floor(last / 2)) : at(0) - (fan === 'ends' ? by : 0), to: at(last) + by, middle, quiet: true });
+        return;
+      }
+      const fine = shares ? 1000 : 10; // small shares would be rounded away
+      row.forEach((f, i) => put(f.id, attr, withGroup({ v: clamp(Math.round((base[f.id][attr] + by * (shares?.[i] ?? 1)) * fine) / fine, min, max) }, state.via[f.id])));
       followColour(attr);
+    },
+    // A value from one end of the selection to the other, or with `middle` from the middle to both ends
+    spread({ attr, from, to, middle = false, quiet }) {
+      const { min, max, snap } = ATTRS[attr];
+      const row = able(attr, true);
+      if (!quiet) remember();
+      const shares = row.length > 1 ? sharesOf(row.length, middle ? 'middle' : 'end') : [0];
+      const [a, b] = [clamp(from, min, max), clamp(to, min, max)];
+      const fine = snap ? 1 : 10;
+      const values = fromGroups(Object.fromEntries(row.map((f, i) => [f.id, { [attr]: { v: Math.round((a + (b - a) * shares[i]) * fine) / fine } }])));
+      if (quiet) for (const [id, entries] of Object.entries(values)) put(id, attr, entries[attr]);
+      else putAll(values);
+      followColour(attr);
+    },
+    // What turning an encoder does to a selection: the same to all of them, or one of FANS
+    fan({ how = '' }) {
+      if (how && !Object.hasOwn(FANS, how)) return 'There is no such way to spread';
+      state.fan = how;
     },
 
     preset({ id }) {

@@ -1,7 +1,7 @@
 <template>
   <svg
     ref="svg" class="stage-view" :class="{ 'is-arranging': arranging }" :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Fixtures on the stage, seen from the audience"
-    @pointerdown="down" @pointermove="move" @pointerup="picking = moving = null" @pointercancel="picking = moving = null"
+    @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="picking = moving = box = null"
   >
     <defs>
       <linearGradient v-for="b in beams" :id="`${uid}-${b.id}`" :key="b.id" gradientUnits="userSpaceOnUse" :x1="b.x" :y1="b.y" :x2="b.x2" :y2="b.y2">
@@ -30,7 +30,7 @@
     </g>
 
     <g
-      v-for="f in marks" :key="f.id" class="mark" :class="{ 'is-picked': f.picked }" :transform="`translate(${f.x} ${f.y}) scale(${grow})`"
+      v-for="f in marks" :key="f.id" class="mark" :class="{ 'is-picked': f.picked, 'is-caught': caught.includes(f.id) }" :transform="`translate(${f.x} ${f.y}) scale(${grow})`"
       :data-id="f.id" role="checkbox" tabindex="0" :aria-checked="f.picked" :aria-label="`${f.id} ${f.name}, ${f.percent} percent`"
       @keydown.space.prevent="run('select', { ids: [f.id] })" @keydown.enter.prevent="run('select', { ids: [f.id] })"
     >
@@ -47,6 +47,7 @@
       <text class="mark__id" :class="{ beside }" :x="beside ? f.half + 9 : 0" :y="beside ? -3 : below(f)">{{ f.id }}</text>
       <text class="mark__level" :class="[`from-${f.source}`, { beside }]" :x="beside ? f.half + 9 : 0" :y="beside ? 20 : below(f) + 25">{{ f.percent }}</text>
     </g>
+    <rect v-if="box" class="stage-view__box" :x="Math.min(box.x, box.x2)" :y="Math.min(box.y, box.y2)" :width="Math.abs(box.x2 - box.x)" :height="Math.abs(box.y2 - box.y)" />
   </svg>
 </template>
 
@@ -200,6 +201,21 @@ onBeforeUnmount(() => watcher.disconnect());
 const under = (event) => Number(document.elementFromPoint(event.clientX, event.clientY)?.closest?.('.mark')?.dataset.id) || null;
 
 const moving = ref(null);
+// A box that is dragged from an empty place. It picks what is in it, in the direction of the drag, and lets
+// go of it when all of that was picked already.
+const box = ref(null);
+const caught = computed(() => {
+  if (!box.value) return [];
+  const { x, y, x2, y2 } = box.value;
+  const inside = (v, a, b) => v >= Math.min(a, b) && v <= Math.max(a, b);
+  const [right, down_] = [x2 < x ? -1 : 1, y2 < y ? -1 : 1];
+  return marks.value.filter((f) => inside(f.x, x, x2) && inside(f.y, y, y2)).sort((a, b) => (a.x - b.x) * right || (a.y - b.y) * down_ || a.id - b.id).map((f) => f.id);
+});
+function up() {
+  const ids = caught.value;
+  picking.value = moving.value = box.value = null;
+  if (ids.length) run('select', { ids });
+}
 // Where the pointer is on the picture
 function place(event) {
   const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.value.getScreenCTM().inverse());
@@ -217,7 +233,14 @@ function down(event) {
     moving.value = { truss: truss.id, dx: X(truss.x) - x, dy: Y(truss.z) - y, tower: truss.tower, started: false };
     return;
   }
-  if (!id) return;
+  if (!id) {
+    if (arranging.value) return;
+    event.preventDefault();
+    svg.value.setPointerCapture(event.pointerId);
+    const [x, y] = place(event);
+    box.value = { x, y, x2: x, y2: y };
+    return;
+  }
   event.preventDefault();
   svg.value.setPointerCapture(event.pointerId);
   if (arranging.value) {
@@ -230,6 +253,11 @@ function down(event) {
   run('select', { ids: [id], mode: picking.value.mode });
 }
 function move(event) {
+  if (box.value) {
+    const [x2, y2] = place(event);
+    Object.assign(box.value, { x2, y2 });
+    return;
+  }
   if (moving.value) {
     const { id, truss, tower, dx, dy, started } = moving.value;
     const [x, y] = place(event);
