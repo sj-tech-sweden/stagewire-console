@@ -32,6 +32,7 @@ const COLUMNS = [
 const columns = computed(() => COLUMNS.filter(({ id }) => !ATTRS[id]?.some || state.show.fixtures.some((f) => has(f, id))));
 const presetName = (f, attr) => {
   const entry = state.programmer[f.id]?.[attr];
+  if (entry === null) return 'Given back';
   return entry?.p ? state.show.presets.find((p) => p.id === entry.p)?.name : null;
 };
 

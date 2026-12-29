@@ -7,6 +7,7 @@
         role="slider" :tabindex="e.off ? -1 : 0" :aria-label="e.name" :aria-valuetext="e.text" :aria-valuenow="Math.round(e.share)" aria-valuemin="0" aria-valuemax="100" :aria-disabled="e.off"
         @pointerdown="grab($event, e)" @pointermove="drag($event)" @pointerup="grip = null" @pointercancel="grip = null"
         @wheel.prevent="turn(e, -Math.sign($event.deltaY))" @keydown="keyed($event, e)"
+        @dblclick="letGo(e)" :title="e.held && e.attr ? 'Tap twice to let go of it' : null"
       >
         <span class="encoder__name" :title="e.name">{{ e.name }}</span>
         <output>{{ e.text }}</output>
@@ -61,10 +62,11 @@ function ofValues() {
     const channels = a.some && typeIn(state.show, of[0])?.channels;
     const auto = id === 'wheel' && high < 0;
     const at = channels && low === high && (auto ? rangeOf(channels, id, wheelAt(channels, frame.value.out[of[0].id]).value) : rangeOf(channels, id, high));
-    const plain = off ? '–' : show(low) === show(high) ? show(low) + a.unit : `${show(low)} to ${show(high)}`;
+    const back = !off && of.every((f) => state.programmer[f.id]?.[id] === null);
+    const plain = back ? 'Back' : off ? '–' : show(low) === show(high) ? show(low) + a.unit : `${show(low)} to ${show(high)}`;
     return {
-      id, off, name: a.raw ? attrName(state.show, of[0], id) : a.name,
-      text: auto ? (at?.[2] ? `Auto: ${at[2]}` : 'Auto') : (id !== 'focus' && at?.[2]) || plain,
+      id, attr: id, off, name: a.raw ? attrName(state.show, of[0], id) : a.name,
+      text: back ? plain : auto ? (at?.[2] ? `Auto: ${at[2]}` : 'Auto') : (id !== 'focus' && at?.[2]) || plain,
       at: auto ? null : at, ranges: channels ? rangesOf(channelOf(channels, id)?.[2]) : [], auto: id === 'wheel' ? { on: auto } : null,
       set: (value) => run('set', { attr: id, value: id === 'focus' ? Math.round(value / 0.255) / 10 : value }),
       share: off ? 0 : ((high - a.min) / (a.max - a.min)) * 100,
@@ -127,7 +129,9 @@ function drag(event) {
   g.rest -= steps;
   turn(e, steps);
 }
+const letGo = (e) => { if (e.attr && e.held) run('letGo', { attr: e.attr }); };
 function keyed(event, e) {
+  if (['Delete', 'Backspace'].includes(event.key)) return letGo(e);
   const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[event.key];
   if (!by) return;
   event.preventDefault();

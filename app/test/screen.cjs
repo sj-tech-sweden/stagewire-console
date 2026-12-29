@@ -71,6 +71,18 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.match(await strip.innerText(), /Red spots/);
     await shot('4-faders');
 
+    // one kind of value is let go of, the others stay
+    await page.locator('#command-line').fill('1 at 35');
+    await page.locator('#command-line').press('Enter');
+    await press(page.getByRole('button', { name: 'Clear a part' }));
+    await page.waitForTimeout(300);
+    await shot('4-part');
+    assert.equal(await page.locator('.parts .q-item').first().innerText().then((t) => t.trim().split('\n').at(-1)), 'Dimmer');
+    await press(page.locator('.parts .q-item').first());
+    await page.locator('.parts').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.mark__level.from-programmer').count(), 0);
+    await press(clear);
+
     // a priority shows on the executor
     await press(page.locator('.exec').nth(0).getByRole('button', { name: /^Set up/ }));
     await press(page.getByRole('combobox', { name: 'Priority' }));
