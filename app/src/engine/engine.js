@@ -3,9 +3,9 @@
 // The same rules move into the C++ engine on top of QLC+, and the screen keeps talking to it through
 // `run(command, args)` and `output()`.
 
-import { ATTRS, FX_ATTRS, has, typeOf } from './rig.js';
+import { ATTRS, FX_ATTRS, FX_ON, has, typeOf } from './rig.js';
 import { about, AUTO, onlyChosen, wheelAt } from './channels.js';
-import { applyEffects, FX, newEffect, placesOf } from './effects.js';
+import { applyEffects, FX, newEffect, newStep, placesOf, stepsIn } from './effects.js';
 import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, rankOf, speedAt, stepOf, yieldsOf } from './desk.js';
 import { followGroups, withGroup } from './groups.js';
 import { inOther, seconds, timeAt } from './time.js';
@@ -85,14 +85,38 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   // An entry is { v } for a value, { p } for a link to a preset, { fx } for an effect, or null for
   // "nothing from here on". A link is read when it is used, so a changed preset changes every cue.
   // A link to an effect also has the place of the fixture and how many there are, see effects.js.
-  function read(entry, fixtureId, attr) {
+  const linked = (entry) => (entry?.p ? raw.show.presets.find((p) => p.id === entry.p) : undefined);
+  function read(entry, fixtureId, attr, found = linked(entry)) {
     if (!entry) return undefined;
-    if (!entry.p) return entry.fx ?? entry.v;
-    const found = raw.show.presets.find((p) => p.id === entry.p);
+    if (!entry.p) return entry.fx ?? entry.v; // the steps of an effect in here have their values already
     // a look holds entries of its own, which can be links to other presets
     if (found?.type === 'look') return read(found.values[fixtureId]?.[attr], fixtureId, attr);
     const value = found?.values[fixtureId]?.[attr] ?? found?.any?.[attr] ?? (found?.type === 'colour' ? BESIDE[attr] : undefined);
-    return value && attr in FX_ATTRS ? { ...value, i: entry.i ?? 0, n: entry.n ?? 1, at: entry.at, of: entry.of, px: entry.px, id: entry.p } : value;
+    return value && attr in FX_ATTRS ? { ...value, ...(FX[value.shape].steps ? { steps: stepsFor(value, fixtureId) } : {}), i: entry.i ?? 0, n: entry.n ?? 1, at: entry.at, of: entry.of, px: entry.px, id: entry.p } : value;
+  }
+
+  // The steps of an effect with the values for one fixture: its own, or the ones for any fixture. Steps that were
+  // made from the stage are only for the fixtures they were made with, unless that were the same ones each time
+  // and they all had the same value. In a step without this fixture `v` is empty.
+  function stepsFor(fx, fixtureId) {
+    const { attr } = FX[fx.shape];
+    const picked = (step) => !Object.keys(step.values).length;
+    let same;
+    const forAll = () => {
+      const made = fx.steps.filter((step) => !picked(step));
+      return same ??= made.every((step) => step.any && Object.keys(step.values).join() === Object.keys(made[0].values).join());
+    };
+    return fx.steps.map((step) => {
+      const entries = step.values[fixtureId] ?? (picked(step) || forAll() ? step.any : null) ?? {};
+      const v = {};
+      let found; // most steps have one preset, and looking for it takes time in every frame
+      for (const a of FX_ON[attr]) {
+        if (found?.id !== entries[a]?.p) found = linked(entries[a]);
+        const value = read(entries[a], fixtureId, a, found);
+        if (value !== undefined) v[a] = value;
+      }
+      return { len: step.len, fade: step.fade, v: FX_ON[attr][0] in v ? v : {} };
+    });
   }
 
   // The links that a preset gives to these fixtures. An effect counts only the ones that can do it.
@@ -261,7 +285,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       out[f.id].base = { ...out[f.id] };
       // After `base`, so that it can't be stored or turned from
       const marked = raw.highlight && live === !raw.blind && highlight(out[f.id], f, kinds[f.id]);
-      applyEffects(out[f.id], roundsOf, f);
+      // The size of all effects goes here, so that it isn't stored with them
+      for (const attr of Object.keys(FX_ATTRS)) if (out[f.id][attr] && raw.size < 100) out[f.id][attr] = { ...out[f.id][attr], amount: ((out[f.id][attr].amount ?? 1) * raw.size) / 100 };
+      applyEffects(out[f.id], roundsOf, f, !kinds[f.id].mixes);
       // an effect of another one doesn't pull it down either
       if (f.id in least && !marked && !moving.has(f.id)) for (const part of [out[f.id], ...(out[f.id].pixels ?? [])]) part.dim = Math.max(part.dim, least[f.id]);
       if (kinds[f.id].wheel >= 0) throughWheel(out[f.id], channels[f.type]);
@@ -285,6 +311,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       return true;
     }
     still('fxCol');
+    still('fxGobo');
     for (const [attr, value] of Object.entries(BRIGHT)) if (attr in o) o[attr] = value;
     if ('prism' in o) o.prism = kind.rest.prism ?? 0;
     return true;
@@ -454,6 +481,40 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     for (const values of all) for (const [id, entries] of Object.entries(values)) out[id] = { ...out[id], ...entries };
     return out;
   }
+
+  // A link to a look becomes what that look holds
+  function withoutLooks(values) {
+    for (const [fid, entries] of Object.entries(values)) {
+      for (const [attr, entry] of Object.entries(entries)) {
+        const from = entry?.p && preset(entry.p);
+        if (from?.type === 'look') entries[attr] = clone(from.values[fid]?.[attr] ?? null);
+      }
+    }
+    return values;
+  }
+
+  // What a step gets from the stage: of the selected fixtures, or of all that something is set on.
+  // Links to presets stay links. Null when there is nothing of this kind.
+  function onStage(attr) {
+    const held_ = withoutLooks(everythingHeld());
+    const base = baseValues();
+    const set = (id) => FX_ON[attr].some((a) => held_[id]?.[a]);
+    const ids = state.selection.length ? state.selection : Object.keys(held_).map(Number).filter(set);
+    const values = {};
+    for (const f of ids.map(fixture).filter((one) => one && has(one, attr))) {
+      values[f.id] = Object.fromEntries(FX_ON[attr].filter((a) => has(f, a)).map((a) => [a, held_[f.id]?.[a] ?? withGroup({ v: base[f.id][a] }, state.via[f.id])]));
+    }
+    const all = Object.values(values);
+    if (!all.length) return null;
+    // One value for all of them can go to any fixture. Where a head points and plain channel values can't.
+    const any = {};
+    for (const entries of all) for (const [a, { g, ...entry }] of Object.entries(entries)) any[a] ??= entry;
+    const same = all.every((entries) => Object.entries(entries).every(([a, { g, ...entry }]) => (
+      JSON.stringify(entry) === JSON.stringify(any[a]) && (entry.p || (attr !== 'fxPos' && !(ATTRS[a].raw && entry.v >= 0))))));
+    return { values, ...(same ? { any } : {}) };
+  }
+
+  const stepsOf = (id) => Object.values(preset(id)?.any ?? {})[0]?.steps ?? [];
 
   const nextId = (list) => Math.max(0, ...list.map((item) => item.id)) + 1;
 
@@ -698,7 +759,52 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const [attr] = Object.keys(found.any);
       if (changes.shape && FX[changes.shape].attr !== attr) return 'Make a new effect for that';
       if (!quiet) remember();
-      Object.assign(found.any[attr], changes);
+      const fx = found.any[attr];
+      if (changes.shape && !!FX[changes.shape].steps !== !!FX[fx.shape].steps) {
+        const { size, steps, around } = newEffect(changes.shape); // degrees and percent are not the same
+        Object.assign(fx, { size }, steps && !fx.steps ? { steps, around } : {});
+      }
+      Object.assign(fx, changes);
+    },
+
+    // A step gets its values: those of preset `p`, or what is on stage now. Without `at` it is a new one at the end.
+    storeStep({ id, at, p }) {
+      const found = preset(id);
+      const [attr] = Object.keys(found?.any ?? {});
+      const fx = found?.any?.[attr];
+      if (!FX[fx?.shape]?.steps) return 'This effect has no steps of its own';
+      const old = fx.steps[at];
+      if (at !== undefined && !old) return 'That step is not there any more';
+      let what;
+      if (p) {
+        const from = preset(p);
+        const has_ = (values) => values && FX_ON[attr][0] in values;
+        if (from?.type !== FX_ATTRS[attr] || ![from.any, ...Object.values(from.values)].some(has_)) return `Pick a ${FX_ATTRS[attr]} preset`;
+        what = { any: Object.fromEntries(FX_ON[attr].map((a) => [a, { p }])), values: {} };
+      } else {
+        what = onStage(attr);
+        if (!what) return `Set the ${FX_ATTRS[attr]} of some fixtures first, or select them`;
+      }
+      remember();
+      const { len, fade } = old ?? { ...newStep(fx.shape), fade: fx.steps.at(-1)?.fade ?? newStep(fx.shape).fade };
+      if (old) fx.steps[at] = { ...what, len, fade };
+      else fx.steps.push({ ...what, len, fade });
+    },
+    // { len, fade }, or `to`: another place in the row
+    setStep({ id, at, quiet, len, fade, to }) {
+      const steps = stepsOf(id);
+      const step = steps[at];
+      if (!step) return 'That step is not there any more';
+      if (!quiet) remember();
+      if (len !== undefined) step.len = clamp(len, 0.25, 16);
+      if (fade !== undefined) step.fade = clamp(fade, 0, 100);
+      if (to !== undefined) steps.splice(clamp(to, 0, steps.length - 1), 0, ...steps.splice(at, 1));
+    },
+    removeStep({ id, at }) {
+      const steps = stepsOf(id);
+      if (!steps[at]) return 'That step is not there any more';
+      remember();
+      steps.splice(at, 1);
     },
 
     // Takes effects off the selected fixtures, and every effect button that is on.
@@ -889,13 +995,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const values = only ? held() : everythingHeld();
       if (!Object.keys(values).length) return 'Set some values or start an effect first';
       const found = preset(id);
-      // a link to another look becomes what that look holds
-      for (const [fid, entries] of Object.entries(values)) {
-        for (const [attr, entry] of Object.entries(entries)) {
-          const from = entry?.p && preset(entry.p);
-          if (from?.type === 'look') entries[attr] = clone(from.values[fid]?.[attr] ?? null);
-        }
-      }
+      withoutLooks(values);
       remember();
       if (found) found.values = values;
       else state.show.presets.push({ id: nextId(state.show.presets), type: 'look', name: name || 'New look', values });
@@ -1054,6 +1154,20 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   // Cues and the programmer that used a preset keep its values when it is deleted.
   function keepValuesOf(id) {
     const maps = [state.programmer, state.aside, state.played, ...state.show.presets.filter((p) => p.type === 'look' && p.id !== id).map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values))];
+    for (const step of stepsIn(state.show)) {
+      maps.push(step.values);
+      const links = Object.entries(step.any ?? {}).filter(([, entry]) => entry.p === id).map(([a]) => a);
+      if (!links.length) continue;
+      const { any, values } = preset(id);
+      // with values per fixture in it every fixture gets its own
+      if (Object.keys(values).length) for (const f of state.show.fixtures) if (!step.values[f.id] && (any || values[f.id])) step.values[f.id] = Object.fromEntries(links.filter((a) => has(f, a)).map((a) => [a, { p: id }]));
+      for (const a of links) {
+        const value = any && (any[a] ?? BESIDE[a]);
+        if (value === undefined) delete step.any[a];
+        else step.any[a] = { v: value };
+      }
+      if (!Object.keys(step.any).length) delete step.any;
+    }
     for (const map of maps) {
       for (const [fid, entries] of Object.entries(map)) {
         for (const [attr, entry] of Object.entries(entries)) {
@@ -1077,6 +1191,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     output,
     tick,
     baseValues,
+    stepsFor,
     executor,
     tracked,
     // Everything another engine needs to go on from here

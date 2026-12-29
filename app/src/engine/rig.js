@@ -24,7 +24,9 @@ export const ATTRS = {
 };
 
 // Effects run on top of the value underneath. Each kind is one more "attribute" that cues can hold.
-export const FX_ATTRS = { fxDim: 'dimmer', fxPos: 'position', fxCol: 'colour' };
+export const FX_ATTRS = { fxDim: 'dimmer', fxPos: 'position', fxCol: 'colour', fxGobo: 'gobo' };
+// What each kind changes. A fixture needs the first one to do it.
+export const FX_ON = { fxDim: ['dim'], fxPos: ['pan', 'tilt'], fxCol: ['r', 'g', 'b', 'uv', 'wheel'], fxGobo: ['gobo'] };
 
 export const TYPES = [
   { id: 'look', name: 'Looks', icon: 'auto_awesome' },
@@ -38,7 +40,7 @@ export const TYPES = [
 ];
 
 export const typeOf = (attr) => (attr in FX_ATTRS ? 'effect' : ATTRS[attr].type);
-export const has = (fixture, attr) => fixture.attrs.includes(attr in FX_ATTRS ? { fxDim: 'dim', fxPos: 'pan', fxCol: 'r' }[attr] : attr);
+export const has = (fixture, attr) => fixture.attrs.includes(attr in FX_ATTRS ? FX_ON[attr][0] : attr);
 
 const deg = 180 / Math.PI;
 

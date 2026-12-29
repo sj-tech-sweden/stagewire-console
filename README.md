@@ -57,6 +57,10 @@ controller can choose the layout of a window.
   tied to it in cues and looks: add a fixture to the group and it is in them too. What you set on fixtures picked one by one does not change.
 - An **effect** is a preset too, so changing it changes every cue that uses it. A pool button can set
   values, be a toggle, or be on while it is held.
+- **Own steps:** besides the ready shapes an effect can go through steps of your own, for brightness, colour, position and
+  gobo. **Make steps on the stage** lets you set a look, press **Add step**, and set the next one. Presets can be added as steps too. A step made from a
+  preset follows it when it changes. Each step has its own length and fade. Positions are fixed places, or a movement from
+  where the heads point.
 - **Pixels:** on an LED bar an effect can run through all the pixels of all the bars, do the same on
   every bar, or treat a bar as one light. On a matrix it goes from side to side, from top to bottom or
   pixel by pixel. Picking single pixels by hand is not possible yet.

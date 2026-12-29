@@ -5,6 +5,11 @@
       <button type="button" class="key key--small" @click="lookDone(false)">Cancel</button>
       <button type="button" class="key key--small changing__save" @click="lookDone(true)">Save the look</button>
     </div>
+    <div v-else-if="stepped" class="changing" role="status">
+      <span>Steps of <b>{{ stepped.name }}</b>: {{ stepCount }}</span>
+      <button type="button" class="key key--small" @click="addStep">Add step</button>
+      <button type="button" class="key key--small changing__save" @click="stepsDone">Done</button>
+    </div>
     <button type="button" class="key key--store" :aria-pressed="armed === 'store'" @click="arm('store')">Store</button>
     <button type="button" class="key key--edit" :aria-pressed="armed === 'edit'" @click="arm('edit')">Edit</button>
     <button type="button" class="key key--delete" :aria-pressed="armed === 'delete'" @click="arm('delete')">Delete</button>
@@ -45,9 +50,11 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { FX_ATTRS, has, TYPES, typeOf } from '../engine/rig.js';
-import { arm, armed, blindKey, enterLine, failed, line, lookDone, lookOf, message, padKey, run, state } from '../useConsole.js';
+import { addStep, arm, armed, blindKey, enterLine, failed, line, lookDone, lookOf, message, padKey, run, state, steppingOf, stepsDone } from '../useConsole.js';
 
 const look = computed(() => state.show.presets.find((p) => p.id === lookOf.value));
+const stepped = computed(() => state.show.presets.find((p) => p.id === steppingOf.value));
+const stepCount = computed(() => Object.values(stepped.value.any)[0].steps?.length ?? 0);
 const holding = computed(() => Object.keys(state.programmer).length > 0);
 const parts = ref(null);
 // The line that was tapped can be gone after it, so the menu closes first

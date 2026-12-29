@@ -1,7 +1,8 @@
 // Values follow the group they were set on. An entry that was set while its fixture was selected with a group
 // has `g`, the number of that group. When the fixtures of the group change, every place with such entries
-// changes too: the programmer, cues and looks. What was set on single fixtures stays as it is.
+// changes too: the programmer, cues, looks and the steps of effects. What was set on single fixtures stays as it is.
 
+import { stepsIn } from './effects.js';
 import { ATTRS, FX_ATTRS, has } from './rig.js';
 
 export const withGroup = (entry, group) => (entry && group ? { ...entry, g: group } : entry);
@@ -16,7 +17,7 @@ export function followGroups(state, change, linksTo) {
   const fixture = (id) => show.fixtures.find((f) => f.id === id);
   const looks = show.presets.filter((p) => p.type === 'look');
   // Looks first: what links to them asks them for the new fixtures
-  const maps = [...looks.map((p) => p.values), state.programmer, state.aside, state.played, ...show.executors.flatMap((e) => e.cues.map((c) => c.values))];
+  const maps = [...looks.map((p) => p.values), ...stepsIn(show).map((s) => s.values), state.programmer, state.aside, state.played, ...show.executors.flatMap((e) => e.cues.map((c) => c.values))];
   // Pool buttons that are on, and events on the timeline with fixtures
   const runs = [...Object.entries(state.toggles), ...show.timecode.events.filter((e) => e.ids).map((e) => [e.of, e])];
 
