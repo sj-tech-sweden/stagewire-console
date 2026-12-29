@@ -43,6 +43,7 @@ export const lookOf = ref(null); // the look that was taken into the programmer 
 export const arranging = ref(false); // dragging moves fixtures instead of picking them
 export const lightsOpen = ref(false); // where the DMX goes
 export const midiOpen = ref(false); // the MIDI controllers
+export const stagewireOpen = ref(false); // the job in StageWire
 export const cuesOf = ref(null); // the executor whose cue list is open
 
 export const pickedIds = computed(() => new Set(state.selection));

@@ -4,8 +4,8 @@ A busking lighting console for StageWire. It works the way dot2 and grandMA3 do 
 presets, executors), looks like StageWire, and is meant to run on QLC+'s engine on Mac and Windows.
 
 **Not tried on real lights yet.** It sends sACN and Art-Net, and tests check the DMX that arrives.
-MIDI controllers work in tests with a pretended X-Touch Compact, not tried with a real one. No Companion,
-USB DMX or StageWire connection yet.
+MIDI controllers work in tests with a pretended X-Touch Compact, not tried with a real one. The
+StageWire connection was tried against a StageWire server on Linux. No Companion or USB DMX yet.
 
 | Folder | What it is |
 |---|---|
@@ -56,6 +56,21 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
   in it. An executor can be set up to stay lit.
 - A **look** shows what is in it under Edit. Its values can be taken to the stage, changed there and saved again.
 - **The stage** has its own trusses and towers, kept in the show. Fixtures move along with what they hang on.
+
+## StageWire
+
+Choose StageWire under ⋮ and type its address. A page opens in the browser with a code: check that it is the
+same and choose Allow. Then choose a job.
+
+- Its fixtures, types, addresses, places and trusses come in. Fixtures that were already patched by hand on
+  the same address are taken as the same ones.
+- When somebody changes the rig in StageWire, the console says so and shows what is new. It comes in when you
+  choose it. Looks, cues and fixture numbers stay, and so does what you changed in the console yourself.
+- While somebody has live light on in StageWire's 3D view, the console sends the light there.
+
+Nothing in StageWire is changed. The console stays signed in for 30 days after it was last used, with a key in a
+file only this user can read. The person who allows it needs to be a manager or an admin for the live light.
+StageWire has to be new enough to know the console.
 
 ## MIDI controllers
 

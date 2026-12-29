@@ -5,6 +5,7 @@
         <ec-status-chip class="chip-show" :label="state.show.name" tone="info" />
         <button type="button" class="chip-lights" aria-haspopup="dialog" @click="lightsOpen = true"><ec-status-chip :label="lightsText.label" :tone="lightsText.tone" /></button>
       </template>
+      <button v-if="news && !first" type="button" class="chip-lights" aria-haspopup="dialog" @click="stagewireOpen = true"><ec-status-chip label="Rig changed in StageWire" tone="warning" /></button>
       <layout-tabs v-if="wide" />
       <q-btn v-if="wide" flat dense no-caps class="patch-button" icon="cable" label="Patch" @click="patching = true" />
       <q-btn flat dense no-caps class="bpm" aria-label="Tap tempo" @click="run('tap')">
@@ -17,6 +18,7 @@
             <q-separator />
             <q-item v-close-popup clickable @click="patching = true"><q-item-section>Patch</q-item-section></q-item>
             <q-item v-close-popup clickable @click="staging = true"><q-item-section>Stage and trusses</q-item-section></q-item>
+            <q-item v-close-popup clickable @click="stagewireOpen = true"><q-item-section>StageWire</q-item-section></q-item>
             <q-item v-close-popup clickable @click="midiOpen = true"><q-item-section>MIDI controllers</q-item-section></q-item>
             <q-separator />
             <q-item v-close-popup clickable @click="newShow"><q-item-section>New show</q-item-section></q-item>
@@ -56,6 +58,7 @@
     <stage-setup />
     <lights-dialog />
     <midi-dialog />
+    <stagewire-dialog />
     <store-dialog />
     <cue-list-dialog />
     <exec-dialog />
@@ -86,6 +89,7 @@ import LayoutTabs from './components/LayoutTabs.vue';
 import PatchDialog from './components/PatchDialog.vue';
 import LightsDialog from './components/LightsDialog.vue';
 import MidiDialog from './components/MidiDialog.vue';
+import StagewireDialog from './components/StagewireDialog.vue';
 import StoreDialog from './components/StoreDialog.vue';
 import ExecDialog from './components/ExecDialog.vue';
 import NewEffectDialog from './components/NewEffectDialog.vue';
@@ -94,7 +98,8 @@ import PresetPanel from './components/PresetPanel.vue';
 import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, layout } from './useLayouts.js';
 import { lights, link } from './link.js';
-import { arm, armed, arranging, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, staging, state } from './useConsole.js';
+import { first, news } from './useStagewire.js';
+import { arm, armed, arranging, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state } from './useConsole.js';
 
 const $q = useQuasar();
 const lightsText = computed(() => {

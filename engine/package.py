@@ -29,6 +29,12 @@ def output(*command):
     return subprocess.run([str(c) for c in command], check=True, capture_output=True, text=True).stdout
 
 
+def secure(name):
+    """The part of Qt that makes secure connections with what the system has, for StageWire."""
+    qmake = shutil.which("qmake6") or shutil.which("qmake") or sys.exit("qmake is not on the path")
+    return pathlib.Path(output(qmake, "-query", "QT_INSTALL_PLUGINS").strip()) / "tls" / name
+
+
 if sys.platform == "darwin":
     # A small app bundle, because macdeployqt knows how to fill one
     inside = out / "console.app" / "Contents"
@@ -45,8 +51,10 @@ if sys.platform == "darwin":
         "</dict></plist>")
     for p in plugins:
         shutil.copy2(p, inside / "PlugIns")
+    (inside / "PlugIns" / "tls").mkdir()
+    shutil.copy2(secure("libqsecuretransportbackend.dylib"), inside / "PlugIns" / "tls")
     engine = next((build / "qlc" / "engine" / "src").glob("*qlcplusengine*.dylib")).parent
-    copies = [f"-executable={inside / 'PlugIns' / p.name}" for p in plugins]
+    copies = [f"-executable={p}" for p in (inside / "PlugIns").rglob("*.dylib")]
     subprocess.run(["macdeployqt", out / "console.app", *copies, f"-libpath={engine}", "-no-plugins", "-codesign=-"], check=True)
     (out / "plugins").rmdir()
     (out / "plugins").symlink_to("console.app/Contents/PlugIns")
@@ -54,9 +62,11 @@ elif os.name == "nt":
     for p in plugins:
         shutil.copy2(p, out / "plugins")
     shutil.copy2(build / "console.exe", out)
+    (out / "tls").mkdir()
+    shutil.copy2(secure("qschannelbackend.dll"), out / "tls")
     # Every DLL that is not part of Windows, found with the ldd of MSYS2
     env = dict(os.environ, PATH=os.pathsep.join([str(build / "qlc" / "engine" / "src"), os.environ["PATH"]]))
-    for p in [build / "console.exe", *plugins]:
+    for p in [build / "console.exe", *plugins, *(out / "tls").iterdir()]:
         for line in subprocess.run(["ldd", str(p)], check=True, capture_output=True, text=True, env=env).stdout.splitlines():
             found = re.search(r"=> (/.*\S) \(", line)
             if not found or re.match(r"/[a-z]/windows/", found[1], re.I):

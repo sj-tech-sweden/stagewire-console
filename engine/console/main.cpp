@@ -24,6 +24,7 @@
 #include <QNetworkInterface>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
@@ -60,6 +61,7 @@
 #include "midi.h"
 #include "outputpatch.h"
 #include "qlcioplugin.h"
+#include "web.h"
 
 static const int FRAME_MS = 20;
 
@@ -177,11 +179,15 @@ static QByteArray readFile(const QString &path)
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
-static bool writeFile(const QString &path, const QByteArray &data)
+static bool writeFile(const QString &path, const QByteArray &data, bool secret = false)
 {
     // Written next to the old one and then swapped, so a crash can't leave half a show
     QSaveFile file(path);
-    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    if (secret) // before anything is in it
+        file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return file.write(data) == data.size() && file.commit();
 }
 
 // Writes files in a thread of its own. A slow disk can take a second, and the effects must go on.
@@ -198,11 +204,11 @@ public:
         m_wake.notify_one();
         m_thread.join();
     }
-    void save(const QString &path, const QByteArray &data)
+    void save(const QString &path, const QByteArray &data, bool secret = false)
     {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
-            m_waiting[path] = data; // only the newest counts
+            m_waiting[path] = {data, secret}; // only the newest counts
         }
         m_wake.notify_one();
     }
@@ -219,7 +225,7 @@ private:
             const auto next = m_waiting.extract(m_waiting.begin());
             lock.unlock();
             const double from = seconds();
-            if (!writeFile(next.key(), next.mapped()))
+            if (!writeFile(next.key(), next.mapped().first, next.mapped().second))
                 fprintf(stderr, "could not save %s\n", qPrintable(next.key()));
             times.add("write", from);
             lock.lock();
@@ -228,7 +234,7 @@ private:
 
     std::mutex m_mutex;
     std::condition_variable m_wake;
-    std::map<QString, QByteArray> m_waiting;
+    std::map<QString, std::pair<QByteArray, bool>> m_waiting;
     bool m_running = true;
     std::thread m_thread; // last, so that everything it uses is there when it starts
 };
@@ -408,7 +414,7 @@ class Outside : public QObject
 {
     Q_OBJECT
 public:
-    Outside(Lights *lights, Midi *midi, const QDir &data, Saver *saver) : m_lights(lights), m_midi(midi), m_data(data), m_saver(saver) {}
+    Outside(Lights *lights, Midi *midi, Web *web, const QDir &data, Saver *saver) : m_lights(lights), m_midi(midi), m_web(web), m_data(data), m_saver(saver) {}
     QMap<int, QWebSocket *> screens;
 
     Q_INVOKABLE void send(int screen, const QString &text)
@@ -442,10 +448,36 @@ public:
     {
         m_saver->save(m_data.filePath("midi.json"), settings.toUtf8());
     }
+    // StageWire
+    Q_INVOKABLE void http(int id, const QString &method, const QString &url, const QString &headers, const QString &body)
+    {
+        m_web->request(id, method, url, headers, body);
+    }
+    Q_INVOKABLE void socketOpen(const QString &url)
+    {
+        m_web->open(url);
+    }
+    Q_INVOKABLE void socketSend(const QString &text)
+    {
+        m_web->send(text);
+    }
+    Q_INVOKABLE void socketClose()
+    {
+        m_web->close();
+    }
+    Q_INVOKABLE void saveStagewire(const QString &settings)
+    {
+        m_saver->save(m_data.filePath("stagewire.json"), settings.toUtf8(), true);
+    }
+    Q_INVOKABLE QString computer()
+    {
+        return QSysInfo::machineHostName().section('.', 0, 0);
+    }
 
 private:
     Lights *m_lights;
     Midi *m_midi;
+    Web *m_web;
     QDir m_data;
     Saver *m_saver;
 };
@@ -454,6 +486,9 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     app.setApplicationName("StageWire Console");
+#ifdef Q_OS_MACOS
+    app.addLibraryPath(app.applicationDirPath() + "/../PlugIns"); // where Qt finds its secure connections (package.py)
+#endif
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &, const QString &text) {
         if (type >= QtWarningMsg && !text.contains("contain an I/O plugin"))
             fprintf(stderr, "%s\n", qPrintable(text));
@@ -492,7 +527,8 @@ int main(int argc, char **argv)
     Lights lights(doc.ioPluginCache(), data.filePath("lights.json"), &saver);
     std::function<void()> heard; // what a controller sent is handled below, in this thread
     Midi midi([&app, &heard] { QMetaObject::invokeMethod(&app, [&heard] { heard(); }, Qt::QueuedConnection); }, options.isSet("pretend-midi"));
-    Outside outside(&lights, &midi, data, &saver);
+    Web web; // the connection to StageWire
+    Outside outside(&lights, &midi, &web, data, &saver);
     QJSEngine::setObjectOwnership(&outside, QJSEngine::CppOwnership);
 
     QJSEngine js;
@@ -510,7 +546,8 @@ int main(int argc, char **argv)
     if (!saved.isEmpty() && QJsonDocument::fromJson(saved).isObject())
         writeFile(data.filePath("show.before.json"), saved);
     QJSValue host = js.globalObject().property("ConsoleHost").property("createHost")
-                        .call({js.newQObject(&outside), QString::fromUtf8(saved), seconds(), QString::fromUtf8(readFile(data.filePath("midi.json")))});
+                        .call({js.newQObject(&outside), QString::fromUtf8(saved), seconds(), QString::fromUtf8(readFile(data.filePath("midi.json"))),
+                               QString::fromUtf8(readFile(data.filePath("stagewire.json")))});
     if (!check(host, "start"))
         return 1;
     auto call = [&](const char *name, const QJSValueList &args) {
@@ -540,6 +577,9 @@ int main(int argc, char **argv)
         }
         lights.show(call("frame", {seconds()}));
     };
+
+    web.answered = [&](int id, int status, const QString &text, const QString &url) { call("web", {id, status, text, url, seconds()}); };
+    web.heard = [&](const QString &what, const QString &text) { call("socket", {what, text, seconds()}); };
 
     // The screen: one page and one socket, for this computer only. Another web page that is open in the
     // browser could try to reach us too, so what it says it is has to be right.

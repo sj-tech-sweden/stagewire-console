@@ -8,6 +8,7 @@ import { applyEffects, FX, newEffect, placesOf } from './effects.js';
 import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, speedAt } from './desk.js';
 import { inOther, seconds, timeAt } from './time.js';
 import { patchCommands } from './patch.js';
+import { takeRig } from './sync.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -292,7 +293,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const nextId = (list) => Math.max(0, ...list.map((item) => item.id)) + 1;
 
   const commands = {
-    ...patchCommands({ state, remember }),
+    ...patchCommands({ state, remember, takeRig }),
 
     // Another show takes over: a new one, or one from a file. Undo brings the old one back.
     openShow({ show: next }) {

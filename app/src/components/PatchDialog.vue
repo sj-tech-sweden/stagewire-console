@@ -4,6 +4,7 @@
       <section class="patch__list" aria-label="Fixtures in the show">
         <div class="patch__tools">
           <q-btn no-caps color="primary" icon="add" @click="startAdding" label="Add fixtures" />
+          <q-btn no-caps flat color="primary" icon="download" @click="fromJob" label="From StageWire" />
           <q-btn no-caps flat color="primary" icon="undo" :disable="!state.canUndo" @click="undo" label="Undo" />
           <span v-for="u in used" :key="u.universe" class="patch__universe">Universe {{ u.universe }}<b>{{ u.used }} of 512</b><i><i :style="{ width: `${(u.used / 512) * 100}%` }" /></i></span>
         </div>
@@ -45,7 +46,7 @@ import PatchAdd from './PatchAdd.vue';
 import PatchEdit from './PatchEdit.vue';
 import { addressText, clashes, sizeOf, typeIn, typeName, usage } from '../engine/patch.js';
 import { libraryOptions } from '../library.js';
-import { arranging, patching, run, state } from '../useConsole.js';
+import { arranging, patching, run, stagewireOpen, state } from '../useConsole.js';
 
 const ids = ref([]); // picked here, apart from what is selected on the console
 const adding = ref(false);
@@ -89,6 +90,10 @@ function startAdding() {
 function added(list) {
   adding.value = false;
   ids.value = list.length === 1 ? list : [];
+}
+function fromJob() {
+  patching.value = false;
+  stagewireOpen.value = true;
 }
 function undo() { run('undo'); }
 function arrange() {
