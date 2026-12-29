@@ -197,7 +197,7 @@ test('files with mistakes are refused or explained', () => {
   assert.throws(() => typesFrom(file('')), /no fixture with channels/);
   const channels = '<Channel Name="Red 1" Preset="IntensityRed"/><Channel Name="Red 2" Preset="IntensityRed"/><Channel Name="Dimmer" Preset="IntensityMasterDimmer"/><Channel Name="Show"><Group Byte="0">Effect</Group><Capability Min="0" Max="9">Off</Capability><Capability Min="10" Max="255">On</Capability></Channel>';
   const list = (...names) => names.map((n, i) => `<Channel Number="${i}">${n}</Channel>`).join('');
-  const heads = '<Head><Channel>0</Channel><Channel>2</Channel></Head><Head><Channel>1</Channel><Channel>2</Channel></Head><Head><Channel>3</Channel></Head><Head><Channel>77</Channel></Head>';
+  const heads = '<Head><Channel>0</Channel><Channel>2</Channel></Head><Head><Channel>1</Channel><Channel>2</Channel></Head><Head><Channel>3</Channel></Head><Head><Channel>77</Channel></Head><Head><Channel>-1</Channel></Head>';
   const { types, notes } = typesFrom(file(`${channels}<Mode Name="Good"><Physical><Layout Width="3" Height="3"/></Physical>${list('Red 1', 'Red 2', 'Dimmer', 'Show')}${heads}</Mode><Mode Name="Bad">${list('Nothing')}</Mode><Mode Name="Empty"/>`));
   assert.equal(types.length, 1);
   assert.equal(types[0].pixels, 2); // a head without light is none, and a dimmer they share is for all

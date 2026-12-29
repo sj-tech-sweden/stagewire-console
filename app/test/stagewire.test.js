@@ -277,6 +277,17 @@ test('the light goes to the job while somebody looks', () => {
   s.host.engine.run('set', { attr: 'dim', value: 100 });
   s.frame();
   assert.deepEqual(s.sent.map((m) => m.payload.changes), [[[1, 255]]]);
+  // a universe that nothing is patched in any more goes dark there too
+  s.sent.length = 0;
+  s.host.engine.run('select', { ids: s.host.engine.state.show.fixtures.map((f) => f.id), mode: 'only' });
+  s.host.engine.run('set', { attr: 'dim', value: 100 });
+  s.frame();
+  assert.ok(s.sent.some((m) => m.payload.universe === 3));
+  s.sent.length = 0;
+  s.host.engine.run('patchAddress', { ids: s.host.engine.state.show.fixtures.filter((f) => f.universe === 3).map((f) => f.id), address: null });
+  s.frame();
+  const dark = s.sent.find((m) => m.payload.universe === 3).payload;
+  assert.ok((dark.levels ?? dark.changes.map(([, v]) => v)).every((v) => v === 0));
   s.wait(26);
   s.sent.length = 0;
   s.frame();

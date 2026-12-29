@@ -18,7 +18,7 @@ export function timeText(time) {
 // The same length in the other unit, as near as a step comes
 export function inOther(time, bpm) {
   if (typeof time !== 'number') return Math.round(seconds(time, bpm) * 10) / 10;
-  return { beats: BEATS[nearest((time * bpm) / 60)] };
+  return { beats: BEATS[Math.max(time > 0 ? 1 : 0, nearest((time * bpm) / 60))] }; // a short time is still a time
 }
 
 // A fader from 0 to 100. Seconds are finer at the bottom, beats go in steps.

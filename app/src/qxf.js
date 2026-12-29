@@ -183,7 +183,7 @@ const physicalsIn = (tag) => tag.tags.flatMap((t) => (t.name === 'Physical' ? [t
 function headsOf(mode, channels) {
   const heads = new Map();
   for (const head of mode.all('Head')) {
-    const own = [...new Set(head.all('Channel').map((c) => Number(c.text)))].filter((i) => i < channels.length).sort((a, b) => a - b);
+    const own = [...new Set(head.all('Channel').map((c) => Number(c.text)))].filter((i) => i in channels).sort((a, b) => a - b);
     if (own.some((i) => givesLight(channels[i][1]))) heads.set(own.join(), own);
   }
   const list = [...heads.values()];

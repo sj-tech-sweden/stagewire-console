@@ -154,6 +154,9 @@ test('a show that can not be read makes place for the one of the start before', 
     host.opened(1);
     assert.deepEqual([host.damaged, host.engine.state.show.name], [true, 'Friday']);
     assert.match(of(1, 'say')[0].text, /can't be read.*start before.*show\.damaged\.json/);
+    say(1, { type: 'command', n: 0, command: 'typesKnow', args: { types: [] } }); // a screen does that by itself
+    host.opened(3);
+    assert.equal(of(3, 'say').length, 1);
     say(1, { type: 'command', n: 1, command: 'select', args: { ids: [1] } });
     host.opened(2);
     assert.equal(of(2, 'say').length, 0);

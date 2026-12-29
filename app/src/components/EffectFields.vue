@@ -6,9 +6,9 @@
     <ec-color-field v-if="kind.colour" outlined dense label="Colour" :labels="COLOUR" :model-value="hex" @update:model-value="setColour" />
     <time-field label="One round takes" :model-value="fx.time" :least="0.1" @update:model-value="(time) => set({ time })" />
     <label class="slide"><span>Size<b>{{ fx.size }}{{ attr === 'fxPos' && !kind.steps ? '°' : ' %' }}</b></span>
-      <q-slider :model-value="fx.size" :min="0" :max="100" aria-label="Size" @update:model-value="(size) => slide({ size })" @change="end" /></label>
+      <q-slider :model-value="fx.size" :min="0" :max="100" aria-label="Size" @update:model-value="(size) => slide({ size })" /></label>
     <label v-if="kind.width" class="slide"><span>How much is on at once<b>{{ fx.width ? `${fx.width} %` : 'One at a time' }}</b></span>
-      <q-slider :model-value="fx.width" :min="0" :max="100" :step="5" aria-label="How much is on at once" @update:model-value="(width) => slide({ width })" @change="end" /></label>
+      <q-slider :model-value="fx.width" :min="0" :max="100" :step="5" aria-label="How much is on at once" @update:model-value="(width) => slide({ width })" /></label>
     <q-select v-if="bars" outlined dense emit-value map-options label="On LED bars and other pixels" :model-value="fx.over ?? 'line'" :options="options(OVER)" @update:model-value="(over) => set({ over })" />
     <q-select v-if="bars && matrixes" outlined dense emit-value map-options label="On matrixes" :model-value="fx.along ?? 'columns'" :options="options(ALONG)" @update:model-value="(along) => set({ along })" />
     <template v-if="fx.shape !== 'random'">
@@ -46,13 +46,7 @@ const BLOCKS = computed(() => {
 const COLOUR = { invalid: 'Not a colour', pick: 'Pick a colour' };
 
 const set = (changes) => run('setEffect', { id: props.preset.id, ...changes });
-// A drag on a slider is one step to undo
-let sliding = false;
-function slide(changes) {
-  run('setEffect', { id: props.preset.id, quiet: sliding, ...changes });
-  sliding = true;
-}
-const end = () => { sliding = false; };
+const slide = (changes) => set({ quiet: true, ...changes }); // a drag is one step to undo
 
 const hex = computed(() => `#${fx.value.colour.map((c) => c.toString(16).padStart(2, '0')).join('')}`);
 const setColour = (text) => { if (/^#[0-9a-f]{6}$/i.test(text ?? '')) set({ colour: [1, 3, 5].map((i) => parseInt(text.slice(i, i + 2), 16)) }); };

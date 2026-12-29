@@ -162,3 +162,12 @@ test('a group can be changed: its name, who is in it and in which order', () => 
   run('undo');
   assert.deepEqual([show().groups[0].name, show().groups[0].fixtures], ['Par', [1, 2, 3, 4]]);
 });
+
+test('a row does not go past the last universe', () => {
+  const { run, show } = setup();
+  assert.match(run('patchAdd', { type: rgb, count: 5, first: 1, universe: 63999, address: 505 }), /63999 is the last universe/);
+  assert.equal(show().fixtures.length, 0);
+  assert.equal(run('patchAdd', { type: rgb, count: 5, first: 1, universe: 1, address: 1 }), undefined);
+  assert.match(run('patchAddress', { ids: [1, 2, 3, 4, 5], universe: 63999, address: 505 }), /63999 is the last universe/);
+  assert.equal(run('patchAddress', { ids: [1, 2], universe: 63999, address: 505 }), undefined);
+});

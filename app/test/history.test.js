@@ -166,3 +166,34 @@ test('turning a value is one step, until the hand rests or takes something else'
   turn(); // after undo it is a new step
   assert.equal(state.past.length, 4);
 });
+
+test('turning an effect is one step for as long as the hand goes on', () => {
+  const { run, state, texts } = setup();
+  const effect = state.show.presets.find((p) => p.type === 'effect');
+  const size = () => Object.values(effect.any)[0].size;
+  const before = size();
+  for (const to of [31, 32, 33, 33]) run('setEffect', { id: effect.id, quiet: true, size: to });
+  run('setEffect', { id: effect.id, quiet: true, spread: 0.25 });
+  assert.deepEqual(texts(), [`changed ${effect.name}`, `changed ${effect.name}`]);
+  run('undo');
+  run('undo');
+  assert.equal(Object.values(state.show.presets.find((p) => p.id === effect.id).any)[0].size, before);
+});
+
+test('what was deleted on another screen is said, and takes no step', () => {
+  const { run, state, picture } = setup();
+  const before = picture();
+  const commands = {
+    preset: [['setPreset', { id: 999, name: 'x' }], ['copyPreset', { id: 999 }], ['setEffect', { id: 999, size: 1 }], ['editLook', { id: 999 }], ['trimLook', { id: 999, ids: [1] }], ['storeLook', { id: 999 }], ['storePreset', { id: 999, type: 'colour' }], ['remove', { kind: 'presets', id: 999 }]],
+    group: [['rename', { kind: 'groups', id: 999, name: 'x' }], ['storeGroup', { id: 999 }]],
+    fixture: [['patchName', { id: 999, name: 'x' }], ['patchNumber', { id: 999, to: 998 }], ['patchMove', { id: 999, x: 1 }], ['patchHang', { ids: [999], flip: true }], ['patchAddress', { ids: [999], universe: 1, address: 1 }], ['patchRemove', { ids: [999] }]],
+    executor: [['go', { exec: 999 }], ['fader', { exec: 999, value: 1 }], ['setExec', { exec: 999, name: 'x' }], ['storeCue', { exec: 999 }]],
+    event: [['storeEvent', { id: 999, at: 1 }]],
+  };
+  for (const [what, list] of Object.entries(commands)) for (const [command, args] of list) assert.equal(run(command, args), `That ${what} is not there any more`, command);
+  assert.equal(state.past.length, 0);
+  assert.equal(picture(), before);
+  // the ones that are left are still changed
+  assert.equal(run('patchHang', { ids: [1, 999], turn: 90 }), undefined);
+  assert.equal(state.show.fixtures.find((f) => f.id === 1).turn, 90);
+});

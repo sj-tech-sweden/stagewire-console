@@ -233,6 +233,8 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
     return '';
   }
 
+  const tooFar = (row) => (row.some((at) => at.universe > MAX_UNIVERSE) ? `They don't all fit: ${MAX_UNIVERSE} is the last universe` : '');
+
   // Pool buttons that are on, and events on the timeline that know their fixtures
   const withFixtures = () => [...Object.values(state.toggles), ...state.show.timecode.events.filter((e) => e.ids)];
   function dropFixtures(ids) {
@@ -290,11 +292,12 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
       const ids = Array.from({ length: count }, (_, i) => first + i);
       const taken = ids.find(get);
       if (taken) return `Fixture ${taken} is there already. ${freeNumber(state.show, count)} is the first free number`;
+      const at = address ? inARow({ universe, address }, ids.map(() => size)) : [];
+      if (tooFar(at)) return tooFar(at);
       remember();
       const kept = keepType(type);
       const where = placesIn(state.show).find((p) => p.name === place) ?? placesIn(state.show)[0];
       const at_ = spread(state.show, where, count);
-      const at = address ? inARow({ universe, address }, ids.map(() => size)) : [];
       ids.forEach((id, i) => {
         const text = name.trim() || kept.model;
         const fixture = { id, name: count > 1 ? `${text} ${i + 1}` : text, place: where.name, pos: at_[i], universe: at[i]?.universe ?? 1, address: at[i]?.address ?? null };
@@ -350,12 +353,12 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
     // Several fixtures get addresses in a row, in the order of `ids`. No address takes them off.
     patchAddress({ ids, universe, address }) {
       const fixtures = ids.map(get).filter(Boolean);
+      const at = address ? inARow({ universe, address }, fixtures.map((f) => Math.max(1, sizeOf(state.show, f)))) : [];
       if (address) {
-        const problem = badAddress(universe, address, sizeOf(state.show, fixtures[0]));
+        const problem = badAddress(universe, address, sizeOf(state.show, fixtures[0])) || tooFar(at);
         if (problem) return problem;
       }
       remember();
-      const at = address ? inARow({ universe, address }, fixtures.map((f) => Math.max(1, sizeOf(state.show, f)))) : [];
       fixtures.forEach((f, i) => Object.assign(f, at[i] ?? { address: null }));
     },
 

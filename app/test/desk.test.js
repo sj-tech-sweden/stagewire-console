@@ -195,6 +195,7 @@ test('times go from fader to text and between seconds and beats', () => {
   for (const time of [0, 0.4, 2.5, { beats: 1 }, { beats: 16 }]) assert.deepEqual(timeAt(timeFader(time), typeof time !== 'number'), time);
   assert.deepEqual(inOther(2, 120), { beats: 4 });
   assert.equal(inOther({ beats: 4 }, 120), 2);
+  assert.deepEqual([inOther(0.1, 60), inOther(0, 60)], [{ beats: 0.25 }, { beats: 0 }]);
   assert.deepEqual(stepTime({ beats: 0.25 }, -1, 0.1), { beats: 0.25 });
 });
 
@@ -802,4 +803,32 @@ test('a change to a cue that is gone says so and changes nothing', () => {
   const steps = state.past.length;
   for (const [command, args] of [['editCue', { name: 'x' }], ['cueTime', { what: 'delay', time: 1 }], ['trimCue', { ids: [1] }], ['blockCue', {}], ['removeCue', {}], ['changeCue', {}]]) assert.match(run(command, { exec: 1, cue: 99, ...args }), /not there any more/, command);
   assert.equal(state.past.length, steps);
+});
+
+test('a preset that brings its own fixtures takes in the ones it is stored from', () => {
+  const { run, state } = setup();
+  const store = (ids, value, more) => {
+    run('clearAll');
+    run('select', { ids, mode: 'only' });
+    run('set', { attr: 'r', value });
+    assert.equal(run('storePreset', { type: 'colour', ...more }), undefined);
+  };
+  store([1, 2], 100, { name: 'Own', include: true });
+  const { id } = state.show.presets.at(-1);
+  store([3], 5, { id });
+  assert.deepEqual(state.show.presets.at(-1).fixtures, [1, 2, 3]);
+  store([4], 5, { name: 'For all' });
+  assert.equal(state.show.presets.at(-1).fixtures, undefined);
+});
+
+test('an effect keeps moving whatever its time is', () => {
+  const { run, state, wait, look } = setup();
+  const effect = state.show.presets.find((p) => p.any?.fxDim);
+  run('select', { ids: [1, 2, 3, 4], mode: 'only' });
+  run('set', { attr: 'dim', value: 80 });
+  run('preset', { id: effect.id });
+  run('setEffect', { id: effect.id, time: { beats: 0 } });
+  const seen = new Set();
+  for (let i = 0; i < 20; i++) { wait(0.05); seen.add(JSON.stringify([1, 2, 3, 4].map((id) => look(id).level))); }
+  assert.ok(seen.size > 1);
 });
