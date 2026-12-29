@@ -50,6 +50,10 @@ export const FIRST_KEY = 101;
 export const isKey = (exec) => exec.id >= FIRST_KEY;
 export const MOST_BUTTONS = 4;
 export const buttonsOf = (exec) => exec.buttons ?? (isKey(exec) ? ['toggle'] : EXEC_KINDS[kindOfExec(exec)].buttons);
+// The selection that is gone through one by one, as { ids, at }, or null when something else was selected since
+export function stepOf({ step, selection }) {
+  return step && selection.length === 1 && selection[0] === step.ids[step.at] ? step : null;
+}
 // Whether it goes off by itself when others have taken over everything it does. A list of cues doesn't,
 // unless someone says so, because it would lose its place.
 export const yieldsOf = (exec) => exec.yields ?? exec.cues.length === 1;

@@ -6,6 +6,7 @@
         <ec-status-chip class="chip-show" :label="state.show.name" tone="info" />
         <button type="button" class="chip-lights" aria-haspopup="dialog" @click="lightsOpen = true"><ec-status-chip :label="lightsText.label" :tone="lightsText.tone" /></button>
       </template>
+      <button v-if="wide && state.highlight" type="button" class="chip-lights" title="Turn highlight off" @click="run('highlight', { on: false })"><ec-status-chip label="Highlight on" tone="warning" /></button>
       <button v-if="news && !first" type="button" class="chip-lights" aria-haspopup="dialog" @click="stagewireOpen = true"><ec-status-chip label="Rig changed in StageWire" tone="warning" /></button>
       <button v-if="isUsed" type="button" class="chip-lights chip-time" aria-haspopup="dialog" :title="condition.text" @click="timecodeOpen = true"><ec-status-chip :label="timecode.armed ? label : `${label} disarmed`" :tone="condition.tone" /></button>
       <layout-tabs v-if="wide && !only" />

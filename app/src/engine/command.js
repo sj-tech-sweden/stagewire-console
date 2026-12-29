@@ -1,4 +1,5 @@
-// The command line: "1 thru 8 at 50", "101 + 103 at full", "group 2 at 30", "go 2", "store 5", "clear".
+// The command line: "1 thru 8 at 50", "101 + 103 at full", "group 2 at 30", "go 2", "store 5", "clear",
+// "highlight", "next", "previous".
 
 export function runCommand(engine, text) {
   const words = text.toLowerCase().replace(/([+@])/g, ' $1 ').replace(/@/g, 'at').trim().split(/\s+/).filter(Boolean);
@@ -8,6 +9,8 @@ export function runCommand(engine, text) {
 
   if (verb === 'clear') return engine.run('clear') ?? '';
   if (verb === 'undo') return engine.run('undo') ?? '';
+  if (verb === 'highlight' || verb === 'lowlight') return engine.run(verb, arg ? { on: arg !== 'off' } : {}) ?? '';
+  if (words.length === 1 && ['next', 'previous'].includes(verb)) return engine.run('step', { by: verb === 'next' ? 1 : -1 }) ?? '';
   if (['go', 'back', 'off', 'store'].includes(verb)) {
     const exec = engine.executor(number(arg));
     if (!exec) return `Type a number after "${verb}", such as "${verb} 2"`;
