@@ -1,7 +1,7 @@
 // Timecode on the screen: where the clock is now, and asking for something else. In the version to click
 // around in there is no engine, so the page has a player of its own, with only the clock of its own.
 
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { createTimecode, eventName, fromCsv, RATES, timeLabel, toCsv } from './engine/timecode.js';
 import { ask as askEngine, hosted, now, timecode as fromEngine } from './link.js';
 import { engine, refresh, run, say, state, everyFrame } from './useConsole.js';
@@ -31,13 +31,18 @@ export function ask(what, more = {}) {
 
 // Where the timeline is, in seconds, thirty times a second
 export const position = ref(0);
-everyFrame(() => {
-  local?.frame(now());
+function follow() {
   const t = timecode.value;
   if (!t || t.source === 'off') return;
   const at = t.at + (t.running ? Math.max(0, now() - t.since) : 0) + state.show.timecode.offset;
   position.value = ((at % DAY) + DAY) % DAY;
+}
+everyFrame(() => {
+  local?.frame(now());
+  follow();
 });
+// News of the clock counts at once, so that it never says it follows and still shows the time from before
+watch(timecode, follow, { flush: 'sync' });
 export const isUsed = computed(() => !!timecode.value && timecode.value.source !== 'off');
 export const label = computed(() => (isUsed.value && !['none'].includes(timecode.value.lock) ? timeLabel(position.value, state.show.timecode.rate) : '--:--:--:--'));
 
