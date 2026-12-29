@@ -201,6 +201,7 @@ const choose = async (page, field, option) => {
   await pick('Send DMX as', 'sACN');
   await pick('Network', 'This computer only');
   await page.getByLabel('Only to this address').fill('127.0.0.1');
+  assert.equal(await page.getByLabel('Only to this address').inputValue(), '127.0.0.1');
   await page.getByLabel('Only to this address').press('Tab');
   await page.getByText(/Sending 3 universes, [1-9]\d* times/).waitFor();
   if (shots) await page.screenshot({ path: `${shots}/console-lights.png` });
@@ -290,6 +291,19 @@ const choose = async (page, field, option) => {
   await until(() => other.locator('.mark[data-id="3"] .mark__level').textContent(), '0');
   await until(() => channel(1, 13), 0);
   await other.close();
+  // Windows come and go all evening
+  for (let round = 0; round < 5; round++) {
+    await Promise.all(Array.from({ length: 6 }, async (_, i) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${PORT}/`, { headers: { origin: `http://127.0.0.1:${PORT}` } });
+      await new Promise((done, fail) => { socket.onmessage = done; socket.onerror = () => fail(new Error('a window could not connect')); });
+      await wait(i * 5);
+      socket.close();
+    }));
+  }
+  await type(page, '3 at 50');
+  await until(() => channel(1, 13), 128);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await until(() => channel(1, 13), 0);
   console.log('PASS  two screens stay the same, undo included');
 
   // A MIDI controller is plugged in, moves faders, lights up, and is pulled out while a button is held
