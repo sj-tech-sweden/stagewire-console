@@ -14,6 +14,7 @@
         <button type="button" class="key key--small" @click="run('select', { ids: allIds, mode: 'only' })">All</button>
         <button type="button" class="key key--small" :disabled="!state.selection.length" @click="run('select', { ids: allIds, mode: 'invert' })">Invert</button>
         <button type="button" class="key key--small key--highlight" :aria-pressed="state.highlight" aria-label="Highlight" title="Highlight the selected fixtures" @click="run('highlight')"><q-icon name="flashlight_on" size="18px" /></button>
+        <button type="button" class="key key--small" :aria-pressed="parked > 0" :aria-label="parked ? `Park, ${parked} parked` : 'Park'" title="Hold fixtures as they are" @click="parkOpen = true"><q-icon name="push_pin" size="18px" /><span v-if="parked">{{ parked }}</span></button>
         <button type="button" class="key key--small" :aria-pressed="sheet" aria-label="Sheet" @click="sheet = !sheet">
           <q-icon name="table_rows" size="18px" /><span class="stage__word">Sheet</span>
         </button>
@@ -40,10 +41,12 @@ import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import FixtureSheet from './FixtureSheet.vue';
 import StageView from './StageView.vue';
 import { stepOf } from '../engine/desk.js';
-import { arranging, patching, run, staging, state } from '../useConsole.js';
+import { countParked } from '../engine/park.js';
+import { arranging, parkOpen, patching, run, staging, state } from '../useConsole.js';
 
 const props = defineProps({ asSheet: Boolean });
 const sheet = ref(props.asSheet);
+const parked = computed(() => countParked(state.show));
 const step = computed(() => stepOf(state));
 const canStep = computed(() => !!step.value || state.selection.length > 1);
 const where = computed(() => {

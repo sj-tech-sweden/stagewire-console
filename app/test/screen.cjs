@@ -161,6 +161,30 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.equal(await page.locator('.stage__steps').count(), 0);
     await press(clear);
 
+    // park: it stays on in a blackout, and everything says so
+    await page.locator('#command-line').fill('1 + 2 at 60');
+    await page.locator('#command-line').press('Enter');
+    await press(page.getByRole('button', { name: 'Park', exact: true }));
+    await press(page.getByRole('button', { name: 'Everything', exact: true }));
+    assert.equal(await page.locator('.park__list li').count(), 2);
+    await shot('4-park');
+    await press(page.locator('.q-dialog').getByRole('button', { name: 'Close' }));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+    await press(page.getByRole('button', { name: 'Blackout', exact: false }));
+    await page.waitForTimeout(120);
+    assert.equal(await page.locator('.mark__parked').count(), 2);
+    assert.equal(await mark(1).locator('.mark__level').textContent(), '60');
+    assert.match(await page.locator('.exec--master .exec__cue').textContent(), /2 stay on/);
+    await shot('4-parked');
+    await press(page.getByRole('button', { name: /^Blackout/ }));
+    await press(page.getByRole('button', { name: 'Park, 2 parked' }));
+    await press(page.getByRole('button', { name: 'Unpark all' }));
+    assert.equal(await page.locator('.park__list').count(), 0);
+    await press(page.locator('.q-dialog').getByRole('button', { name: 'Close' }));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+    await press(clear);
+    await press(clear);
+
     // command line, number keys, cue list, undo
     await page.locator('#command-line').fill('1 thru 4 at 35');
     await page.locator('#command-line').press('Enter');

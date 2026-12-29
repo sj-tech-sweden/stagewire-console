@@ -52,6 +52,7 @@
   covers anything, and pool buttons and executors with another priority don't either.
 - **Blind:** `output()` is what the screen shows, `output(at, { live: true })` is what the lights get. The host, the DMX and StageWire use
   the last one. In blind `state.programmer` is what is being made and `state.aside` what stays on the lights.
+- **Park** (`app/src/engine/park.js`) is `show.parked`, put on at the end of `output()`. `base` doesn't have it, so what is set or stored never does.
 - **The lock** (`app/src/engine/lock.js`) refuses every command that is not on its list. A new command that plays or sets values goes there.
 - **MIDI** lives in the engine only (`app/src/engine/midi.js`). It runs commands and reads the state, so the show
   never knows about a controller. A new device with its own quirks goes in `KNOWN` in `controls.js`.

@@ -1,5 +1,5 @@
 // The command line: "1 thru 8 at 50", "101 + 103 at full", "group 2 at 30", "go 2", "store 5", "clear",
-// "highlight", "next", "previous".
+// "highlight", "next", "previous", "park", "park 3 + 4", "unpark all".
 
 export function runCommand(engine, text) {
   const words = text.toLowerCase().replace(/([+@])/g, ' $1 ').replace(/@/g, 'at').trim().split(/\s+/).filter(Boolean);
@@ -10,6 +10,12 @@ export function runCommand(engine, text) {
   if (verb === 'clear') return engine.run('clear') ?? '';
   if (verb === 'undo') return engine.run('undo') ?? '';
   if (verb === 'blind' || verb === 'highlight' || verb === 'lowlight') return engine.run(verb, arg ? { on: arg !== 'off' } : {}) ?? '';
+  if (verb === 'park' || verb === 'unpark') {
+    if (!arg) return engine.run(verb) ?? '';
+    if (verb === 'unpark' && arg === 'all' && words.length === 2) return engine.run(verb, { all: true }) ?? '';
+    const picked = pickFixtures(engine.state.show, words.slice(1), number);
+    return typeof picked === 'string' ? picked : engine.run(verb, { ids: picked.ids }) ?? '';
+  }
   if (words.length === 1 && ['next', 'previous'].includes(verb)) return engine.run('step', { by: verb === 'next' ? 1 : -1 }) ?? '';
   if (['go', 'back', 'off', 'store'].includes(verb)) {
     const exec = engine.executor(number(arg));
