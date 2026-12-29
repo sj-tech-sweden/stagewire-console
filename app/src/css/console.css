@@ -207,6 +207,18 @@ body.body--light .window__edit { background: rgb(255 255 255 / 0.78); }
 .encoder.is-held { border-color: var(--lc-held); }
 .encoder.is-held output { color: var(--ec-text-danger); }
 .encoder.is-held .encoder__track i { background: var(--lc-held); }
+button.encoder--more { display: flex; align-items: center; justify-content: center; font: inherit; font-size: var(--ec-size-sm); color: var(--ec-text); cursor: pointer; }
+/* One with ranges says the name of the range, under its own, and opens a list of them */
+.encoder.has-ranges { position: relative; gap: 1px; padding: 3px 36px 5px 10px; grid-template-columns: minmax(0, 1fr); }
+.encoder.has-ranges output { overflow: hidden; min-height: 0; font-size: 0.95rem; line-height: 1.25; text-overflow: ellipsis; }
+.encoder.has-ranges .encoder__name { line-height: 1.25; }
+.encoder.has-ranges .encoder__track { margin-top: 2px; }
+.encoder__pick { position: absolute; inset: 0 0 0 auto; display: grid; width: 36px; padding: 0; place-items: center; color: var(--ec-text-secondary); background: none; border: 0; border-radius: var(--ec-radius-sm); cursor: pointer; }
+.encoder__pick:hover { background: var(--lc-cell); }
+.encoder__ranges { min-width: 220px; }
+.encoder__ranges .q-item { min-height: 40px; }
+.encoder__ranges i { width: 24px; height: 18px; border: 1px solid var(--ec-border); border-radius: 3px; }
+.encoder__ranges .q-item__section--avatar { min-width: 0; padding-right: 12px; }
 .encoder.is-off { cursor: default; }
 .encoder.is-off > * { opacity: 0.55; }
 .encoder--r { border-top: 3px solid #e05252; } .encoder--g { border-top: 3px solid #35a853; } .encoder--b { border-top: 3px solid #4f80ff; }
@@ -430,7 +442,7 @@ body.body--light .window__edit { background: rgb(255 255 255 / 0.78); }
 .type-links { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .type { display: grid; flex: 1; min-height: 0; gap: 16px; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); }
 .type__about { overflow-y: auto; align-content: start; grid-auto-rows: max-content; min-height: 0; padding: 6px 16px 6px 2px; border-right: 1px solid var(--ec-border); }
-.type__channels { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 10px; padding-top: 6px; }
+.type__channels { display: flex; overflow-y: auto; flex-direction: column; min-width: 0; min-height: 0; gap: 10px; padding-top: 6px; }
 .type h3 { margin: 6px 0 0; font-size: 1.15rem; line-height: 1.3; }
 .type__channels h3 { margin: 0 auto 0 0; }
 .type__channels .note { margin: 0; font-size: var(--ec-size-sm); color: var(--ec-text-secondary); }
@@ -450,6 +462,19 @@ body.body--light .window__edit { background: rgb(255 255 255 / 0.78); }
 .type__said { flex: 1; margin: 0; font-size: var(--ec-size-sm); color: var(--ec-text-secondary); }
 .type-values { display: flex; gap: 8px; }
 .type-values > * { flex: 1; min-width: 0; }
+/* the ranges of a channel */
+.ranges { display: grid; gap: 8px; }
+.ranges p { margin: 0; }
+.ranges__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ranges__head h4 { flex: 1; margin: 0; font-size: var(--ec-size-sm); line-height: 1.3; font-weight: 600; white-space: nowrap; }
+.ranges ul { display: grid; overflow-y: auto; gap: 6px; max-height: min(42vh, 420px); margin: 0; padding: 6px 2px 2px; list-style: none; }
+.ranges li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-radius: var(--ec-radius-sm); }
+.ranges li > .q-field { flex: 0 0 76px; }
+.ranges li > .ranges__name { flex: 1 1 130px; }
+.ranges__colour { display: grid; width: 44px; height: 40px; padding: 0; place-items: center; color: var(--ec-text-secondary); border: 1px solid var(--ec-border); border-radius: var(--ec-radius-sm); cursor: pointer; }
+.ranges__colour.is-none { background: none; }
+.ranges__picker { padding: 10px; }
+.ranges li.is-tried { box-shadow: 0 0 0 2px var(--ec-accent); }
 .type .patch__table { min-height: 160px; }
 .type .patch__table input { width: 100%; min-width: 90px; height: 36px; padding: 0 8px; font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: var(--ec-radius-sm); }
 .type .patch__table input:hover, .type .patch__table input:focus { border-color: var(--ec-border); }

@@ -81,6 +81,11 @@
             <q-select outlined dense emit-value map-options label="Belongs to" :model-value="same('cell')" :options="cellOptions" @update:model-value="(cell) => picked.forEach((r) => (r.cell = cell))" />
             <type-values v-if="role !== undefined" :key="`${role} ${picked.length} ${rows.indexOf(picked[0])}`" :role="role" :model-value="same('how') ?? null" @update:model-value="(how) => picked.forEach((r) => (r.how = how))" />
           </div>
+          <range-list
+            v-if="role !== undefined && RANGED.includes(role) && same('how') !== undefined" :key="`${role} ${picked.length} ${rows.indexOf(picked[0])} ranges`"
+            :role="role" :name="picked[0].name" :model-value="same('how')" :trying="trying" :level="level"
+            @update:model-value="(how) => picked.forEach((r) => (r.how = how))" @try="(value) => (level = value)"
+          />
           <div class="form__buttons form__buttons--start">
             <q-btn no-caps flat color="primary" icon="arrow_upward" aria-label="Move up" @click="shift(-1)" />
             <q-btn no-caps flat color="primary" icon="arrow_downward" aria-label="Move down" @click="shift(1)" />
@@ -122,12 +127,14 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
 import EcNumberField from '@sj-tech-sweden/ui/vue/EcNumberField.vue';
 import CellGrid from './CellGrid.vue';
+import RangeList from './RangeList.vue';
 import TypeValues from './TypeValues.vue';
+import { RANGED } from '../engine/channels.js';
 import { fixtureKey } from '../engine/fixtures.js';
 import { addressText, badType, pixelsOf, ROLES } from '../engine/patch.js';
 import { ownFixtures } from '../link.js';
 import { writeFixture } from '../qxf.js';
-import { addFine, CELL_KINDS, cellCount, fillCells, FINE, gridProblem, lightUp, newRow, readList, typeOfMode } from '../typeDraft.js';
+import { addFine, asRole, CELL_KINDS, cellCount, fillCells, FINE, gridProblem, lightUp, newRow, readList, typeOfMode } from '../typeDraft.js';
 import { NUMBER, download, engine, refresh, run, state } from '../useConsole.js';
 import { draft as opened, keepOwn, ownOf } from '../useTypes.js';
 
@@ -221,7 +228,7 @@ function setRole(next) {
     // A name that only says what it did follows
     const old = ROLES[r.role];
     if (r.name.startsWith(old) && /^( \d+)?$/.test(r.name.slice(old.length))) r.name = ROLES[next] + r.name.slice(old.length);
-    Object.assign(r, { role: next, how: null });
+    Object.assign(r, { role: next, how: asRole(r.how, next) });
   }
 }
 function add() {

@@ -55,8 +55,8 @@
     <details v-if="channels.length">
       <summary>Channels</summary>
       <ol class="channels">
-        <li v-for="([text, role], i) in channels" :key="i">
-          <span>{{ one.address ? one.address + i : i + 1 }}</span>{{ text }}<i v-if="!driven(role)">not controlled</i>
+        <li v-for="([text], i) in channels" :key="i">
+          <span>{{ one.address ? one.address + i : i + 1 }}</span>{{ text }}<i v-if="alone.includes(i)">not controlled</i>
         </li>
       </ol>
     </details>
@@ -67,7 +67,7 @@
 import { computed, ref, watch } from 'vue';
 import EcNumberField from '@sj-tech-sweden/ui/vue/EcNumberField.vue';
 import TypePicker from './TypePicker.vue';
-import { freeAddress, LIMITS, MAX_UNIVERSE, placesIn, sizeOf, typeIn, typeName } from '../engine/patch.js';
+import { freeAddress, leftAlone, LIMITS, MAX_UNIVERSE, placesIn, sizeOf, typeIn, typeName } from '../engine/patch.js';
 import { NUMBER, confirmDelete, engine, refresh, state } from '../useConsole.js';
 import { editType } from '../useTypes.js';
 
@@ -89,7 +89,7 @@ const typeText = computed(() => {
   return found ? `${typeName(found)}${found.mode ? `, ${found.mode}` : ''}${one.value.pixels > 1 ? `, ${one.value.pixels} cells${found.grid?.rows > 1 ? ` (${found.grid.cols} by ${found.grid.rows})` : ''}` : ''}` : 'No type';
 });
 const sameType = computed(() => (shared('type') ? typeIn(state.show, fixtures.value[0]) : null));
-const driven = (role) => role && !['wheel', 'focus', 'prism'].includes(role);
+const alone = computed(() => leftAlone(channels.value));
 
 const universe = ref(1);
 const address = ref(1);

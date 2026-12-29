@@ -4,6 +4,7 @@
 // `run(command, args)` and `output()`.
 
 import { ATTRS, FX_ATTRS, has, typeOf } from './rig.js';
+import { about, AUTO, onlyChosen, wheelAt } from './channels.js';
 import { applyEffects, FX, newEffect, placesOf } from './effects.js';
 import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, speedAt } from './desk.js';
 import { inOther, seconds, timeAt } from './time.js';
@@ -11,6 +12,7 @@ import { patchCommands } from './patch.js';
 import { takeRig } from './sync.js';
 import { forgetCue, timecodeCommands } from './timecode.js';
 
+const NONE = []; // the channels of a fixture without a type
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -18,6 +20,8 @@ export const PAGE_SIZE = 8;
 export const KEYS_ON_PAGE = 16;
 export const pagesOf = (show) => Math.ceil(show.executors.filter((e) => !isKey(e)).length / PAGE_SIZE);
 const UNDO_STEPS = 40;
+// What a colour means for these when it says nothing about them
+const BESIDE = { uv: 0, wheel: AUTO };
 
 export function createEngine(show, { now = () => performance.now() / 1000, wrap = (state) => state } = {}) {
   // `raw` is for reading many times a second, `state` for changes the screen has to notice.
@@ -49,6 +53,14 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const preset = (id) => state.show.presets.find((p) => p.id === id);
   const executor = (id) => state.show.executors.find((e) => e.id === id);
   const selected = () => state.selection.map(fixture).filter(Boolean);
+  // The selected fixtures that a value can be set on. A plain channel value only makes sense on one type.
+  // `turned` is for what comes from a movement and not from a choice.
+  function able(attr, turned = false) {
+    const all = selected().filter((f) => has(f, attr));
+    if (!ATTRS[attr].raw || !all.length) return all;
+    const { channels } = state.show.types.find((t) => t.id === all[0].type);
+    return turned && onlyChosen(channels, attr) ? [] : all.filter((f) => f.type === all[0].type);
+  }
 
   // An entry is { v } for a value, { p } for a link to a preset, { fx } for an effect, or null for
   // "nothing from here on". A link is read when it is used, so a changed preset changes every cue.
@@ -59,14 +71,17 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     const found = raw.show.presets.find((p) => p.id === entry.p);
     // a look holds entries of its own, which can be links to other presets
     if (found?.type === 'look') return read(found.values[fixtureId]?.[attr], fixtureId, attr);
-    const value = found?.values[fixtureId]?.[attr] ?? found?.any?.[attr];
+    const value = found?.values[fixtureId]?.[attr] ?? found?.any?.[attr] ?? (found?.type === 'colour' ? BESIDE[attr] : undefined);
     return value && attr in FX_ATTRS ? { ...value, i: entry.i ?? 0, n: entry.n ?? 1, at: entry.at, of: entry.of, px: entry.px, id: entry.p } : value;
   }
 
   // The links that a preset gives to these fixtures. An effect counts only the ones that can do it.
   function linksTo(found, ids) {
     const out = {};
-    const attrs = (id) => Object.keys(found.values[id] ?? found.any ?? {});
+    const attrs = (id) => {
+      const own = Object.keys(found.values[id] ?? found.any ?? {});
+      return found.type === 'colour' && own.includes('r') ? [...new Set([...own, ...Object.keys(BESIDE)])] : own;
+    };
     for (const attr of new Set(ids.flatMap(attrs))) {
       const able = ids.filter((id) => fixture(id) && attrs(id).includes(attr) && has(fixture(id), attr));
       const row = attr in FX_ATTRS ? placesOf(able.map(fixture)) : [];
@@ -85,12 +100,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   }
 
   // ── Output ──
-  function mix(attr, from, to, t) {
+  function mix(attr, from, to, t, snaps = false) {
     if (attr in FX_ATTRS) {
       if (to) return { ...to, amount: (to.amount ?? 1) * t };
       return from && t < 1 ? { ...from, amount: (from.amount ?? 1) * (1 - t) } : undefined;
     }
-    if (ATTRS[attr].snap) return to;
+    if (snaps || ATTRS[attr].snap) return to;
     return from + (to - from) * t;
   }
 
@@ -135,11 +150,16 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   function output(at = now(), { settled = false, toggles = true } = {}) {
     const out = {};
     const source = {};
+    const channels = Object.fromEntries((raw.show.types ?? []).map((type) => [type.id, type.channels]));
+    const kinds = {};
     for (const f of raw.show.fixtures) {
       out[f.id] = {};
       source[f.id] = {};
-      for (const attr of f.attrs) out[f.id][attr] = ATTRS[attr].def;
+      const kind = kinds[f.id] = about(channels[f.type] ?? NONE);
+      for (const attr of f.attrs) out[f.id][attr] = kind.rest[attr] ?? ATTRS[attr].def;
     }
+    // A colour wheel would run through all the others on its way
+    const jumps = (id, attr) => !kinds[id].mixes && ['r', 'g', 'b'].includes(attr);
 
     for (const { run, key, target, before, level, speed, size } of layers(at, toggles)) {
       const t = progress(run, at);
@@ -156,7 +176,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
           const under = out[f.id][attr];
           const to = scale(attr, read(b[attr], f.id, attr)) ?? under;
           const from = scale(attr, read(a[attr], f.id, attr)) ?? under;
-          out[f.id][attr] = mix(attr, from, to, t);
+          out[f.id][attr] = mix(attr, from, to, t, jumps(f.id, attr));
           source[f.id][attr] = 'cue';
         }
       }
@@ -168,7 +188,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         if (!out[id]) continue;
         source[id][attr] = 'programmer';
         const move = settled ? null : moves[`${id} ${attr}`];
-        if (value !== undefined) out[id][attr] = move ? mix(attr, move.from, value, progress(move, at)) : value;
+        if (value !== undefined) out[id][attr] = move ? mix(attr, move.from, value, progress(move, at), jumps(id, attr)) : value;
         else if (attr in FX_ATTRS) out[id][attr] = undefined;
       }
     }
@@ -177,11 +197,26 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     for (const f of raw.show.fixtures) {
       out[f.id].base = { ...out[f.id] };
       applyEffects(out[f.id], roundsOf, f);
+      if (kinds[f.id].wheel >= 0) throughWheel(out[f.id], channels[f.type]);
       const shown = (dim) => (raw.blackout || (lit && !lit.has(f.id)) ? 0 : (dim * raw.master) / 100);
       for (const pixel of out[f.id].pixels ?? []) pixel.level = shown(pixel.dim);
       out[f.id].level = shown(out[f.id].dim);
     }
     return { out, source };
+  }
+
+  // What a colour wheel makes of the colour. When that is all the fixture has, it shows the colour on the
+  // wheel and not the one that was asked for. Otherwise it is one more filter: `tint`, for the picture.
+  function throughWheel(o, channels) {
+    const { colour } = wheelAt(channels, o);
+    const { mixes } = about(channels);
+    if (mixes) {
+      if (colour) o.tint = colour.map((v) => v / 255);
+      return;
+    }
+    const dark = 'r' in o && (o.wheel ?? AUTO) < 0 && !(o.r || o.g || o.b);
+    const [r, g, b] = colour ?? [255, 255, 255];
+    for (const part of [o, ...(o.pixels ?? [])]) Object.assign(part, dark ? { dim: 0 } : { r, g, b });
   }
 
   // Every effect counts its own rounds, so a change of speed goes on from where it is. A new one
@@ -223,6 +258,13 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     if (!state.programmer[id]) state.programmer[id] = {};
     state.programmer[id][attr] = entry;
     delete moves[`${id} ${attr}`];
+  }
+
+  // A colour that is mixed by hand takes back a wheel that was put somewhere
+  function followColour(attr) {
+    if (!['r', 'g', 'b'].includes(attr)) return;
+    const base = baseValues();
+    for (const f of able(attr)) if (base[f.id].wheel >= 0) put(f.id, 'wheel', { v: AUTO });
   }
 
   const fadeOf = (type, preset) => seconds(preset?.fade ?? state.show.fades[type === 'look' ? 'colour' : type] ?? 0, state.bpm);
@@ -328,14 +370,16 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     set({ attr, value, quiet }) {
       if (!quiet) remember();
       const entry = () => ({ [attr]: { v: clamp(value, ATTRS[attr].min, ATTRS[attr].max) } });
-      putAll(Object.fromEntries(selected().filter((f) => has(f, attr)).map((f) => [f.id, entry()])));
+      putAll(Object.fromEntries(able(attr, quiet).map((f) => [f.id, entry()])));
+      followColour(attr);
     },
 
     // Turn an encoder: every selected fixture moves by the same amount from where it is.
     nudge({ attr, by }) {
       const { min, max } = ATTRS[attr];
       const base = baseValues();
-      for (const f of selected()) if (has(f, attr)) put(f.id, attr, { v: clamp(Math.round((base[f.id][attr] + by) * 10) / 10, min, max) });
+      for (const f of able(attr, true)) put(f.id, attr, { v: clamp(Math.round((base[f.id][attr] + by) * 10) / 10, min, max) });
+      followColour(attr);
     },
 
     preset({ id }) {
@@ -635,14 +679,17 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const all = Object.values(values);
       if (!all.length) return 'Change something of this kind first';
       remember();
-      const same = type !== 'position' && all.every((v) => JSON.stringify(v) === JSON.stringify(all[0]));
+      // Something that one fixture does not have at all is no difference
+      const any = Object.assign({}, ...all);
+      const plain = (attr, value) => ATTRS[attr]?.raw && !(attr === 'wheel' && value < 0);
+      const same = type !== 'position' && all.every((v) => Object.entries(v).every(([attr, value]) => !plain(attr, value) && JSON.stringify(value) === JSON.stringify(any[attr])));
       const found = preset(id);
       if (found) {
-        if (same) Object.assign(found, { any: { ...found.any, ...all[0] }, values: {} });
+        if (same) Object.assign(found, { any: { ...found.any, ...any }, values: {} });
         else for (const [fid, entries] of Object.entries(values)) found.values[fid] = { ...found.values[fid], ...entries };
         return;
       }
-      state.show.presets.push({ id: nextId(state.show.presets), type, name: name || 'New preset', values: same ? {} : values, ...(same ? { any: all[0] } : {}), ...(include ? { fixtures: Object.keys(values).map(Number) } : {}) });
+      state.show.presets.push({ id: nextId(state.show.presets), type, name: name || 'New preset', values: same ? {} : values, ...(same ? { any } : {}), ...(include ? { fixtures: Object.keys(values).map(Number) } : {}) });
     },
 
     // how: 'new' adds a cue at the end, 'merge' adds to the current cue, 'overwrite' replaces it.

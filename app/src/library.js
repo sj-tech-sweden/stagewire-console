@@ -1,5 +1,6 @@
 // Fixture types to choose from, made from QLC+'s library by engine/make-library.js.
-import { pixelsOf, typeName } from './engine/patch.js';
+import { rangesOf, restOf } from './engine/channels.js';
+import { attrsOf, pixelsOf, readType, typeName } from './engine/patch.js';
 import rows from './library.json' with { type: 'json' };
 
 // Search options for every fixture. The value is its row.
@@ -7,26 +8,49 @@ export const libraryOptions = rows.map(([maker, model, kind], value) => ({ label
 
 export const libraryRow = (row) => ({ maker: rows[row][0], model: rows[row][1] });
 
+// Ranges are most of what the library has to say, so they are kept as text: where the channel rests, and then a
+// line for each range with where it starts, where it ends unless the next one starts there, its colour and its name.
+export function pack([name, role, how]) {
+  const ranges = rangesOf(how);
+  if (!ranges.length) return [name, role, ...(how === undefined ? [] : [how])];
+  return [name, role, [restOf(how) || '', ...ranges.map(([from, to, text, colour], i) => (
+    `${from}${to === (ranges[i + 1]?.[0] ?? 256) - 1 ? '' : `-${to}`}${colour ?? ''} ${text}`))].join('\n')];
+}
+export function unpack([name, role, how]) {
+  if (typeof how !== 'string') return how === undefined ? [name, role] : [name, role, how];
+  const [rest, ...lines] = how.split('\n');
+  const read = lines.map((line) => line.match(/^(\d+)(?:-(\d+))?(#[#/0-9a-f]+)? (.*)$/));
+  const ranges = read.map(([, from, to, colour, text], i) => [Number(from), Number(to ?? (read[i + 1]?.[1] ?? 256) - 1), text, ...(colour ? [colour] : [])]);
+  return [name, role, { ...(rest ? { rest: Number(rest) } : {}), ranges }];
+}
+
 // Its modes, as types that the patch can take
 export const libraryModes = (row) => {
   const [maker, model, , modes, channels, range] = rows[row];
-  return modes.map(([mode, order, more]) => ({ maker, model, mode, channels: order.map((i) => [...channels[i]]), ...(range.some(Boolean) ? { range } : {}), ...more }));
+  return modes.map(([mode, order, more]) => ({ maker, model, mode, channels: order.map((i) => unpack(channels[i])), ...(range.some(Boolean) ? { range } : {}), ...more }));
 };
 
-// Shows from before the library knew what channel values mean, or how cells sit, get that for the types they use.
-export function withLibrary(show) {
-  const roles = (type) => type.channels.map(([, role]) => role).join();
-  const old = (type) => !type.own && !type.grid && !type.cells && (type.pixels > 1 || !(type.range || type.channels.some((c) => c.length > 2)));
-  const known = (type) => {
-    if (!old(type)) return type;
+// A newer library knows more: what channel values mean, how cells sit, and what the parts of a channel do.
+// The types of a show that are still the way an older one had them, with what is known now.
+const plain = ({ channels, range, pixels, grid, cells }) => JSON.stringify([channels, range ?? null, pixels ?? 1, grid ?? null, cells ?? null]);
+export function newerTypes(types) {
+  const names = (type) => JSON.stringify(type.channels.map(([name]) => name));
+  return types.flatMap((type) => {
+    if (type.own) return [];
     const row = rows.findIndex(([maker, model]) => maker === type.maker && model === type.model);
-    const same = row >= 0 && libraryModes(row).find((m) => m.mode === type.mode && roles(m) === roles(type));
-    return same ? { ...type, ...same } : type;
-  };
-  const types = show.types.map(known);
+    const same = row >= 0 && libraryModes(row).find((m) => m.mode === type.mode && names(m) === names(type));
+    if (!same) return [];
+    const next = readType({ ...same, own: false });
+    return plain(next) === plain(type) ? [] : [{ id: type.id, ...next }];
+  });
+}
+export function withLibrary(show) {
+  const newer = newerTypes(show.types);
+  if (!newer.length) return show;
+  const types = show.types.map((type) => newer.find((t) => t.id === type.id) ?? type);
   const fixtures = show.fixtures.map((f) => {
-    const type = types.find((t) => t.id === f.type);
-    return type === show.types.find((t) => t.id === f.type) ? f : { ...f, pixels: pixelsOf(type), grid: type.grid };
+    const type = newer.find((t) => t.id === f.type);
+    return type ? { ...f, attrs: attrsOf(type.channels), pixels: pixelsOf(type), grid: type.grid } : f;
   });
   return { ...show, types, fixtures };
 }

@@ -21,12 +21,15 @@
 import { computed } from 'vue';
 import { frame, pickedIds, rgb, run, state } from '../useConsole.js';
 import { ATTRS, FX_ATTRS, has } from '../engine/rig.js';
+import { valueText } from '../engine/desk.js';
 import { FX } from '../engine/effects.js';
 
-const columns = [
+const COLUMNS = [
   { id: 'dim', name: 'Dimmer' }, { id: 'r', name: 'Colour' }, { id: 'pan', name: 'Pan' }, { id: 'tilt', name: 'Tilt' },
-  { id: 'gobo', name: 'Gobo' }, { id: 'zoom', name: 'Zoom' }, { id: 'strobe', name: 'Strobe' }, { id: 'fx', name: 'Effect' },
+  { id: 'gobo', name: 'Gobo' }, { id: 'zoom', name: 'Zoom' }, { id: 'focus', name: 'Focus' }, { id: 'prism', name: 'Prism' }, { id: 'strobe', name: 'Strobe' }, { id: 'fx', name: 'Effect' },
 ];
+// Not every rig has these
+const columns = computed(() => COLUMNS.filter(({ id }) => !ATTRS[id]?.some || state.show.fixtures.some((f) => has(f, id))));
 const presetName = (f, attr) => {
   const entry = state.programmer[f.id]?.[attr];
   return entry?.p ? state.show.presets.find((p) => p.id === entry.p)?.name : null;
@@ -39,16 +42,16 @@ const rows = computed(() => state.show.fixtures.map((f) => {
     id: f.id,
     name: f.name,
     picked: pickedIds.value.has(f.id),
-    cells: columns.map(({ id }) => {
+    cells: columns.value.map(({ id }) => {
       if (id === 'fx') {
         const on = Object.keys(FX_ATTRS).filter((a) => base[a]);
         return { id, text: on.map((a) => FX[base[a].shape].name).join(', '), source: on.length ? 'effect' : 'default' };
       }
       if (!has(f, id)) return { id, text: '', source: 'default' };
       const from = source[f.id][id] ?? 'default';
-      if (id === 'r') return { id, colour: rgb(base), text: presetName(f, 'r') ?? '', source: from };
-      const value = Math.round(base[id] * 10) / 10;
-      return { id, text: presetName(f, id) ?? `${value}${ATTRS[id].unit}`, source: from };
+      // A colour wheel shows what is on it, not what was asked for
+      if (id === 'r') return { id, colour: rgb(has(f, 'wheel') ? out[f.id] : base), text: presetName(f, 'r') ?? (base.wheel >= 0 ? valueText(state.show, f, 'wheel', base.wheel) : ''), source: base.wheel >= 0 ? source[f.id].wheel : from };
+      return { id, text: presetName(f, id) ?? valueText(state.show, f, id, base[id]), source: from };
     }),
   };
 }));

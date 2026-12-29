@@ -3,21 +3,23 @@
 // so a show file has everything it needs.
 
 import { countCells, LIGHT, tidyCells } from './cells.js';
+import { about, channelOf, tidyHow } from './channels.js';
 import { ATTRS } from './rig.js';
 
 export const UNIVERSE = 512;
 export const TRY_FOR = 6; // seconds that levels from the fixture editor stay without being asked for again
 export const MAX_UNIVERSE = 63999; // what sACN allows
 
-// What a channel does. The console drives the ones in DRIVEN; the others are patched and left alone.
+// What a channel does. The ones without a role are turned as they are, see channels.js.
 export const ROLES = {
   dim: 'Dimmer', dimFine: 'Dimmer fine', strobe: 'Strobe or shutter',
   pan: 'Pan', panFine: 'Pan fine', tilt: 'Tilt', tiltFine: 'Tilt fine',
   r: 'Red', g: 'Green', b: 'Blue', w: 'White', a: 'Amber', uv: 'UV', lime: 'Lime', indigo: 'Indigo',
   c: 'Cyan', m: 'Magenta', y: 'Yellow', wheel: 'Colour wheel', gobo: 'Gobo wheel', zoom: 'Zoom',
   focus: 'Focus', prism: 'Prism', '': 'Something else',
+  rFine: 'Red fine', gFine: 'Green fine', bFine: 'Blue fine', wFine: 'White fine', aFine: 'Amber fine', uvFine: 'UV fine', limeFine: 'Lime fine', indigoFine: 'Indigo fine',
+  cFine: 'Cyan fine', mFine: 'Magenta fine', yFine: 'Yellow fine', zoomFine: 'Zoom fine', focusFine: 'Focus fine',
 };
-const NOT_YET = ['wheel', 'focus', 'prism'];
 
 // What fixtures hang on. x is the middle, metres as in rig.js. A tower stands up: its z is the top.
 // The floor is always there. A show has its own list, and these are the ones to start from.
@@ -40,13 +42,16 @@ const near = (a, b, by) => Math.abs(a - b) <= by;
 const isOn = (place, [x, , z]) => (place.tower ? near(x, place.x, 0.3) && z <= place.z + 0.2 && z > 0.4
   : near(z, place.z, 0.25) && near(x, place.x, place.length / 2 + 0.2));
 
-// The values the console can control on a type. LEDs without a dimmer channel get one from the console.
+// The values the console can control on a type. LEDs without a dimmer channel get one from the console,
+// and a colour wheel whose colours are known takes colours like any other fixture.
 export function attrsOf(channels) {
   const has = (role) => channels.some(([, r]) => r === role);
-  const colour = ['r', 'g', 'b'].every(has) || ['c', 'm', 'y'].every(has);
+  const { mixes, slots, extras } = about(channels);
+  const colour = mixes || slots;
   const can = {
     dim: has('dim') || LIGHT.some(has), strobe: has('strobe'), pan: has('pan'), tilt: has('tilt'),
     r: colour, g: colour, b: colour, gobo: has('gobo'), zoom: has('zoom'),
+    uv: mixes && has('uv'), wheel: has('wheel'), focus: has('focus'), prism: has('prism'), ...Object.fromEntries(extras.map((_, i) => [`x${i + 1}`, true])),
   };
   return Object.keys(ATTRS).filter((attr) => can[attr]);
 }
@@ -57,9 +62,8 @@ export function pixelsOf({ channels, pixels, cells }) {
   const count = (role) => channels.filter(([, r]) => r === role).length;
   return pixels ?? Math.max(1, Math.min(...['r', 'g', 'b'].map(count)), Math.min(...['c', 'm', 'y'].map(count)));
 }
-export function notYet(channels) {
-  return NOT_YET.filter((role) => channels.some(([, r]) => r === role)).map((role) => ROLES[role]);
-}
+// The places of the channels that nothing turns: more unknown ones than there are encoders for
+export const leftAlone = (channels) => channels.flatMap(([, role], i) => (role === '' && !about(channels).extras.includes(i) ? [i] : []));
 
 // How the stage picture draws it
 export function kindOf(attrs, [, y, z]) {
@@ -67,10 +71,14 @@ export function kindOf(attrs, [, y, z]) {
   return z < 1 ? 'floor' : y > 2 ? 'front' : 'par';
 }
 
+const readChannel = ([name, role, how]) => {
+  const next = tidyHow(role, how);
+  return [name, role, ...(next === null ? [] : [next])];
+};
 // A type as it is kept in the show
 export const readType = ({ maker = '', model, mode = '', channels, own = false, range, pixels, grid, cells }) => ({
   maker: maker.trim(), model: model.trim(), mode: mode.trim(), own, ...(range ? { range } : {}),
-  ...tidyCells({ channels, pixels: pixelsOf({ channels, pixels, cells }), grid, cells }),
+  ...tidyCells({ channels: channels.map(readChannel), pixels: pixelsOf({ channels, pixels, cells }), grid, cells }),
 });
 
 // What is wrong with a type, or nothing
@@ -183,13 +191,33 @@ export function patchCommands({ state, remember, takeRig, now }) {
     state.show.types.push({ id, ...next });
     return state.show.types.at(-1);
   }
-  function giveType(fixture, type, id = type.id) {
+  // `was` is the type before it was changed. Plain values follow their channel by its name, and are forgotten
+  // when it is gone or when it is another fixture, so that they never end up on a channel that means something else.
+  function giveType(fixture, type, id = type.id, was) {
+    const old = was ?? typeIn(state.show, fixture);
+    if (old && old !== type) moveRaw(fixture.id, old.channels, was || (old.maker === type.maker && old.model === type.model) ? type.channels : []);
     fixture.type = id;
     fixture.attrs = attrsOf(type.channels);
     fixture.pixels = pixelsOf(type);
     if (type.grid) fixture.grid = type.grid;
     else delete fixture.grid;
     fixture.kind = kindOf(fixture.attrs, fixture.pos);
+  }
+  function moveRaw(id, from, to) {
+    const raw = Object.keys(ATTRS).filter((attr) => ATTRS[attr].raw);
+    const named = (channels, attr) => channelOf(channels, attr)?.slice(0, 2).join('|');
+    const next = {};
+    for (const attr of raw) {
+      const name = named(from, attr);
+      next[attr] = name === undefined ? undefined : raw.find((a) => named(to, a) === name && !Object.values(next).includes(a));
+    }
+    if (raw.every((attr) => next[attr] === attr || named(from, attr) === undefined)) return;
+    for (const values of everyValues()) {
+      if (!values[id]) continue;
+      const kept = Object.entries(values[id]).flatMap(([attr, entry]) => (!(attr in next) ? [[attr, entry]] : next[attr] ? [[next[attr], entry]] : []));
+      if (kept.length) values[id] = Object.fromEntries(kept);
+      else delete values[id];
+    }
   }
   const dropUnusedTypes = () => {
     state.show.types = state.show.types.filter((t) => t.own || state.show.fixtures.some((f) => f.type === t.id));
@@ -346,7 +374,17 @@ export function patchCommands({ state, remember, takeRig, now }) {
           continue;
         }
         state.show.types[state.show.types.indexOf(old)] = { id: old.id, ...next };
-        for (const f of state.show.fixtures) if (f.type === old.id) giveType(f, next, old.id);
+        for (const f of state.show.fixtures) if (f.type === old.id) giveType(f, next, old.id, old);
+      }
+    },
+    // A newer library knows more about the types in the show than it did. Nothing to undo.
+    typesKnow({ types }) {
+      for (const type of types) {
+        const old = state.show.types.find((t) => t.id === type.id);
+        if (!old || old.own || old.channels.length !== type.channels.length || badType(type)) continue;
+        const next = readType(type);
+        state.show.types[state.show.types.indexOf(old)] = { id: old.id, ...next };
+        for (const f of state.show.fixtures) if (f.type === old.id) giveType(f, next, old.id, old);
       }
     },
     // Tries levels on one fixture without changing anything. It ends by itself when nobody asks for it

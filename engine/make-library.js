@@ -5,9 +5,11 @@
 // One line per fixture: [maker, model, kind, [[mode, [channel, ...], more], ...], [[channel name, role, how], ...],
 // [pan, tilt, zoom from, zoom to]]. `more` has pixels, how many parts light up by themselves, and where
 // they need it a grid and cells (app/src/engine/cells.js), and a range of its own when the mode has one.
-// Role and how are explained in app/src/qxf.js. The last list has degrees, 0 when unknown.
+// Role and how are explained in app/src/qxf.js,
+// and app/src/library.js packs the ranges. The last list has degrees, 0 when unknown.
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { pack } from '../app/src/library.js';
 import { readFixture } from '../app/src/qxf.js';
 
 const from = new URL('./qlcplus/resources/fixtures/', import.meta.url);
@@ -17,7 +19,7 @@ for (const maker of readdirSync(from, { withFileTypes: true }).filter((d) => d.i
   for (const file of readdirSync(new URL(`${encodeURIComponent(maker)}/`, from)).filter((f) => f.endsWith('.qxf')).sort()) {
     const f = readFixture(readFileSync(new URL(`${encodeURIComponent(maker)}/${encodeURIComponent(file)}`, from), 'utf8'));
     const modes = f.modes.map(({ name, order, more }) => [name, order, ...(Object.keys(more).length ? [more] : [])]);
-    if (modes.length) rows.push([f.maker, f.model, f.kind, modes, f.channels, f.range]);
+    if (modes.length) rows.push([f.maker, f.model, f.kind, modes, f.channels.map(pack), f.range]);
   }
 }
 const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);

@@ -202,8 +202,9 @@ test('files with mistakes are refused or explained', () => {
   assert.equal(types.length, 1);
   assert.equal(types[0].pixels, 2); // a head without light is none, and a dimmer they share is for all
   assert.equal(types[0].grid, undefined);
-  assert.equal(notes.length, 3, notes.join('\n'));
-  assert.match(notes.join('\n'), /3 by 3 cells but has 2[\s\S]*"Bad" was left out[\s\S]*"Show" has different functions/);
+  assert.equal(notes.length, 2, notes.join('\n'));
+  assert.match(notes.join('\n'), /3 by 3 cells but has 2[\s\S]*"Bad" was left out/);
+  assert.deepEqual(types[0].channels[3], ['Show', '', { ranges: [[0, 9, 'Off'], [10, 255, 'On']] }]);
 });
 
 test('shows from before get the cells that the library knows now', () => {

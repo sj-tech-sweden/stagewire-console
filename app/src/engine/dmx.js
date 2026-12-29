@@ -2,6 +2,7 @@
 // `how` says what its values mean, see ../qxf.js.
 
 import { cellsOf } from './cells.js';
+import { about, coarseOf, isFine, restOf, wheelAt } from './channels.js';
 import { ATTRS } from './rig.js';
 import { pixelsOf, UNIVERSE } from './patch.js';
 
@@ -10,34 +11,37 @@ const TILT = 270;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 // What the other colours of an LED add to red, green and blue. White follows what the three have in
-// common, amber and lime what is left between red and green. UV and indigo wait for a control of their own.
+// common, amber and lime what is left between red and green, and indigo the blue without green. UV has a
+// control of its own.
 const EXTRA = {
   w: ({ r, g, b }) => Math.min(r, g, b),
   a: ({ r, g, b }) => Math.max(0, Math.min(r, g * 2) - b),
   lime: ({ r, g, b }) => Math.max(0, Math.min(r, g) - b),
-  uv: () => 0,
-  indigo: () => 0,
+  indigo: ({ g, b }) => Math.max(0, b - g),
 };
 const INK = { c: 'r', m: 'g', y: 'b' };
-const LEDS = ['r', 'g', 'b', ...Object.keys(EXTRA)];
+const LEDS = ['r', 'g', 'b', 'uv', ...Object.keys(EXTRA)];
 
 // What is the same for every frame of a type
 const known = new WeakMap();
-function about(type) {
+function layoutOf(type) {
   if (known.has(type)) return known.get(type);
   const seen = {};
   const pixels = pixelsOf(type);
   const cells = cellsOf(type, pixels);
+  const { mixes, extras, ...place } = about(type.channels);
   const list = type.channels.map(([, role, how], i) => {
     const nth = seen[role] ?? 0;
     seen[role] = nth + 1;
-    return { role, how, nth, cell: cells[i] };
+    const x = extras.indexOf(i);
+    // The value that turns this channel as it is
+    const raw = x >= 0 ? `x${x + 1}` : role === 'prism' && i === place.prism ? 'prism' : '';
+    return { role: coarseOf(role), fine: isFine(role), how, nth, cell: cells[i], raw, wheel: i === place.wheel };
   });
   const count = (role) => seen[role] ?? 0;
-  const mixes = ['r', 'g', 'b'].every(count) || ['c', 'm', 'y'].every(count);
   // Which pixels have a dimmer of their own, sometimes with one for all of them besides
-  const own = new Set(list.flatMap(({ role, cell }) => (role === 'dim' && cell !== null ? [cell] : [])));
-  const found = { list, pixels, mixes, own, count };
+  const own = new Set(list.flatMap(({ role, fine, cell }) => (role === 'dim' && !fine && cell !== null ? [cell] : [])));
+  const found = { list, pixels, mixes, own, count, rest: about(type.channels).rest };
   known.set(type, found);
   return found;
 }
@@ -51,7 +55,7 @@ function movement(degrees, range, invert, turn = 0) {
 
 // The levels of one fixture, in the order of its channels. `o` is what the engine puts out for it.
 export function levelsOf(type, fixture, o) {
-  const { list, pixels, mixes, own, count } = about(type);
+  const { list, pixels, mixes, own, count, rest } = layoutOf(type);
   const parts = o.pixels ?? Array(pixels).fill(o);
   const brightest = pixels > 1 && o.pixels ? Math.max(...parts.map((p) => p.level)) : o.level;
   const [pan, tilt, zoomFrom, zoomTo] = type.range ?? [0, 0, 0, 0];
@@ -70,26 +74,31 @@ export function levelsOf(type, fixture, o) {
     if (!own.size) return brightest / 100;
     return cell === null ? 1 : partOf(cell).level / 100;
   };
-  const half = (value, fine) => {
-    const steps = Math.round(value * 65535);
+  // A share from 0 to 1 over the whole channel. With a fine channel beside it each gets its half of 16 bits.
+  const spread = (role, fine, value) => {
+    if (!count(`${role}Fine`)) return whole(value * 255);
+    const steps = Math.round(clamp(value, 0, 1) * 65535);
     return fine ? steps & 255 : steps >> 8;
   };
 
-  return list.map(({ role, how, nth, cell }) => {
+  return list.map(({ role, fine, how, nth, cell, raw, wheel }) => {
+    if (raw) return whole(o[raw] ?? rest[raw] ?? 0);
+    if (wheel) return wheelAt(type.channels, o).value;
     if (role === 'dim') {
-      const [low, high] = how ?? [0, 255];
       const level = dimmer(cell);
-      if (count('dimFine') && !how) return half(level, false);
+      if (fine || !how) return spread(role, fine, level);
+      const [low, high] = how;
       return level > 0 ? whole(low + (high - low) * level) : 0;
     }
-    if (role === 'dimFine') return half(dimmer(cell), true);
     if (LEDS.includes(role)) {
       const part = partOf(cell);
-      return whole((mixes ? EXTRA[role]?.(part) ?? part[role] : 255) * left(cell));
+      // UV is for the fixture as a whole
+      const value = !mixes ? 255 : role === 'uv' ? o.uv ?? 0 : EXTRA[role]?.(part) ?? part[role];
+      return spread(role, fine, (value / 255) * left(cell));
     }
-    if (role in INK) return whole(255 - (partOf(cell)[INK[role]] ?? 255));
-    if (role === 'pan' || role === 'panFine') return half(movement(o.pan ?? 0, pan || PAN, fixture.panInvert, fixture.turn), role === 'panFine');
-    if (role === 'tilt' || role === 'tiltFine') return half(movement(o.tilt ?? 0, tilt || TILT, fixture.tiltInvert), role === 'tiltFine');
+    if (role in INK) return spread(role, fine, 1 - (partOf(cell)[INK[role]] ?? 255) / 255);
+    if (role === 'pan') return spread(role, fine, movement(o.pan ?? 0, pan || PAN, fixture.panInvert, fixture.turn));
+    if (role === 'tilt') return spread(role, fine, movement(o.tilt ?? 0, tilt || TILT, fixture.tiltInvert));
     if (role === 'strobe') {
       const [open, slow, fast] = how ?? [0, 10, 255];
       return o.strobe > 0 && slow !== undefined ? whole(slow + ((fast - slow) * o.strobe) / ATTRS.strobe.max) : open;
@@ -98,9 +107,10 @@ export function levelsOf(type, fixture, o) {
     if (role === 'zoom') {
       const [from, to] = zoomTo ? [zoomFrom, zoomTo] : [ATTRS.zoom.min, ATTRS.zoom.max];
       const wide = clamp(((o.zoom ?? ATTRS.zoom.def) - from) / (to - from), 0, 1);
-      return whole(255 * (how === -1 ? 1 - wide : wide));
+      return spread(role, fine, how === -1 ? 1 - wide : wide);
     }
-    return how ?? 0;
+    if (role === 'focus') return spread(role, fine, (o.focus ?? rest.focus ?? ATTRS.focus.def) / 100);
+    return nth || !Array.isArray(how) ? restOf(how) : how[0] ?? 0;
   });
 }
 

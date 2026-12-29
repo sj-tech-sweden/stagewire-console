@@ -1,5 +1,6 @@
 // What the buttons and faders of an executor, and the buttons in the pools, can do.
 
+import { channelOf, rangeOf, rgbOf } from './channels.js';
 import { ATTRS, FX_ATTRS, TYPES, typeOf } from './rig.js';
 import { FX } from './effects.js';
 import { timeFader, timeText } from './time.js';
@@ -69,6 +70,27 @@ export function faderOf(state, exec) {
   return { value: exec.level, text: `${Math.round(exec.level)} %` };
 }
 
+// The channels of a fixture, by itself or by its number
+const channelsIn = (show, fixture) => {
+  const type = (typeof fixture === 'object' ? fixture : show.fixtures.find((f) => f.id === Number(fixture)))?.type;
+  return show.types?.find((t) => t.id === type)?.channels ?? [];
+};
+// A value the way someone reads it. In a range with a name that is the name.
+export function valueText(show, fixture, attr, value) {
+  const range = ATTRS[attr].raw && rangeOf(channelsIn(show, fixture), attr, value);
+  if (range?.[2]) return range[2];
+  const { unit } = ATTRS[attr];
+  return `${Math.round(value * 10) / 10}${unit}`;
+}
+export const attrName = (show, fixture, attr) => (attr[0] === 'x' ? channelOf(channelsIn(show, fixture), attr)?.[0] : '') || ATTRS[attr].name;
+// The colour that these values give on a fixture, also when a wheel was put there by hand
+export function colourIn(show, fixture, values) {
+  const at = values?.wheel >= 0 && rgbOf(rangeOf(channelsIn(show, fixture), 'wheel', values.wheel)?.[3]);
+  return at ? { r: at[0], g: at[1], b: at[2] } : values;
+}
+// The colour of a preset in the pool
+export const swatchOf = (show, { any, values }) => (any ? any : colourIn(show, ...(Object.entries(values)[0] ?? [0, {}])));
+
 // What a look or a cue holds, for reading: fixtures with the same in them share a line,
 // { ids, parts: [{ type, text, colour }] }.
 export function contentsOf(show, values) {
@@ -88,20 +110,26 @@ function partsOf(show, entries, id) {
     const texts = [];
     const own = {};
     let colour = null;
+    let wheel = -1;
     for (const [attr, entry] of Object.entries(entries)) {
       if (typeOf(attr) !== type) continue;
       const preset = entry?.p && show.presets.find((p) => p.id === entry.p);
       if (preset) {
         if (!texts.includes(preset.name)) texts.push(preset.name);
-        if (type === 'colour') colour = preset.any ?? preset.values[id] ?? null;
+        if (type === 'colour') colour = preset.values[id] ? colourIn(show, id, preset.values[id]) : preset.any ?? null;
       } else if (attr in FX_ATTRS) texts.push(entry?.fx ? FX[entry.fx.shape].name : 'No effect');
-      else if (!entry || entry.v === undefined) texts.push(`${ATTRS[attr].name} let go`);
-      else if (type === 'colour') own[attr] = entry.v;
-      else texts.push(`${ATTRS[attr].name} ${Math.round(entry.v * 10) / 10}${ATTRS[attr].unit === '%' ? ' %' : ATTRS[attr].unit}`);
+      else if (!entry || entry.v === undefined) texts.push(`${attrName(show, id, attr)} let go`);
+      else if (attr === 'wheel') wheel = entry.v;
+      else if (type === 'colour' && attr !== 'uv') own[attr] = entry.v;
+      else texts.push(`${attrName(show, id, attr)} ${valueText(show, id, attr, entry.v).replace(/%$/, ' %')}`);
     }
     if (Object.keys(own).length) {
       colour = { r: 255, g: 255, b: 255, ...colour, ...own };
       texts.push('Own colour');
+    }
+    if (wheel >= 0) {
+      colour = colourIn(show, id, { ...colour, wheel });
+      texts.push(`${attrName(show, id, 'wheel')} ${valueText(show, id, 'wheel', wheel)}`);
     }
     if (texts.length) parts.push({ type, text: texts.join(', '), ...(colour ? { colour: { r: colour.r, g: colour.g, b: colour.b } } : {}) });
   }

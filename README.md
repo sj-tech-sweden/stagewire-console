@@ -175,7 +175,18 @@ A fixture that is not there can be made in the patch, and one that is wrong can 
   job. Fixtures that others sent can be fetched to this console.
 - QLC+ fixture files (`.qxf`) can be opened and saved, with all their modes. The console says what it left out.
 
-Pan, tilt and dimmers can have a fine channel. Colour wheels, prisms, focus and macros are patched and stay on one value.
+Pan, tilt, dimmers, colours, zoom and focus can have a fine channel.
+
+A colour wheel, a prism, focus and channels that do something else (frost, an iris, macros) keep the ranges of
+their values, with a name for each. In the fixture editor they are typed in, or pasted from the manual. Each range
+of a colour wheel gets its colour, or two for half and half. Then:
+
+- A colour preset turns a wheel to the colour that is nearest, at once and without a fade. On a fixture that also
+  mixes colours the wheel stays open. A wheel can be put anywhere by hand, and the next colour takes it back.
+- The other channels have encoders of their own, up to 12 on a fixture, that say which range they are in. They
+  come with the Beam presets, and the arrow on an encoder lists its ranges. Such a value only goes to fixtures of
+  one type, because it means something else on another.
+- A channel with a reset or a calibration on it can't be turned. It is set by choosing a range, and the console asks first.
 
 RtMidi, by Gary P. Scavone, has a licence like MIT's. miniaudio, by David Reid, is in the public domain. Both are
 downloaded at a fixed commit, too.

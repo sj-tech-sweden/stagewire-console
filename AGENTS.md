@@ -15,6 +15,10 @@
 - **Entries are links.** Cues, looks and the programmer hold `{ p }`, a link to a preset, so a changed preset
   changes them all. Effects also keep the place of the fixture in the row, in pixels too (`placesOf`).
 - **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).
+- **Channels with ranges** (`app/src/engine/channels.js`): colour wheel, prism, focus and everything without a role have
+  `{ rest, ranges }` as their `how`. `about(channels)` says which channel each value of the console turns. Values that are
+  `raw` in `rig.js` mean something else on every type: never hand them from one type to another, and move them by channel
+  name when a type changes (`moveRaw` in `patch.js`). The library keeps ranges packed as text (`pack` in `library.js`).
 - **Cells** (`app/src/engine/cells.js`): a type has `pixels`, and only when it needs them `grid` (how they sit) and `cells`
   (which channel is for which). A fixture has a copy of `pixels` and `grid`; `spotOf` says where one is as it hangs.
   `app/src/qxf.js` reads and writes QLC+'s files, and `engine/make-library.js` makes the library with the same code.

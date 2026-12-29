@@ -8,10 +8,12 @@
 //   strobe: [open, slowest, fastest], or [open] when it can't strobe
 //   gobo: the value of every gobo, open first
 //   zoom: -1 when it goes from wide to narrow
-//   anything else: the value to leave it on, when that is not 0
+//   wheel, prism, focus and everything without a role: where it rests and its ranges, see engine/channels.js
 
-import { cellsOf, gridOf, placeInGrid, tidyCells } from './engine/cells.js';
-import { pixelsOf } from './engine/patch.js';
+import { colourFrom } from './colours.js';
+import { cellsOf, givesLight, gridOf, placeInGrid, tidyCells } from './engine/cells.js';
+import { EXTRAS, RANGED, rangesOf, restOf, tidyHow } from './engine/channels.js';
+import { leftAlone, pixelsOf } from './engine/patch.js';
 
 // ── XML, as much of it as these files use ──
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -61,8 +63,10 @@ const PRESETS = {
   ShutterStrobeSlowFast: 'strobe', ShutterStrobeFastSlow: 'strobe',
   BeamZoomSmallBig: 'zoom', BeamZoomBigSmall: 'zoom', BeamFocusNearFar: 'focus', BeamFocusFarNear: 'focus',
 };
-const GROUPS = { Colour: 'wheel', Gobo: 'gobo', Shutter: 'strobe', Prism: 'prism' };
 const COLOURS = { Red: 'r', Green: 'g', Blue: 'b', White: 'w', Amber: 'a', UV: 'uv', Lime: 'lime', Indigo: 'indigo', Cyan: 'c', Magenta: 'm', Yellow: 'y' };
+for (const [name, role] of Object.entries(COLOURS)) PRESETS[`Intensity${name}Fine`] = `${role}Fine`;
+Object.assign(PRESETS, { BeamZoomFine: 'zoomFine', BeamFocusFine: 'focusFine' });
+const GROUPS = { Colour: 'wheel', Gobo: 'gobo', Shutter: 'strobe', Prism: 'prism' };
 const LEDS = Object.values(COLOURS);
 
 function roleOf(channel) {
@@ -76,19 +80,35 @@ function roleOf(channel) {
   const kind = group.text.trim();
   const fine = group.get('Byte') === '1';
   if (kind === 'Pan' || kind === 'Tilt') return kind.toLowerCase() + (fine ? 'Fine' : '');
+  const half = (role) => (role && fine ? `${role}Fine` : role);
+  if (kind === 'Intensity') return half(COLOURS[channel.textOf('Colour').trim()] ?? (/dim|intens|master/i.test(name) ? 'dim' : ''));
+  if (kind === 'Beam') return half(/zoom/i.test(name) ? 'zoom' : /focus/i.test(name) ? 'focus' : '');
   if (fine) return '';
-  if (kind === 'Intensity') return COLOURS[channel.textOf('Colour').trim()] ?? (/dim|intens|master/i.test(name) ? 'dim' : '');
-  if (kind === 'Beam') return /zoom/i.test(name) ? 'zoom' : /focus/i.test(name) ? 'focus' : '';
   // The first gobo wheel, not its rotation
   if (kind === 'Gobo' && /rot|spin|speed|shake/i.test(name)) return '';
   return GROUPS[kind] ?? '';
 }
 
 const howOf = (channel, role) => howFrom(role, channel.get('Name') ?? '', channel.all('Capability').map((c) => (
-  { min: Number(c.get('Min')), max: Number(c.get('Max')), preset: c.get('Preset') ?? '', text: c.text.trim().toLowerCase() })), channel.get('Preset') ?? '', Number(channel.get('Default')) || 0);
+  { min: Number(c.get('Min')), max: Number(c.get('Max')), preset: c.get('Preset') ?? '', name: c.text.trim(), text: c.text.trim().toLowerCase(), colours: [c.get('Res1'), c.get('Res2')].filter((one) => /^#[0-9a-f]{6}$/i.test(one ?? '')) })), channel.get('Preset') ?? '', channel.get('Default') === undefined ? null : Number(channel.get('Default')) || 0);
 
-// `caps` are the ranges of a channel, { min, max, text, preset }, with the text in small letters
-export function howFrom(role, name, caps, preset = '', rest = 0) {
+// `caps` are the ranges of a channel, { min, max, name, preset, colours }, and `text` is the name in small letters.
+// `said` is where the channel rests, or null when the file does not say.
+export function howFrom(role, name, caps, preset = '', said = null) {
+  const rest = restFrom(role, name, caps, preset, said);
+  if (!RANGED.includes(role) || caps.length < 2) return rest;
+  return tidyHow(role, { rest, ranges: caps.map((c) => [c.min, c.max, c.name, ...(role === 'wheel' ? [c.colours?.length ? [...new Set(c.colours)].join('/') : slotColour(c, caps)] : [])]) });
+}
+// Where the beam goes past the wheel it is white, whatever that is called
+const NOTHING = /^(no func|not used|no effect|off$)/;
+function slotColour(c, caps) {
+  if (!NOTHING.test(c.text)) return colourFrom(c.text);
+  return caps.find((one) => NOTHING.test(one.text)) === c && !caps.some((one) => colourFrom(one.text) === '#ffffff' || one.colours?.[0]?.toLowerCase() === '#ffffff') ? '#ffffff' : null;
+}
+
+function restFrom(role, name, caps, preset, said) {
+  const rest = said ?? 0;
+
   const find = (test) => caps.find(test);
   const middle = (c) => (c.min ? Math.floor((c.min + c.max) / 2) : 0);
 
@@ -122,14 +142,15 @@ export function howFrom(role, name, caps, preset = '', rest = 0) {
     const cap = caps.length === 1 ? caps[0] : null;
     return preset === 'BeamZoomBigSmall' || (cap && (cap.preset === 'BigToSmall' || /(wide|big|max).*(narrow|small|min)/.test(cap.text))) ? -1 : null;
   }
-  if (role === 'pan' || role === 'tilt' || LEDS.includes(role)) return null;
+  if (role === 'pan' || role === 'tilt' || role.endsWith('Fine') || LEDS.includes(role)) return null;
   if (preset === 'ShutterIrisMinToMax') return 255;
   if (/iris/i.test(name) && !preset) {
     const opened = find((c) => c.text.includes('open') && !/clos|puls|min/.test(c.text));
     const opening = find((c) => /(clos|min|small).*(open|max|big)/.test(c.text));
     return (opened ? opened.min : opening ? opening.max : rest) || null;
   }
-  if (role === 'wheel') return rest || find((c) => /open|no func/.test(c.text))?.min || null;
+  if (said === null && role === 'wheel') return find((c) => /open|no func/.test(c.text))?.min || null;
+  if (said === null && role === 'prism') return find((c) => c.preset === 'PrismEffectOff' || /open|no prism|no func|\boff\b|\bout\b|without/.test(c.text))?.min || null;
   return rest || null;
 }
 
@@ -163,7 +184,7 @@ function headsOf(mode, channels) {
   const heads = new Map();
   for (const head of mode.all('Head')) {
     const own = [...new Set(head.all('Channel').map((c) => Number(c.text)))].filter((i) => i < channels.length).sort((a, b) => a - b);
-    if (own.some((i) => channels[i][1] === 'dim' || LEDS.includes(channels[i][1]))) heads.set(own.join(), own);
+    if (own.some((i) => givesLight(channels[i][1]))) heads.set(own.join(), own);
   }
   const list = [...heads.values()];
   return {
@@ -214,11 +235,8 @@ if (pixels > 1 && rows > 1 && cols * rows !== pixels) notes.add(`"${name}" says 
       more: { ...(pixels > 1 ? { pixels } : {}), ...(grid ? { grid } : {}), ...(needed ? { cells: needed } : {}), ...(String(turns) === String(range) ? {} : { range: turns }) },
     });
   }
-  tags.forEach((tag, i) => {
-    if (channels[i][1] || tag.all('Capability').length < 2) return;
-    const how = channels[i][2] ?? 0;
-    notes.add(`"${channels[i][0]}" has different functions for different values. The console leaves it on ${how}`);
-  });
+  const most = Math.max(0, ...modes.map((m) => leftAlone(m.order.map((i) => channels[i])).length));
+  if (most) notes.add(`The console can turn ${EXTRAS} channels that it has no name for. ${most === 1 ? 'One more stays' : `${most} more stay`} on the value to leave it on`);
   return { maker: root.textOf('Manufacturer'), model: root.textOf('Model'), kind: root.textOf('Type'), channels, range, modes, notes: [...notes], ...loadOf(physicalsIn(root)) };
 }
 
@@ -238,13 +256,19 @@ export function typesFrom(text) {
 const PRESET_OF = {
   dim: 'IntensityMasterDimmer', dimFine: 'IntensityMasterDimmerFine', pan: 'PositionPan', panFine: 'PositionPanFine', tilt: 'PositionTilt', tiltFine: 'PositionTiltFine',
   ...Object.fromEntries(Object.entries(COLOURS).map(([name, role]) => [role, `Intensity${name}`])),
-  strobe: 'ShutterStrobeSlowFast', zoom: 'BeamZoomSmallBig', focus: 'BeamFocusNearFar',
+  ...Object.fromEntries(Object.entries(COLOURS).map(([name, role]) => [`${role}Fine`, `Intensity${name}Fine`])),
+  strobe: 'ShutterStrobeSlowFast', zoom: 'BeamZoomSmallBig', zoomFine: 'BeamZoomFine', focus: 'BeamFocusNearFar', focusFine: 'BeamFocusFine',
 };
-const cap = (min, max, text, preset) => `  <Capability Min="${min}" Max="${max}"${preset ? ` Preset="${preset}"` : ''}>${escape(text)}</Capability>`;
+const cap = (min, max, text, preset, colours = []) => `  <Capability Min="${min}" Max="${max}"${preset ? ` Preset="${preset}"` : ''}${colours.map((c, i) => ` Res${i + 1}="${c}"`).join('')}>${escape(text)}</Capability>`;
+const GROUP_OF = { wheel: 'Colour', prism: 'Prism', focus: 'Beam', '': 'Nothing' };
+const capOf = ([from, to, name, colour]) => {
+  const colours = colour?.split('/') ?? [];
+  return cap(from, to, name, ['', 'ColorMacro', 'ColorDoubleMacro'][colours.length], colours);
+};
 
 function channelXml([name, role, how], inCell) {
   const lines = (group, caps, rest) => [
-    ` <Channel Name="${escape(name)}"${rest ? ` Default="${rest}"` : ''}>`, `  <Group Byte="0">${group}</Group>`, ...caps, ' </Channel>',
+    ` <Channel Name="${escape(name)}"${rest !== undefined ? ` Default="${rest}"` : ''}>`, `  <Group Byte="0">${group}</Group>`, ...caps, ' </Channel>',
   ];
   const known = how !== undefined && how !== null;
   if (role === 'dim' && known) return lines('Intensity', [cap(how[0], how[1], 'Dimmer 0 - 100%')]);
@@ -259,16 +283,18 @@ function channelXml([name, role, how], inCell) {
     const open = how.findLastIndex((value, i) => value > how[i + 1]);
     return lines('Gobo', how.map((value, i) => cap(value, value, i && i > open ? `Gobo ${i}` : 'Open', 'GoboMacro')));
   }
-  if (role === 'wheel') return lines('Colour', [cap(0, 255, 'Colours')], how);
-  if (role === 'prism') return lines('Prism', [cap(0, 255, 'Prism')], how);
+  if (rangesOf(how).length) return lines(GROUP_OF[role], rangesOf(how).map(capOf), restOf(how));
+  if (role === 'wheel') return lines('Colour', [cap(0, 255, 'Colours')], restOf(how));
+  if (role === 'prism') return lines('Prism', [cap(0, 255, 'Prism')], restOf(how));
   const preset = role === 'zoom' && how === -1 ? 'BeamZoomBigSmall' : inCell && role.startsWith('dim') ? PRESET_OF[role].replace('Master', '') : PRESET_OF[role];
   if (preset) return [` <Channel Name="${escape(name)}"${typeof how === 'number' && how > 0 ? ` Default="${how}"` : ''} Preset="${preset}"/>`];
-  return lines('Nothing', [cap(0, 255, 'Not used by the console')], how);
+  return lines('Nothing', [cap(0, 255, name || 'Not known')], restOf(how));
 }
 
 // QLC+ finds the role of these in the name
 const nameFor = ([name, role, how]) => {
   if (role === 'dim' && how && !/dim|intens|master/i.test(name)) return `${name} dimmer`;
+  if (role === 'focus' && rangesOf(how).length && !/focus/i.test(name)) return `${name} focus`;
   if (role === 'gobo' && /rot|spin|speed|shake/i.test(name)) return 'Gobo wheel';
   if (role === 'strobe' && how && /iris|blade|framing|duration/i.test(name)) return 'Strobe';
   return name.trim() || 'Channel';
@@ -316,7 +342,6 @@ export function writeFixture(types, load = {}) {
   const most = Math.max(...types.map(pixelsOf));
   const kind = roles.has('pan') ? 'Moving Head' : most > 1 ? 'LED Bar (Pixels)' : roles.has('r') || roles.has('c') ? 'Color Changer' : roles.has('dim') ? 'Dimmer' : 'Other';
   if (!first.maker) notes.add('The type has no maker, so the file says "Own"');
-  if ([...channels.values()].some(({ channel }) => channel[1] === '')) notes.add('Channels that do something else are in the file, but not what their values do');
   const text = [
     '<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE FixtureDefinition>', '<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">',
     ' <Creator>', '  <Name>StageWire Console</Name>', '  <Version>1</Version>', '  <Author></Author>', ' </Creator>',
