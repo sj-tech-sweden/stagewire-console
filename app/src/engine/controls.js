@@ -30,6 +30,7 @@ export const ACTIONS = {
   previous: { name: 'Previous fixture of the selection' },
   whole: { name: 'The whole selection again' },
   undo: { name: 'Undo' },
+  redo: { name: 'Redo' },
   effectOff: { name: 'Effects off' },
   allOff: { name: 'All executors off' },
   blackout: { name: 'Blackout' },

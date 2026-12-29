@@ -55,6 +55,9 @@ test('two engines agree after the same commands, and undo comes as a whole', () 
   assert.notEqual(digestOf(host.engine.state), digestOf(mine.state));
   say(1, { type: 'command', n: 9, command: 'undo' });
   assert.deepEqual(of(1, 'snapshot').at(-1).state.show.executors[11].cues, []);
+  assert.equal(of(1, 'snapshot').at(-1).state.future.at(-1).text, 'stored cue 1 in x');
+  say(1, { type: 'command', n: 10, command: 'redo' });
+  assert.equal(of(1, 'snapshot').at(-1).state.show.executors[11].cues.length, 1);
 });
 
 test('it saves the show, opens it again and gives DMX', () => {

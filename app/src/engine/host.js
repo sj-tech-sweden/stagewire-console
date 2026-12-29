@@ -74,7 +74,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
     toSync = true;
     toSave = true;
     feed.changed();
-    if (command === 'undo') everyone(snapshot());
+    if (command === 'undo' || command === 'redo') everyone(snapshot());
     else if (!problem) everyone({ type: 'command', at: time, command, args }, but);
     timecode.after(was, time);
     return problem;

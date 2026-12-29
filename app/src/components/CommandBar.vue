@@ -30,7 +30,7 @@
         </q-list>
       </q-menu>
     </button>
-    <button type="button" class="key" :disabled="!state.canUndo" aria-label="Undo" @click="run('undo')"><q-icon name="undo" size="20px" /><span class="wide">Undo</span></button>
+    <undo-keys />
     <button type="button" class="key key--blind" :aria-pressed="state.blind" title="Set values without the lights" @click="blindKey">Blind</button>
     <form class="command__line" @submit.prevent="enterLine">
       <label for="command-line" class="command__prompt"><q-icon name="chevron_right" size="20px" /></label>
@@ -49,6 +49,7 @@
 
 <script setup>
 import { computed, ref } from 'vue';
+import UndoKeys from './UndoKeys.vue';
 import { FX_ATTRS, has, TYPES, typeOf } from '../engine/rig.js';
 import { addStep, arm, armed, blindKey, enterLine, failed, line, lookDone, lookOf, message, padKey, run, state, steppingOf, stepsDone } from '../useConsole.js';
 

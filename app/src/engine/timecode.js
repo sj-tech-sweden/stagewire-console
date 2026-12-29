@@ -153,7 +153,7 @@ export function moveCues(show, exec, to) {
   for (const e of show.timecode.events) if (e.exec === exec && e.do === 'cue') e.cue = to(e.cue);
 }
 // These give cues other places in the list, which is not the same as going to one
-const REORDER = ['storeCue', 'editCue', 'removeCue', 'undo'];
+const REORDER = ['storeCue', 'editCue', 'removeCue', 'undo', 'redo'];
 
 // ── As a file: one line per event ──
 const COLUMNS = ['time', 'action', 'number', 'value', 'on', 'name'];
