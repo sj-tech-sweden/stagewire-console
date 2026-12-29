@@ -11,7 +11,7 @@
 - **The engine is the one that counts.** A screen runs the same commands to answer at once, and they compare
   notes (`src/link.js`, `src/engine/digest.js`). So a command may only depend on the state, its arguments and `now()`.
 - **Values are latest-wins, on dimmers too.** QLC+ mixes colours highest-wins, so the console
-  mixes by itself and uses QLC+ for the outputs only.
+  mixes by itself and uses QLC+ for the outputs only. One exception, chosen per executor: `brightest`, for its dimmers.
 - **Entries are links.** Cues, looks and the programmer hold `{ p }`, a link to a preset, so a changed preset
   changes them all. Effects also keep the place of the fixture in the row, in pixels too (`placesOf`).
 - **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).
@@ -37,7 +37,7 @@
   per computer, apart from the show.
 - **Executors** 1 to 16 have a fader; from 101 on they are one button (`isKey` in `desk.js`).
 - **Covered executors** go off in `tick()` (`dropCovered`), not in a command. What is held (flash, swap, on while held) never
-  covers anything, and pool buttons don't either.
+  covers anything, and pool buttons and executors with another priority don't either.
 - **MIDI** lives in the engine only (`app/src/engine/midi.js`). It runs commands and reads the state, so the show
   never knows about a controller. A new device with its own quirks goes in `KNOWN` in `controls.js`.
 - **QLC+, RtMidi and miniaudio stay unmodified** and pinned to one commit in `engine/test.py`. Renovate moves them.

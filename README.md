@@ -57,6 +57,9 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
   in it. An executor can be set up to stay lit.
 - An executor with one cue **goes off by itself** when later ones have taken over everything it does. This can be
   switched off, for example for front light that has to come back after a blinder. A list of cues stays on, unless it is set to go off.
+- An executor has a **priority**. The latest one is on top of the others with the same priority, high ones are over them and low
+  ones under them. For house light or front light there is also **the brightest wins**: nothing else pulls its dimmers down,
+  only the programmer, a swap, the master and blackout.
 - **Highlight** makes the selected fixtures bright and white, without effects on their light. Then go through them one by one to point
   and focus them, with the others dimmed if you like. It is never stored. A controller can have keys for it, and the command line knows
   `highlight`, `next` and `previous`.

@@ -251,6 +251,7 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
 .exec.is-running { border-color: var(--lc-running); }
 .exec.is-running .exec__head { background: color-mix(in srgb, var(--ec-primary) 38%, var(--ec-surface)); }
 .exec.is-running .exec__head :is(span, small) { color: var(--ec-text); }
+.exec__signs { margin-left: auto; color: var(--ec-text-secondary); }
 .exec.is-empty .exec__name { font-weight: 400; color: var(--ec-text-secondary); }
 .exec.is-dark { border-color: var(--lc-held); }
 

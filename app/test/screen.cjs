@@ -71,6 +71,15 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.match(await strip.innerText(), /Red spots/);
     await shot('4-faders');
 
+    // a priority shows on the executor
+    await press(page.locator('.exec').nth(0).getByRole('button', { name: /^Set up/ }));
+    await press(page.getByRole('combobox', { name: 'Priority' }));
+    await press(page.getByRole('option', { name: /^Low/ }));
+    await press(page.getByRole('checkbox', { name: /the brightest wins/ }));
+    await press(page.getByRole('button', { name: 'Done' }));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.exec').nth(0).locator('.exec__signs .q-icon').count(), 2);
+
     // highlight, one fixture at a time
     await press(page.locator('.stage').getByRole('button', { name: 'All', exact: true }));
     const count = await page.locator('.mark.is-picked').count();
