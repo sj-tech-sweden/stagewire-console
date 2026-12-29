@@ -546,6 +546,9 @@ private:
 int main(int argc, char **argv)
 {
     sayWhenItBreaks();
+    // Qt 6.8 and later clean up JavaScript's memory in small steps, and with 6.10.2 that breaks after a few hundred
+    // commands: something still in use is thrown away. In one go it works. Before the first QJSEngine is made.
+    qputenv("QV4_GC_TIMELIMIT", "0");
     QCoreApplication app(argc, argv);
     app.setApplicationName("StageWire Console");
 #ifdef Q_OS_MACOS

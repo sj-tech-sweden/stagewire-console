@@ -300,6 +300,21 @@ const choose = async (page, field, option) => {
       socket.close();
     }));
   }
+  // Busy hands: with Qt's own way of cleaning up memory this stopped the program after a few hundred commands
+  await new Promise((done, fail) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/`, { headers: { origin: `http://127.0.0.1:${PORT}` } });
+    let n = 0;
+    socket.onerror = socket.onclose = () => fail(new Error(`the program was gone after ${n} commands`));
+    socket.onmessage = ({ data: text }) => {
+      const { type: kind } = JSON.parse(text);
+      if (kind !== 'ack' && (kind !== 'snapshot' || n)) return;
+      if (n++ === 1500) { socket.onclose = done; return socket.close(); }
+      const [command, args] = n % 2 ? ['select', { ids: [5 + n % 4], mode: 'only' }] : ['set', { attr: 'dim', value: n % 100 }];
+      socket.send(JSON.stringify({ type: 'command', n, command, args }));
+    };
+  });
+  await type(page, 'clear');
+  await type(page, 'clear');
   await type(page, '3 at 50');
   await until(() => channel(1, 13), 128);
   await page.getByRole('button', { name: 'Undo' }).click();
@@ -309,7 +324,6 @@ const choose = async (page, field, option) => {
   // A MIDI controller is plugged in, moves faders, lights up, and is pulled out while a button is held
   await plugIn();
   await until(() => heardMidi[0], '192 0');
-  if (process.env.JUST_THE_START) return void program.removeAllListeners('exit');
   await until(() => heardMidi.includes('176 9 127'), true); // the motor of the main fader
   await wait(400);
   await type(page, 'clear');
