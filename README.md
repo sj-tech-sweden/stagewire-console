@@ -45,6 +45,8 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
 - A **preset** goes to the selected fixtures, or to fixtures of its own. A **look** holds different
   colours, positions and effects per fixture and needs no selection.
 - **Edit** and then a group shows the fixtures in it: add, take out, put them in another order, or give it another name.
+- **Values follow their group** (`app/src/engine/groups.js`). What you set after picking a group, in the pool or with `group 2 at 100`, stays
+  tied to it in cues and looks: add a fixture to the group and it is in them too. What you set on fixtures picked one by one does not change.
 - An **effect** is a preset too, so changing it changes every cue that uses it. A pool button can set
   values, be a toggle, or be on while it is held.
 - **Pixels:** on an LED bar an effect can run through all the pixels of all the bars, do the same on
