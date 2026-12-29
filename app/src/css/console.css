@@ -383,6 +383,11 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
 .q-btn .on-left { margin-right: 6px; }
 .truss__head, .exec-button { display: flex; align-items: center; gap: 4px; }
 .truss__head > :first-child, .exec-button > :first-child { flex: 1; min-width: 0; }
+.members ol { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ec-border); }
+.members li { display: flex; align-items: center; gap: 4px; min-height: 44px; padding-left: 8px; border-bottom: 1px solid var(--ec-border); border-left: 3px solid transparent; }
+.members li.is-picked { border-left-color: var(--ec-warning); }
+.members li b { min-width: 36px; font-variant-numeric: tabular-nums; }
+.members li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .look { display: grid; gap: 8px; }
 .look :is(h3, p) { margin: 0; }
 .look ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ec-border); }

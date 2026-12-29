@@ -145,3 +145,20 @@ test('trusses can be added, moved with what hangs on them, and taken away', () =
   assert.equal(show().stage.trusses.length, 2);
   assert.equal(get(12).place, '');
 });
+
+test('a group can be changed: its name, who is in it and in which order', () => {
+  const { engine, run, show } = setup();
+  run('patchAdd', { type: rgb, count: 4, first: 1, name: 'Par', universe: 1, address: 1, place: 'Floor', group: true });
+  const { id } = show().groups[0];
+  run('setGroup', { id, fixtures: [3, 1, 3, 99] }); // twice the same, and one that isn't there
+  assert.deepEqual(show().groups[0].fixtures, [3, 1]);
+  run('setGroup', { id, name: ' Front ' });
+  assert.deepEqual([show().groups[0].name, show().groups[0].fixtures], ['Front', [3, 1]]);
+  run('select', { ids: show().groups[0].fixtures, mode: 'only' });
+  assert.deepEqual(engine.state.selection, [3, 1]);
+  assert.match(run('setGroup', { id, name: ' ' }), /needs a name/);
+  assert.match(run('setGroup', { id: 77, name: 'x' }), /gone/);
+  run('undo');
+  run('undo');
+  assert.deepEqual([show().groups[0].name, show().groups[0].fixtures], ['Par', [1, 2, 3, 4]]);
+});

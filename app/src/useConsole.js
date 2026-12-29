@@ -33,6 +33,7 @@ export const failed = ref(false);
 export const storeTo = ref(null); // the executor that a filled programmer is about to go into
 export const setupOf = ref(null); // the executor whose fader and buttons are being set up
 export const presetOf = ref(null); // the preset or effect that is open for changes
+export const groupOf = ref(null); // the group that is open for changes
 export const effectId = ref(null); // the effect that the encoders turn
 export const fadeOf = ref('colour'); // the kind that a tap on a fade time is for
 export const choosing = ref(false); // picking the shape of a new effect
@@ -72,7 +73,10 @@ export function run(command, args) {
   return !problem;
 }
 
-watch([presetOf, staging, setupOf], () => say('')); // an old problem has nothing to do with a new panel
+watch([presetOf, groupOf, staging, setupOf], () => say('')); // an old problem has nothing to do with a new panel
+// Both open on the same side of the screen, so one makes room for the other
+watch(presetOf, (id) => { if (id !== null) groupOf.value = null; });
+watch(groupOf, (id) => { if (id !== null) presetOf.value = null; });
 
 export function typed(text) {
   const problem = link.value === 'lost' ? GONE : runCommand(engine, text);
@@ -104,7 +108,7 @@ export function tapTarget(kind, item) {
   arm(mode);
   const kindName = { groups: 'group', presets: 'preset', executors: 'executor' }[kind];
   if (mode === 'edit') {
-    if (kind === 'groups') ask('Rename group', 'Name', item.name, (name) => run('rename', { kind, id: item.id, name }));
+    if (kind === 'groups') groupOf.value = item.id;
     else if (kind === 'presets') presetOf.value = item.id;
     else setupOf.value = item.id;
   } else if (mode === 'delete') {
