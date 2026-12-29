@@ -4,7 +4,7 @@
 import { PLAYBACK } from './remote.js';
 
 const LIVE = new Set([
-  ...PLAYBACK, 'lock', 'undo', 'select', 'step', 'highlight', 'lowlight', 'set', 'nudge', 'preset', 'pressPreset', 'poolOn', 'togglesOff',
+  ...PLAYBACK, 'lock', 'undo', 'select', 'step', 'highlight', 'lowlight', 'set', 'nudge', 'preset', 'pressPreset', 'poolOn', 'hold', 'togglesOff',
   'effectOff', 'setFade', 'clear', 'clearAll', 'letGo', 'giveBack', 'blind',
 ]);
 export const LOCKED = 'The show is locked. Hold the lock at the top to change it';

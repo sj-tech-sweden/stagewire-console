@@ -153,7 +153,7 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
       case 'lowlight': return on(state.lowlight);
       case 'whole': return on(stepOf(state));
       case 'tap': return inBeat();
-      case 'clear': return on(state.selection.length || Object.keys(state.programmer).length);
+      case 'clear': return on(state.selection.length || Object.keys(state.programmer).length || Object.keys(state.played).length);
       case 'blackout': return state.blackout ? 2 : 0;
       default: return on(held);
     }

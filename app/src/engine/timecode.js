@@ -3,6 +3,9 @@
 // only how they are written. It runs in the engine. What the clock is and where it comes from is kept
 // per computer, the timeline is in the show.
 
+import { fixturesOf, numbersText } from './desk.js';
+import { addPoint, curveAt, cutOut, FADERS_OF, faderTarget, fromText, isCurve, lengthOf, moveOf, placeOf, thin, toText } from './curves.js';
+
 const HOUR = 3600;
 const DAY = 24 * HOUR;
 
@@ -55,17 +58,28 @@ export function readLabel(text, rate) {
 
 // ── The timeline in the show ──
 // An event is { id, at, do, ... } with one of these:
-//   cue { exec, cue }, off { exec }, flash { exec, down, swap }, preset { of, on, ids }, blackout { on }, bpm { value }
-export const EVENTS = { cue: 'Go to a cue', off: 'Executor off', preset: 'Look or effect', blackout: 'Blackout', bpm: 'Tempo', flash: 'Flash' };
-const targetOf = (e) => (e.do === 'flash' ? `flash ${e.exec}` : e.do === 'preset' ? `preset ${e.of}` : e.exec ? `exec ${e.exec}` : e.do);
+//   cue { exec, cue, level, fade }, off { exec, fade }, fader (curves.js), flash { exec, down, swap }, preset { of, on, ids, via },
+//   hold { of, on, ids, via }: a preset on fixtures or away from them, blackout { on }, bpm { value }
+export const EVENTS = { cue: 'Go to a cue', off: 'Executor off', fader: 'Move a fader', preset: 'Look or effect', hold: 'Preset on fixtures', blackout: 'Blackout', bpm: 'Tempo', flash: 'Flash' };
+const targetOf = (e) => (e.do === 'fader' ? faderTarget(e) : e.do === 'flash' ? `flash ${e.exec}` : e.do === 'hold' ? 'held' : e.do === 'preset' ? `preset ${e.of}` : e.exec ? `exec ${e.exec}` : e.do);
 export function eventName(show, e) {
   const exec = show.executors.find((x) => x.id === e.exec);
   const name = exec?.name || `Executor ${e.exec}`;
   switch (e.do) {
-    case 'cue': return `${name}${(exec?.cues.length ?? 0) > 1 ? `, ${exec.cues[e.cue]?.name || `cue ${e.cue + 1}`}` : ''}`;
+    case 'cue': return `${name}${(exec?.cues.length ?? 0) > 1 ? `, ${exec.cues[e.cue]?.name || `cue ${e.cue + 1}`}` : ''}${e.level === undefined ? '' : ` at ${Math.round(e.level)} %`}`;
     case 'off': return `${name} off`;
+    case 'fader': {
+      const time = lengthOf(e);
+      return `${e.of ? FADERS_OF[e.of] : `${name} fader`} to ${Math.round(e.points.at(-1)[1])} %${time >= 0.05 ? ` in ${Math.round(time * 10) / 10} s` : ''}`;
+    }
     case 'flash': return `${name} ${e.swap ? 'swap' : 'flash'} ${e.down ? 'down' : 'up'}`;
     case 'preset': return `${show.presets.find((p) => p.id === e.of)?.name ?? 'Deleted preset'} ${e.on ? 'on' : 'off'}`;
+    case 'hold': {
+      const [group, ...more] = new Set((e.ids ?? []).map((id) => e.via?.[id]));
+      const who = (!more.length && show.groups.find((g) => g.id === group)?.name) || numbersText(e.ids ?? []);
+      const found = show.presets.find((p) => p.id === e.of);
+      return `${found?.name ?? 'Deleted preset'} ${e.on ? 'on' : 'away from'} ${who || (!e.on ? 'every fixture' : found && fixturesOf(found) ? 'its own fixtures' : 'no fixtures')}`;
+    }
     case 'blackout': return `Blackout ${e.on ? 'on' : 'off'}`;
     default: return `Tempo ${e.value}`;
   }
@@ -73,7 +87,9 @@ export function eventName(show, e) {
 const sorted = (events) => [...events].sort((a, b) => a.at - b.at || a.id - b.id);
 const isEvent = (e) => e && Number.isFinite(e.at) && e.at >= 0 && e.at < DAY && Object.hasOwn(EVENTS, e.do)
   && (!['cue', 'off', 'flash'].includes(e.do) || Number.isInteger(e.exec)) && (e.do !== 'cue' || Number.isInteger(e.cue))
-  && (e.do !== 'preset' || Number.isInteger(e.of)) && (e.do !== 'bpm' || Number.isFinite(e.value));
+  && (e.do !== 'fader' || isCurve(e)) && (e.level === undefined || (e.level >= 0 && e.level <= 100)) && (e.fade === undefined || e.fade >= 0)
+  && (!['preset', 'hold'].includes(e.do) || Number.isInteger(e.of)) && (e.ids === undefined || (Array.isArray(e.ids) && e.ids.every(Number.isInteger)))
+  && (e.via === undefined || (!!e.via && typeof e.via === 'object')) && (e.do !== 'bpm' || Number.isFinite(e.value));
 
 // What was saved, by any version, as a timeline that works
 export function readTimeline(saved) {
@@ -89,15 +105,16 @@ export function readTimeline(saved) {
 export function timecodeCommands({ state, remember }) {
   const line = () => state.show.timecode;
   return {
-    // Changes the one with this id, or adds one. A recording asks for one step back only, with `quiet`.
-    storeEvent({ id, quiet, ...event }) {
+    // Changes the one with this id, or adds one. A recording asks for one step back only, with `quiet`, and
+    // `over` lets a move take the place of older ones of the same fader.
+    storeEvent({ id, quiet, over, ...event }) {
       const before = line().events.find((e) => e.id === id);
       // null takes something out of it
       const next = Object.fromEntries(Object.entries({ ...before, ...event }).filter(([, value]) => value !== null));
       if (!isEvent(next)) return 'That is not a time or an action for the timeline';
       if (!quiet) remember();
       const others = line().events.filter((e) => e !== before);
-      line().events = sorted([...others, { ...next, id: before?.id ?? Math.max(0, ...others.map((e) => e.id)) + 1 }]);
+      line().events = sorted([...(over ? cutOut(others, next) : others), { ...next, id: before?.id ?? Math.max(0, ...others.map((e) => e.id)) + 1 }]);
     },
     removeEvents({ ids }) {
       remember();
@@ -139,7 +156,10 @@ export function toCsv(show) {
   const { rate, events } = show.timecode;
   const cell = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const lines = events.map((e) => {
-    const value = { cue: () => (show.executors.find((x) => x.id === e.exec)?.cues[e.cue]?.no ?? e.cue + 1), flash: () => (e.down ? (e.swap ? 'swap' : 'down') : 'up'), preset: () => (e.on ? 'on' : 'off'), blackout: () => (e.on ? 'on' : 'off'), bpm: () => e.value }[e.do]?.() ?? '';
+    const more = `${e.level === undefined ? '' : ` at ${e.level}`}${e.fade === undefined ? '' : ` in ${e.fade}`}`;
+    // "on 3 4g2": fixture 3, and 4 that came from group 2
+    const who = () => `${e.on ? 'on' : 'off'}${(e.ids ?? []).map((id) => ` ${id}${e.via?.[id] ? `g${e.via[id]}` : ''}`).join('')}`;
+    const value = { fader: () => toText(e.points), off: () => more.trim(), cue: () => `${show.executors.find((x) => x.id === e.exec)?.cues[e.cue]?.no ?? e.cue + 1}${more}`, flash: () => (e.down ? (e.swap ? 'swap' : 'down') : 'up'), preset: who, hold: who, blackout: () => (e.on ? 'on' : 'off'), bpm: () => e.value }[e.do]?.() ?? '';
     return [timeLabel(e.at, rate, true), e.do, e.exec ?? e.of ?? '', value, e.skip ? 'no' : 'yes', eventName(show, e)].map((v) => cell(String(v))).join(',');
   });
   return `${COLUMNS.join(',')}\n${lines.join('\n')}\n`;
@@ -155,12 +175,23 @@ export function fromCsv(show, text) {
     const [, time, rest] = /^"?(\d{1,2}(?:[:;]\d{1,2}){3})"?\s*[,;\t](.*)$/.exec(row) ?? [];
     const [what, no, value = '', on = ''] = (rest ?? '').split(/[,;\t]/).map((v) => v.trim().replace(/^"|"$/g, '').toLowerCase());
     const at = time ? readLabel(time, rate) : null;
+    // a cue can say " at 80", for its fader, and " in 0", for how long it takes
+    const said = (word) => { const m = new RegExp(`\\b${word} (\\d+(?:\\.\\d+)?)`).exec(value); return m ? Number(m[1]) : undefined; };
+    const extra = (keys) => Object.fromEntries(Object.entries(keys).map(([key, word]) => [key, said(word)]).filter(([, v]) => v !== undefined));
     const exec = show.executors.find((x) => x.id === Number(no));
+    const pool = () => {
+      const [way, ...who] = value.split(/\s+/);
+      const all = who.map((one) => one.split('g').map(Number));
+      const via = Object.fromEntries(all.filter(([, group]) => group));
+      return { of: show.presets.find((p) => p.id === Number(no))?.id, on: way !== 'off', ...(all.length ? { ids: all.map(([id]) => id) } : {}), ...(Object.keys(via).length ? { via } : {}) };
+    };
     const more = {
-      cue: () => ({ exec: exec?.id, cue: exec?.cues.findIndex((c) => String(c.no) === value) }),
-      off: () => ({ exec: exec?.id }),
+      cue: () => ({ exec: exec?.id, cue: exec?.cues.findIndex((c) => String(c.no) === value.split(' ')[0]), ...extra({ level: 'at', fade: 'in' }) }),
+      off: () => ({ exec: exec?.id, ...extra({ fade: 'in' }) }),
+      fader: () => ({ ...(Object.hasOwn(FADERS_OF, no) ? { of: no } : { exec: exec?.id }), points: fromText(value) }),
       flash: () => ({ exec: exec?.id, down: value !== 'up', ...(value === 'swap' ? { swap: true } : {}) }),
-      preset: () => ({ of: show.presets.find((p) => p.id === Number(no))?.id, on: value !== 'off' }),
+      preset: pool,
+      hold: pool,
       blackout: () => ({ on: value !== 'off' }),
       bpm: () => ({ value: Number(value || NaN) }),
     }[what]?.();
@@ -237,6 +268,10 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
   let told = '';
   let mtc = createMtc();
   const mine = new Set(); // what the timeline put on
+  const curves = new Map(); // fader -> { id, from, since }: what moves it now. `since` is for one that is tried out
+  const pressed = new Map(); // "fixture attribute" -> the link to a preset that was put there while recording
+  let tempo = null; // the event that the tempo was recorded in last
+  const moves = new Map(); // fader -> { at, points, last }: what a hand is recording
   const line = () => state.show.timecode;
   const outside = () => set.source === 'mtc' || set.source === 'ltc';
 
@@ -257,6 +292,8 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
 
   // ── Where it is ──
   function reset() {
+    settle();
+    curves.clear();
     clock = { at: 0, since: 0, running: false };
     lock = 'none';
     rate = null;
@@ -308,15 +345,46 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
   }
 
   // ── What happens ──
+  // Puts a fader somewhere and nothing else: what it starts or stops is on the timeline by itself
+  function moveTo({ exec, of }, value, command = of ? { master: 'master', speed: 'effectSpeed', size: 'effectSize' }[of] : 'fader') {
+    playing = true;
+    try { run(command, of ? { value } : { exec, value, still: true }); } finally { playing = false; }
+  }
+  function runCurves(now) {
+    if (!curves.size) return;
+    const at = position(now);
+    for (const [target, { id, from, since }] of [...curves]) {
+      const e = line().events.find((one) => one.id === id);
+      const t = since === undefined ? at - e?.at : now - since;
+      if (!e || e.do !== 'fader' || t < -NEAR || placeOf(state, e) === null) { curves.delete(target); continue; }
+      const value = Math.round(curveAt(e.points, Math.max(0, t), from) * 10) / 10;
+      if (value !== placeOf(state, e)) moveTo(e, value);
+      if (t >= lengthOf(e)) curves.delete(target);
+    }
+  }
+  const heldBy = ({ of, on, ids, via }) => ({ id: of, on: !!on, ids, via });
   function act(e, own = true) {
+    if (e.do === 'fader') {
+      const from = placeOf(state, e);
+      if (from === null || moves.has(faderTarget(e))) return;
+      curves.set(faderTarget(e), { id: e.id, from });
+      if (own) mine.add(targetOf(e));
+      return;
+    }
     const exec = engine.executor(e.exec);
     const cues = exec?.cues.length ?? 0;
     if (own) mine.add(targetOf(e));
+    if (e.do === 'cue' && e.cue < cues && e.level !== undefined) {
+      curves.delete(`fader ${e.exec}`);
+      if (exec.level !== e.level) moveTo(e, e.level, 'level');
+    }
+    const fade = e.fade === undefined ? {} : { fade: e.fade };
     const go = {
-      cue: () => e.cue < cues && run('goto', { exec: e.exec, cue: e.cue }),
-      off: () => run('off', { exec: e.exec }),
+      cue: () => e.cue < cues && run('goto', { exec: e.exec, cue: e.cue, ...fade }),
+      off: () => run('off', { exec: e.exec, ...fade }),
       flash: () => cues && run('flash', { exec: e.exec, down: !!e.down, swap: !!e.swap }),
-      preset: () => run('poolOn', { id: e.of, on: !!e.on, ids: e.ids }),
+      preset: () => run('poolOn', { id: e.of, on: !!e.on, ids: e.ids, via: e.via }),
+      hold: () => run('hold', { list: [heldBy(e)] }),
       blackout: () => run('blackout', { on: !!e.on }),
       bpm: () => run('bpm', { value: e.value }),
     }[e.do];
@@ -332,9 +400,15 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
     if (e.do === 'blackout') return state.blackout === !!e.on;
     return state.bpm === e.value;
   }
+  // Exactly these presets on fixtures, and no others
+  function letGo(events) {
+    playing = true;
+    try { run('hold', { list: events.map(heldBy), anew: true }); } finally { playing = false; }
+  }
   // Takes back what the timeline did
   function release(targets) {
     for (const target of targets) {
+      if (target === 'held' && Object.keys(state.played).length) letGo([]);
       const [what, no] = target.split(' ');
       const e = { exec: { do: 'off', exec: +no }, flash: { do: 'flash', exec: +no, down: false }, preset: { do: 'preset', of: +no, on: false }, blackout: { do: 'blackout', on: false } }[what];
       if (e && !isDone(e)) act(e);
@@ -344,9 +418,36 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
   // After a jump: everything as the last events before this place left it
   function catchUp(at) {
     const last = new Map();
-    for (const e of line().events) if (!e.skip && e.at <= at + 0.001) last.set(targetOf(e), e);
+    const faders = new Map(); // where each one stands here
+    curves.clear();
+    for (const e of line().events) {
+      if (e.skip || e.at > at + 0.001) continue;
+      if (e.do !== 'fader') {
+        last.set(targetOf(e), e);
+        if (e.do === 'cue' && e.level !== undefined) {
+          const other = ['speed', 'size'].includes(engine.executor(e.exec)?.fader); // this fader is for something else
+          faders.set(`${other ? 'level' : 'fader'} ${e.exec}`, { e: { exec: e.exec }, value: e.level, level: true });
+        }
+        continue;
+      }
+      const target = faderTarget(e);
+      const was = faders.get(target);
+      const from = !was ? placeOf(state, e) : was.e.points ? curveAt(was.e.points, e.at - was.e.at, was.from) : was.value;
+      faders.set(target, { e, from, value: curveAt(e.points, at - e.at, from) });
+      mine.add(target);
+    }
     release([...mine].filter((target) => !last.has(target)));
+    if (last.delete('held')) {
+      letGo(line().events.filter((e) => e.do === 'hold' && !e.skip && e.at <= at + 0.001));
+      mine.add('held');
+    }
     for (const e of sorted([...last.values()])) if (!isDone(e)) act(e); else mine.add(targetOf(e));
+    for (const [target, { e, from, value, level }] of faders) {
+      if (moves.has(target) || placeOf(state, e) === null) continue;
+      const to = Math.round(value * 10) / 10;
+      if (level ? engine.executor(e.exec).level !== to : placeOf(state, e) !== to) moveTo(e, to, level ? 'level' : undefined);
+      if (e.points && at - e.at < lengthOf(e)) curves.set(target, { id: e.id, from });
+    }
   }
   function play(now) {
     if (set.source === 'off' || lock === 'none' || lock === 'lost') return;
@@ -358,14 +459,72 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
     const jump = step < 0 || step >= STEP;
     before = at;
     if (!set.armed) return;
+    if (jump && line().jump === 'skip') curves.clear();
     if (jump && line().jump === 'skip' && !clock.running) { before -= 0.001; return; } // an event right here comes when it runs
     if (jump && line().jump === 'latest') return catchUp(at);
     for (const e of [...line().events]) if (!e.skip && e.at > from + 0.0005 && e.at <= at + 0.0005) act(e);
   }
 
   // ── Recording: what hands change goes on the timeline ──
-  const picture = () => JSON.parse(JSON.stringify({ running: state.running, toggles: state.toggles, blackout: state.blackout }));
-  function record(was, now) {
+  const picture = () => JSON.parse(JSON.stringify({ running: state.running, toggles: state.toggles, blackout: state.blackout, bpm: state.bpm, played: state.played, held: state.blind ? state.aside : state.programmer }));
+  const REST = 1; // seconds without a move, and it is over
+  function draw(command, args, now) {
+    const move = moveOf(command, args);
+    if (!move) return;
+    const { value, ...which } = move;
+    if (placeOf(state, which) === null) return;
+    const target = faderTarget(which);
+    const at = position(now);
+    const last = moves.get(target);
+    if (last && (at < last.at + last.points.at(-1)[0] || at - last.at - last.points.at(-1)[0] > REST)) settle(target);
+    if (!moves.has(target)) moves.set(target, { ...which, at: Math.round(at * 1000) / 1000, points: [] });
+    const mine_ = moves.get(target);
+    mine_.last = now;
+    addPoint(mine_.points, Math.max(0, at - mine_.at), value);
+  }
+  // Moves that are over go on the timeline: this one, those that rest at this time, or all
+  function settle(which, now) {
+    for (const [target, { last, ...move }] of [...moves]) {
+      if (which !== undefined && which !== target) continue;
+      if (now !== undefined && now - last < REST) continue;
+      moves.delete(target);
+      playing = true;
+      try { run('storeEvent', { do: 'fader', ...move, points: thin(move.points), over: true, quiet: recorded++ > 0 }); } finally { playing = false; }
+      mine.add(target);
+    }
+  }
+  // Presets that a hand put on fixtures, or took away. Values without a preset are not recorded, so one that
+  // was turned a little afterwards stays on the timeline as the preset, until the hand lets go of it.
+  function recordPresets(was, is) {
+    const on = new Map();
+    const off = new Map();
+    const add = (map, of, id, entry) => map.set(of, (map.get(of) ?? new Map()).set(id, entry));
+    const where = ({ g, ...entry }) => JSON.stringify(entry);
+    for (const [id, entries] of Object.entries(is)) {
+      for (const [attr, entry] of Object.entries(entries)) {
+        if (!entry?.p || (was[id]?.[attr] && where(was[id][attr]) === where(entry))) continue;
+        pressed.set(`${id} ${attr}`, entry);
+        // an effect knows the place of the fixture in its row
+        if (!on.get(entry.p)?.has(+id) || entry.i !== undefined) add(on, entry.p, +id, entry);
+      }
+    }
+    const gone = [...pressed].filter(([key]) => !is[key.split(' ')[0]]?.[key.split(' ')[1]]);
+    for (const [key] of gone) pressed.delete(key);
+    for (const [key, entry] of gone) {
+      const id = key.split(' ')[0];
+      if (![...pressed].some(([other, { p }]) => p === entry.p && other.startsWith(`${id} `))) add(off, entry.p, +id, entry);
+    }
+    return [[off, false], [on, true]].flatMap(([map, way]) => [...map].map(([of, who]) => {
+      const row = [...who].sort((a, b) => (a[1].i ?? 0) - (b[1].i ?? 0));
+      const via = Object.fromEntries(row.filter(([, entry]) => entry.g).map(([id, entry]) => [id, entry.g]));
+      return { do: 'hold', of, on: way, ids: row.map(([id]) => id), ...(Object.keys(via).length ? { via } : {}) };
+    }));
+  }
+  function record({ was, command, args }, now) {
+    draw(command, args, now);
+    // A fader that leaves zero starts its executor at once, and one that comes down to zero stops it
+    const byFader = moveOf(command, args) ? { fade: 0 } : null;
+    const levelOf = (exec) => { const x = engine.executor(exec); return x && !byFader ? { level: Math.round(x.level * 10) / 10 } : {}; };
     const at = Math.round(position(now) * 1000) / 1000;
     const is = picture();
     const found = [];
@@ -373,16 +532,27 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
       const [a, b] = [was.running[id], is.running[id]];
       const exec = Number(id);
       if (!!a?.flash !== !!b?.flash) found.push({ do: 'flash', exec, down: !!b?.flash, ...(b?.swap ? { swap: true } : {}) });
-      else if (isOn(b) && (!isOn(a) || a.cue !== b.cue || a.start !== b.start)) found.push({ do: 'cue', exec, cue: b.cue });
-      else if (isOn(a) && !isOn(b)) found.push({ do: 'off', exec });
+      else if (isOn(b) && (!isOn(a) || a.cue !== b.cue || a.start !== b.start)) found.push({ do: 'cue', exec, cue: b.cue, ...(isOn(a) ? {} : levelOf(exec)), ...byFader });
+      else if (isOn(a) && !isOn(b)) found.push({ do: 'off', exec, ...byFader });
     }
     for (const id of new Set([...Object.keys(was.toggles), ...Object.keys(is.toggles)])) {
-      if (isOn(was.toggles[id]) !== isOn(is.toggles[id])) found.push({ do: 'preset', of: Number(id), on: isOn(is.toggles[id]), ...(isOn(is.toggles[id]) ? { ids: is.toggles[id].ids } : {}) });
+      if (isOn(was.toggles[id]) !== isOn(is.toggles[id])) found.push({ do: 'preset', of: Number(id), on: isOn(is.toggles[id]), ...(isOn(is.toggles[id]) ? { ids: is.toggles[id].ids, ...(Object.keys(is.toggles[id].via ?? {}).length ? { via: is.toggles[id].via } : {}) } : {}) });
     }
+    // what the timeline had put on, and a hand took away
+    if (Object.keys(was.played).length && !Object.keys(is.played).length) {
+      for (const of of new Set(Object.values(was.played).flatMap((entries) => Object.values(entries).map((entry) => entry?.p)).filter(Boolean))) found.push({ do: 'hold', of, on: false });
+    }
+    found.push(...recordPresets(was.held, is.held));
+    // Taps come close together and are one change
+    if (was.bpm !== is.bpm) found.push({ do: 'bpm', value: is.bpm });
     if (was.blackout !== is.blackout) found.push({ do: 'blackout', on: is.blackout });
     for (const event of found) {
       playing = true;
-      try { run('storeEvent', { ...event, at, quiet: recorded++ > 0 }); } finally { playing = false; }
+      const same = event.do === 'bpm' && line().events.find((e) => e.id === tempo && e.do === 'bpm' && at >= e.at && at - e.at < 3);
+      try {
+        run('storeEvent', { ...event, ...(same ? { id: same.id } : { at }), quiet: recorded++ > 0 });
+        if (event.do === 'bpm' && !same) tempo = Math.max(...line().events.map((e) => e.id));
+      } finally { playing = false; }
       mine.add(targetOf(event));
     }
     // it was just done by hand, so it doesn't have to happen again
@@ -406,12 +576,16 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
     },
     arm({ on }, now) {
       set = { ...set, armed: !!on };
+      curves.clear();
       before = clock.running ? null : position(now); // standing still, it waits for the clock
       keep();
     },
     record({ on }) {
+      settle();
       recording = !!on && set.source !== 'off' && !state.locked;
       recorded = 0;
+      pressed.clear();
+      tempo = null;
     },
     // its own clock
     play(_, now) {
@@ -422,17 +596,20 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
     },
     pause(_, now) {
       if (set.source !== 'own') return;
+      settle();
       clock = { at: place(now), since: now, running: false };
       lock = 'still';
     },
     to({ at }, now) {
       if (set.source !== 'own' || !Number.isFinite(at)) return;
+      settle();
       clock = { ...clock, at: Math.min(DAY - 1, Math.max(0, at - line().offset)), since: now };
       before = null;
     },
-    test({ id }) {
+    test({ id }, now) {
       const e = line().events.find((one) => one.id === id);
       if (e) act(e);
+      if (e?.do === 'fader' && curves.has(faderTarget(e))) curves.get(faderTarget(e)).since = now;
     },
     look(_, now) {
       looking = now + 5;
@@ -469,7 +646,9 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
     },
     frame(now) {
       silence(now);
+      if (moves.size) settle(undefined, clock.running ? now : undefined);
       play(now);
+      runCurves(now);
       if (set.source === 'own' && clock.running && place(now) >= DAY) asks.pause({}, now);
     },
     idle(now) {
@@ -477,10 +656,21 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
       news(clock.running);
     },
     // Around every command, to record what it changed. `before()` gives what `after` needs, or null.
-    before: () => {
+    before(command, args) {
+      if (playing) return null;
+      if (command === 'lock' && moves.size) settle();
       if (state.locked) recording = false;
-      return recording && clock.running && !playing ? picture() : null;
+      if (command === 'openShow') { // what is on it now belongs to another show
+        settle();
+        recording = false;
+        curves.clear();
+        mine.clear();
+      }
+      // A hand takes the fader over, until the next move on the timeline
+      const move = moveOf(command, args);
+      if (move) curves.delete(faderTarget(move));
+      return recording && clock.running ? { was: picture(), command, args } : null;
     },
-    after(was, now) { if (was) record(was, now); },
+    after(seen, now) { if (seen) record(seen, now); },
   };
 }

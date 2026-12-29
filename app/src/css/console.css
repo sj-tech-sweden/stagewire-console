@@ -441,6 +441,15 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
 .patch__table .is-next small, .patch__table .is-skipped small { display: inline-block; margin-left: 12px; }
 .patch__table .is-next td:first-child { box-shadow: inset 3px 0 var(--ec-accent); }
 .tc__at { display: grid; align-items: center; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; }
+.curve { display: grid; gap: 8px; }
+.curve svg { width: 100%; background: var(--ec-surface-sunken, transparent); border: 1px solid var(--ec-border); border-radius: var(--ec-radius-sm); }
+.curve__lines { stroke: var(--ec-border); }
+.curve__line { fill: none; stroke: var(--ec-accent); stroke-width: 2; }
+.curve__open { stroke: var(--ec-accent); stroke-dasharray: 4 4; }
+.curve circle { fill: var(--ec-accent); }
+.curve ol { display: grid; overflow-y: auto; gap: 8px; max-height: 260px; margin: 0; padding: 0; list-style: none; }
+.curve li { display: grid; align-items: center; gap: 8px; grid-template-columns: 1fr 1fr auto; }
+.curve .q-btn { justify-self: start; }
 .tc__level { overflow: hidden; height: 8px; background: var(--ec-border); border-radius: 4px; }
 .tc__level i { display: block; height: 100%; background: var(--ec-accent); }
 .chip-time { font-variant-numeric: tabular-nums; }

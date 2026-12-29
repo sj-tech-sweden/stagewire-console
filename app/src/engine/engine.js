@@ -28,6 +28,7 @@ const BESIDE = { uv: 0, wheel: AUTO };
 const BRIGHT = { dim: 100, strobe: 0, r: 255, g: 255, b: 255, ...BESIDE, gobo: 0 };
 const BUSY = 'One of its cues is being changed';
 const BLIND = 'blind '; // in front of the values that are on their way in blind
+const LINE = 'line '; // and of those that the timeline puts on
 const DIMMED = 20; // percent, for lowlight
 const RANK = 1e6; // between priorities, more than there are ever starts
 const SWAPPED = 1e9; // a swap goes over everything for as long as it is held
@@ -41,6 +42,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     programmer: {}, // fixture id -> attribute -> entry
     running: {}, // executor id -> { cue, prev, start, fade, order, off, flash }
     toggles: {}, // preset id -> { ids, via, start, fade, order, off }: buttons in the pools that are on
+    played: {}, // values that the timeline put on, under the programmer. They are always links to presets
     master: 100,
     blackout: false,
     bpm: 120,
@@ -238,7 +240,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
     // The programmer goes over everything. In blind there are two: the one on the lights and the one that is not
     const before = preview ? tracked(executor(preview.exec), preview.cue - 1) : raw.aside;
-    const held = !raw.blind ? [[raw.programmer, 'programmer', '']] : [[before, 'cue', ''], ...(live ? [] : [[raw.programmer, 'programmer', BLIND]])];
+    const held = [...(preview ? [] : [[raw.played, 'cue', LINE]]), ...(!raw.blind ? [[raw.programmer, 'programmer', '']] : [[before, 'cue', ''], ...(live ? [] : [[raw.programmer, 'programmer', BLIND]])])];
     for (const [values, from, key] of held) {
       for (const [id, entries] of Object.entries(values)) {
         if (!out[id]) continue;
@@ -465,6 +467,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       for (const id of Object.keys(state.running)) delete state.running[id];
       state.show = next;
       state.toggles = {};
+      state.played = {};
       state.selection = [];
       state.via = {};
       state.programmer = {};
@@ -620,15 +623,47 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       toggle(found, true, ids, fixturesOf(found) ? {} : state.via);
     },
     // On or off, whatever its button does: the timeline and a controller that knows what it wants
-    poolOn({ id, on, ids }) {
+    poolOn({ id, on, ids, via }) {
       const found = preset(id);
       if (!found) return;
       const run = state.toggles[id];
       if (on === (!!run && !run.off)) return;
       const which = (fixturesOf(found) ?? ids ?? []).filter(fixture);
       if (!on) toggle(found, false);
-      else if (which.length) toggle(found, true, which);
+      else if (which.length) toggle(found, true, which, fixturesOf(found) ? {} : via);
       else return `"${found.name}" has no fixtures`;
+    },
+    // Presets that the timeline puts on fixtures or takes away again: a list of { id, on, ids, via }, where no
+    // `ids` is every fixture. `anew` begins with nothing, for after a jump.
+    hold({ list, anew }) {
+      const was = state.played;
+      const next = anew ? {} : clone(was);
+      const { out } = output();
+      for (const { id, on, ids, via = {} } of list) {
+        const found = preset(id);
+        if (on && found) {
+          const own = fixturesOf(found);
+          const links = linksTo(found, own ?? ids ?? []);
+          for (const [fid, entries] of Object.entries(own ? links : fromGroups(links, via))) next[fid] = { ...next[fid], ...entries };
+        } else if (!on) {
+          for (const fid of ids ?? Object.keys(next)) {
+            const left = Object.entries(next[fid] ?? {}).filter(([, entry]) => entry?.p !== id);
+            if (left.length) next[fid] = Object.fromEntries(left);
+            else delete next[fid];
+          }
+        }
+      }
+      state.played = next;
+      for (const key of Object.keys(moves)) if (key.startsWith(LINE) && !next[key.split(' ')[1]]?.[key.split(' ')[2]]) delete moves[key];
+      for (const [fid, entries] of Object.entries(next)) {
+        for (const [attr, entry] of Object.entries(entries)) {
+          if (JSON.stringify(was[fid]?.[attr]) === JSON.stringify(entry)) continue;
+          const key = `${LINE}${fid} ${attr}`;
+          const fade = fadeOf(typeOf(attr), preset(entry.p));
+          if (fade > 0 && out[fid]) moves[key] = { from: out[fid].base[attr], start: now(), fade };
+          else delete moves[key];
+        }
+      }
     },
     togglesOff({ type } = {}) {
       for (const id of Object.keys(state.toggles)) if (!type || preset(+id)?.type === type) toggle(preset(+id), false);
@@ -684,13 +719,13 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     effectSpeed({ value }) { state.speed = clamp(value, 0, 100); },
     effectSize({ value }) { state.size = clamp(value, 0, 100); },
 
-    // First press lets go of the selection, the next one of the values.
+    // First press lets go of the selection, the next one of the values, and then of what the timeline put on.
     clear() {
       if (state.selection.length) Object.assign(state, { selection: [], via: {} });
       else if (Object.keys(state.programmer).length) {
         remember();
         state.programmer = {};
-      }
+      } else commands.hold({ list: [], anew: true });
     },
 
     // Takes values out of the programmer: one attribute, one kind or all, of the selected fixtures, or of
@@ -760,7 +795,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         tap: () => commands.tap(),
       }[what]?.();
     },
-    fader({ exec, value }) {
+    fader({ exec, value, still }) {
       const x = executor(exec);
       const kind = kindOfExec(x);
       const now_ = state.show.fades[x.of === 'all' ? 'colour' : x.of];
@@ -768,7 +803,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       else if (kind === 'speed') commands.effectSpeed({ value });
       else if (kind === 'size') commands.effectSize({ value });
       else if (x.fader === 'speed' || x.fader === 'size') x[x.fader] = clamp(value, 0, 100);
-      else commands.level({ exec, value });
+      else commands.level({ exec, value, still });
     },
     // { kind, of, fader, buttons, name, stays, yields, priority, brightest, locked }
     setExec({ exec, ...changes }) {
@@ -788,11 +823,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if ('fader' in changes) for (const key of ['speed', 'size']) if (x.fader !== key) delete x[key];
     },
 
-    goto({ exec, cue }) { start(exec, cue); },
+    goto({ exec, cue, fade }) { start(exec, cue, fade); },
     off({ exec, fade }) { stop(exec, fade); },
     allOff() {
       for (const id of Object.keys(state.running)) stop(+id, 1);
       commands.togglesOff();
+      commands.hold({ list: [], anew: true });
     },
 
     // A swap is a flash that also takes the light off everything else.
@@ -810,12 +846,14 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       }
     },
 
-    // A fader that leaves zero starts its executor, and one that reaches zero stops it.
-    level({ exec, value }) {
+    // A fader that leaves zero starts its executor, and one that reaches zero stops it, unless it is only to
+    // stand somewhere: `still`.
+    level({ exec, value, still }) {
       const found = executor(exec);
       if (!found?.cues.length) return;
       const before = found.level;
       found.level = clamp(value, 0, 100);
+      if (still) return;
       const run = state.running[exec];
       if (before === 0 && found.level > 0 && (!run || run.off)) start(exec, 0, 0);
       if (found.level === 0 && run && !run.off) stop(exec, 0);
@@ -1015,7 +1053,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
   // Cues and the programmer that used a preset keep its values when it is deleted.
   function keepValuesOf(id) {
-    const maps = [state.programmer, state.aside, ...state.show.presets.filter((p) => p.type === 'look' && p.id !== id).map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values))];
+    const maps = [state.programmer, state.aside, state.played, ...state.show.presets.filter((p) => p.type === 'look' && p.id !== id).map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values))];
     for (const map of maps) {
       for (const [fid, entries] of Object.entries(map)) {
         for (const [attr, entry] of Object.entries(entries)) {

@@ -15,7 +15,7 @@ if (!hosted) {
   const alone = engine.run;
   local = createTimecode({ sound: () => ({}) }, '', { engine, run: (command, args) => engine.run(command, args), tell: (message) => { timecode.value = message; } });
   engine.run = (command, args) => {
-    const was = local.before();
+    const was = local.before(command, args);
     const problem = alone(command, args);
     local.after(was, now());
     return problem;
