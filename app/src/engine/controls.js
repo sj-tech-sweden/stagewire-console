@@ -5,6 +5,8 @@ import { MOST_BUTTONS } from './desk.js';
 import { KEYS_ON_PAGE } from './engine.js';
 import { ATTRS, TYPES } from './rig.js';
 
+export const MOST_WINDOWS = 9;
+
 // `with` is what has to be picked too. A `place` can stand on a fader or be turned with a knob.
 export const ACTIONS = {
   fader: { name: 'Executor fader', place: true, with: 'strip' },
@@ -16,6 +18,7 @@ export const ACTIONS = {
   size: { name: 'Size of all effects', place: true },
   group: { name: 'Select a group', with: 'group' },
   preset: { name: 'Preset, look, effect or fade', with: 'preset' },
+  layout: { name: 'Show a layout on the screen', with: 'layout' },
   pageBack: { name: 'Page back' },
   pageNext: { name: 'Page forward' },
   tap: { name: 'Tap tempo' },
@@ -112,6 +115,7 @@ export function actionName(show, action) {
   if (more === 'strip') return `Fader ${action.strip + 1} on the page`;
   if (more === 'key') return `Executor ${action.no} of the buttons on the page`;
   if (more === 'button') return `Button ${action.button + 1} of fader ${action.strip + 1}`;
+  if (more === 'layout') return `Layout ${action.no}${action.window > 1 ? ` in window ${action.window}` : ''}`;
   if (more === 'attr') return ATTRS[action.attr].name;
   if (more === 'group') return `Group ${action.no}${named(show.groups.find((g) => g.id === action.no))}`;
   if (more === 'preset') return `${TYPES.find((t) => t.id === action.type).name} ${action.no}${named(presetOf(show, action))}`;
@@ -133,6 +137,7 @@ export function isAction(key, action) {
     button: () => whole(action.strip, 0, 7) && whole(action.button, 0, MOST_BUTTONS - 1),
     key: () => whole(action.no, 1, KEYS_ON_PAGE),
     attr: () => Object.hasOwn(ATTRS, action.attr),
+    layout: () => whole(action.no, 1, 99) && whole(action.window, 1, MOST_WINDOWS),
     group: () => whole(action.no, 1, 9999),
     preset: () => TYPES.some((t) => t.id === action.type) && whole(action.no, 1, 9999),
   }[what.with]?.() ?? true;

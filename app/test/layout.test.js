@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { moveLine, readLayouts, removeWindow, splitWindow, standardLayouts, swapWindows, windows } from '../src/layout.js';
+import { mergeLayouts, moveLine, readLayouts, removeWindow, splitWindow, standardLayouts, swapWindows, windows } from '../src/layout.js';
 
 const kinds = (layout) => [...windows(layout.root)].map((w) => w.kind);
 const sizes = (node) => node.children.map((c) => Math.round(c.size));
@@ -41,4 +41,13 @@ test('saved layouts are checked before use', () => {
   assert.equal(readLayouts(JSON.stringify(list)).length, list.length - 1);
   assert.equal(readLayouts('nonsense'), null);
   assert.equal(readLayouts(null), null);
+});
+
+test('two windows can change the list without losing what the other one did', () => {
+  const list = standardLayouts();
+  const mine = { ...list[0], name: 'Mine' };
+  const theirs = [...list, { ...list[1], id: 'new', name: 'Theirs' }];
+  assert.deepEqual(mergeLayouts(theirs, mine).map((l) => l.name), ['Mine', ...theirs.slice(1).map((l) => l.name)]);
+  // and one that is new here, or that they deleted, stays
+  assert.equal(mergeLayouts(list, theirs.at(-1)).at(-1).name, 'Theirs');
 });
