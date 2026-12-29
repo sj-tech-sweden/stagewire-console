@@ -6,14 +6,14 @@ import { demoShow } from '../src/engine/demo.js';
 import { canPlay, emptyShow } from '../src/engine/show.js';
 import { digestOf } from '../src/engine/digest.js';
 
-function setup(saved = '', before = '') {
+function setup(saved = '', before = '', unsaved = () => false) {
   const got = {};
   const files = [];
   const host = createHost({
     send: (screen, text) => (got[screen] ??= []).push(JSON.parse(text)),
     save: (text) => files.push(text),
     midiPorts: () => '[]',
-    lights: (set) => JSON.stringify(set ? JSON.parse(set) : { protocol: 'off' }),
+    lights: (set) => JSON.stringify(set ? JSON.parse(set) : { protocol: 'off', unsaved: unsaved() }),
   }, saved, 10, '', '', '', '', '', before);
   const say = (screen, message, at = 11) => host.message(screen, JSON.stringify(message), at);
   const of = (screen, type) => got[screen].filter((m) => m.type === type);
@@ -38,6 +38,26 @@ test('a screen gets the show, and others see what it does', () => {
   host.closed(2);
   say(1, { type: 'command', n: 4, command: 'clear' });
   assert.equal(of(2, 'command').length, 1);
+});
+
+test('a show that can not be saved is said once, and tried again', () => {
+  let unsaved = false;
+  const { host, files, say, of } = setup('', '', () => unsaved);
+  host.opened(1);
+  say(1, { type: 'command', n: 1, command: 'master', args: { value: 40 } });
+  host.idle(13);
+  assert.equal(files.length, 1);
+  unsaved = true;
+  for (const at of [14, 15, 16]) host.idle(at);
+  assert.equal(of(1, 'say').length, 1);
+  assert.match(of(1, 'say')[0].text, /can't be saved/);
+  assert.equal(of(1, 'lights').at(-1).unsaved, true);
+  assert.equal(files.length, 1);
+  host.idle(24);
+  assert.equal(files.length, 2);
+  unsaved = false;
+  for (const at of [25, 40]) host.idle(at);
+  assert.equal(files.length, 2);
 });
 
 test('two engines agree after the same commands, and undo comes as a whole', () => {

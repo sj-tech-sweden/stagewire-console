@@ -738,6 +738,25 @@ const choose = async (page, field, option) => {
     assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'show.before.json'), 'utf8')).name, 'Friday');
   }
   console.log('PASS  a damaged show makes place for the one of the start before');
+  // When the show can't be written it says so, and it is saved as soon as that works again
+  fs.writeFileSync(showFile, JSON.stringify(good));
+  const full = await restarted();
+  const unsaved = async () => (await fetch(`http://127.0.0.1:${PORT}/unsaved`, { headers: { 'x-console': '1' } })).text();
+  assert.equal(await unsaved(), 'no');
+  await type(full, '1 at 40');
+  await until(() => fs.readFileSync(showFile, 'utf8').length > 1000, true);
+  await wait(2500);
+  fs.rmSync(showFile);
+  fs.mkdirSync(path.join(showFile, 'in the way'), { recursive: true }); // no file can take the place of a folder
+  await type(full, '1 at 50');
+  await full.getByText("The show can't be saved.").waitFor();
+  await full.getByText('Show not saved').waitFor();
+  assert.equal(await unsaved(), 'yes');
+  assert.equal((await fetch(`http://127.0.0.1:${PORT}/unsaved`)).status, 404);
+  fs.rmSync(showFile, { recursive: true });
+  await full.getByText('Show not saved').waitFor({ state: 'detached', timeout: 20000 });
+  assert.equal(JSON.parse(fs.readFileSync(showFile, 'utf8')).name, 'Friday');
+  console.log("PASS  it says when the show can't be saved, and tries again");
   await browser.close();
 
   // It only stops for our own app

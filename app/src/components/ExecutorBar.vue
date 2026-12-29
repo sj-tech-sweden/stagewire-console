@@ -22,7 +22,7 @@
               v-for="(b, i) in x.buttons" :key="i" type="button" class="key" :class="[`key--${b.id}`, { 'is-down': x.down === b.id }]"
               :disabled="b.id === 'none' || (b.id === 'off' && !x.on)" :aria-label="`${b.name} ${x.name}`" :title="b.name"
               @click="b.hold || run('press', { exec: x.id, button: i })"
-              @pointerdown="b.hold && hold($event, x.id, i)" @pointerup="letGo" @pointercancel="letGo" @contextmenu.prevent
+              @pointerdown="b.hold && hold($event, x.id, i)" @contextmenu.prevent
               @keydown.space="b.hold && !$event.repeat && run('press', { exec: x.id, button: i })" @keyup.space="b.hold && run('press', { exec: x.id, button: i, down: false })"
             ><q-icon v-if="b.icon" :name="b.icon" size="22px" /></button>
           </div>
@@ -49,7 +49,7 @@
 
 <script setup>
 import { level, now } from '../link.js';
-import { computed } from 'vue';
+import { computed, onBeforeUnmount } from 'vue';
 import VFader from './VFader.vue';
 import { PAGE_SIZE, pagesOf } from '../engine/engine.js';
 import { BUTTONS, buttonsOf, execName, FADERS, faderOf, signsOf } from '../engine/desk.js';
@@ -88,15 +88,23 @@ const only = computed(() => level.value === 'playback');
 const tapHead = (x) => only.value || tapExec(state.show.executors.find((e) => e.id === x.id));
 
 // Buttons that work for as long as they are pressed
-let held = null;
+const held = new Map(); // which finger holds what
 function hold(event, exec, button) {
   if (event.button) return;
   event.currentTarget.setPointerCapture(event.pointerId);
-  held = { exec, button };
-  run('press', held);
+  held.set(event.pointerId, { exec, button });
+  run('press', { exec, button });
 }
-function letGo() {
-  if (held) run('press', { ...held, down: false });
-  held = null;
+function letGo({ pointerId }) {
+  const what = held.get(pointerId);
+  held.delete(pointerId);
+  if (what) run('press', { ...what, down: false });
 }
+// Heard by the whole window, because the button is gone when somebody turns the page meanwhile
+const ENDS = ['pointerup', 'pointercancel'];
+for (const end of ENDS) window.addEventListener(end, letGo);
+onBeforeUnmount(() => {
+  for (const end of ENDS) window.removeEventListener(end, letGo);
+  for (const pointerId of [...held.keys()]) letGo({ pointerId });
+});
 </script>

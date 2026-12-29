@@ -74,6 +74,24 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.match(await strip.innerText(), /Red spots/);
     await shot('4-faders');
 
+    // two fingers on two flash buttons: each one lets go of its own, also when the first one goes first
+    if (name === 'tablet') {
+      const flashes = page.locator('.exec__keys .key--flash');
+      const finger = async (id) => { const b = await flashes.nth(id).boundingBox(); return { id, x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+      await flashes.nth(0).scrollIntoViewIfNeeded();
+      const [one, two] = [await finger(0), await finger(1)];
+      const downs = async (want) => { await page.waitForTimeout(150); assert.equal(await page.locator('.exec__keys .is-down').count(), want); };
+      const touch = await context.newCDPSession(page);
+      const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await send('touchStart', [one]);
+      await send('touchStart', [one, two]);
+      await downs(2);
+      await send('touchEnd', [two]);
+      await downs(1);
+      await send('touchEnd', []);
+      await downs(0);
+    }
+
     // one kind of value is let go of, the others stay
     await page.locator('#command-line').fill('1 at 35');
     await page.locator('#command-line').press('Enter');

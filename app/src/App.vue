@@ -6,6 +6,7 @@
         <ec-status-chip class="chip-show" :label="state.show.name" tone="info" />
         <button type="button" class="chip-lights" aria-haspopup="dialog" @click="lightsOpen = true"><ec-status-chip :label="lightsText.label" :tone="lightsText.tone" /></button>
       </template>
+      <button v-if="unsaved" type="button" class="chip-lights" title="The show can't be saved on this computer. Tap to keep it in a file" @click="saveFile"><ec-status-chip label="Show not saved" tone="danger" /></button>
       <button v-if="wide && state.highlight" type="button" class="chip-lights" title="Turn highlight off" @click="run('highlight', { on: false })"><ec-status-chip label="Highlight on" tone="warning" /></button>
       <button v-if="wide && parkedCount" type="button" class="chip-lights" aria-haspopup="dialog" title="Parked fixtures don't follow the console" @click="parkOpen = true"><ec-status-chip :label="`${parkedCount} parked`" tone="warning" /></button>
       <button v-if="news && !first" type="button" class="chip-lights" aria-haspopup="dialog" @click="stagewireOpen = true"><ec-status-chip label="Rig changed in StageWire" tone="warning" /></button>
@@ -157,6 +158,7 @@ const lightsText = computed(() => {
 const only = computed(() => level.value === 'playback');
 // Only on another device, where a lost connection is an ordinary thing
 const cutOff = computed(() => outside && link.value === 'lost');
+const unsaved = computed(() => link.value === 'on' && !!lights.value?.unsaved);
 const disconnect = () => confirmDelete(door.value.name, forget, 'It needs a new code to come back.');
 const theme = ref('dark');
 function setTheme(mode) {

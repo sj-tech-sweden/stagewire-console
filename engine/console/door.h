@@ -17,6 +17,7 @@ class Door : public QObject
 public:
     std::function<void(QWebSocket *, bool outside)> arrived;
     std::function<void()> quit; // without it nobody can ask
+    std::function<bool()> unsaved; // whether the show could not be written, for who is about to quit
 
     Door(QObject *parent, const QByteArray &page, const QList<QByteArray> &hosts, bool outside)
         : QObject(parent), m_page(page), m_hosts(hosts), m_outside(outside), m_sockets("StageWire Console", QWebSocketServer::NonSecureMode)
@@ -100,6 +101,12 @@ private:
                 socket->write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
                 socket->disconnectFromHost();
                 quit();
+                return;
+            }
+            if (ours && known && unsaved && request.startsWith("GET /unsaved "))
+            {
+                socket->write(unsaved() ? "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nyes" : "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno");
+                socket->disconnectFromHost();
                 return;
             }
             const bool found = known && (request.startsWith("GET / ") || request.startsWith("GET /?"));

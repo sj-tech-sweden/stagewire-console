@@ -139,9 +139,15 @@ function openWindow(no, { bounds, maximized, full }) {
   window.loadURL(no > 1 ? `${address}#window=${no}` : address);
 }
 
-function askToQuit() {
+let asking = false;
+async function askToQuit() {
+  if (asking) return;
+  asking = true;
+  const lost = await fetch(`${address}unsaved`, { headers: { 'x-console': '1' }, signal: AbortSignal.timeout(1000) }).then(async (r) => r.ok && (await r.text()) === 'yes', () => false);
+  asking = false;
+  if (quitting) return;
   const choice = dialog.showMessageBoxSync(ours(), {
-    type: 'question', message: 'Quit StageWire Console?', detail: 'It stops sending to the lights. The show is saved.', buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1,
+    type: 'question', message: 'Quit StageWire Console?', detail: `It stops sending to the lights. ${lost ? "The show can't be saved, so the last changes will be gone. Cancel, and keep it with Save to a file." : 'The show is saved.'}`, buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1,
   });
   if (choice === 0) quit();
 }

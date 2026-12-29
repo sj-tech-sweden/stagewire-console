@@ -545,7 +545,7 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
     }
     // what the timeline had put on, and a hand took away
     if (Object.keys(was.played).length && !Object.keys(is.played).length) {
-      for (const of of new Set(Object.values(was.played).flatMap((entries) => Object.values(entries).map((entry) => entry?.p)).filter(Boolean))) found.push({ do: 'hold', of, on: false });
+      for (const of of new Set(Object.values(was.played).flatMap((entries) => Object.values(entries).map((entry) => entry?.p ?? entry?.of)).filter(Boolean))) found.push({ do: 'hold', of, on: false });
     }
     found.push(...recordPresets(was.held, is.held));
     // Taps come close together and are one change
