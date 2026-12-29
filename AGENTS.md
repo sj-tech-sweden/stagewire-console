@@ -68,5 +68,6 @@
 - **QLC+, RtMidi and miniaudio stay unmodified** and pinned to one commit in `engine/test.py`. Renovate moves them.
 - **Commit messages** start with `feat:`, `fix:`, `docs:`, `ci:` and so on. release-please makes the version and the
   changelog from them, so they say what a person using the console notices.
+- **The guides** for users are in `docs/`. A change that a user sees goes in its guide too, and `node docs/make-screenshots.cjs` retakes the pictures.
 - After a change in `app/`: `npm test`, `npm run build`, then `node test/screen.cjs`.
 - After a change in `engine/`: `python3 engine/test.py`, and `engine/console/test.cjs` for the program.
