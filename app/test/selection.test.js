@@ -184,3 +184,20 @@ test('two engines agree, and it all works in a locked show', () => {
     assert.equal(digestOf(other.state), digestOf(state), command);
   }
 });
+
+test('something that is not a number changes nothing', () => {
+  const { run, state } = setup();
+  run('select', { ids: [101, 102, 103], mode: 'only' });
+  for (const how of ['', 'end']) {
+    run('fan', { how });
+    const before = digestOf(state);
+    for (const attr of ['dim', 'gobo']) {
+      for (const value of [undefined, 'x', {}]) {
+        assert.throws(() => run('nudge', { attr, by: value }), /not a number/);
+        assert.throws(() => run('spread', { attr, from: 10, to: value }), /not a number/);
+      }
+    }
+    assert.match(run('part', { split: 1.5 }), /Select more/);
+    assert.equal(digestOf(state), before);
+  }
+});
