@@ -467,6 +467,21 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.equal(qlc.suggestedFilename(), 'Own-Old-par.qxf');
     const qxf = await qlc.path();
     await press(dialog.getByRole('button', { name: 'Paste a list' }));
+    // the tables of two modes: it says what it found, and nothing is taken yet
+    const table = (count, lines) => `Par ${count} Channel - DMX Values & Functions\nChannel Value Function\n${lines}\n`;
+    await dialog.getByLabel('Channels from the manual').fill(table(4, '1 RED\n0 - 255 0% - 100%\n2 GREEN\n0 - 255 0% - 100%\n3 BLUE\n0 - 255 0% - 100%\n4 PROGRAMS\n0 - 15 NOTHING\n16 - 255 PROGRAMS') + table(2, '1 STROBING\n0 - 7 NO STROBING\n8 - 255 STROBING SLOW - FAST\n2 MASTER DIMMER\n0 - 255 0% - 100%'));
+    assert.match(await dialog.locator('.type__found').innerText(), /2 modes found[^]*4 channel: 4 channels, 1 with ranges[^]*2 channel: 2 channels, 1 with ranges/);
+    await dialog.locator('.type__found').scrollIntoViewIfNeeded();
+    await shot('22-paste');
+    const modes = await dialog.locator('.type__modes .key').count();
+    await press(dialog.getByRole('button', { name: 'Take 2 modes' }));
+    assert.equal(await dialog.locator('.type__modes .key').count(), modes + 2);
+    for (let i = 0; i < 2; i++) {
+      await press(dialog.locator('.type__modes .key', { hasText: /^[24] channel/ }).first());
+      await press(dialog.getByRole('button', { name: 'Delete this mode' }));
+    }
+    await press(dialog.locator('.type__modes .key').first());
+    await press(dialog.getByRole('button', { name: 'Paste a list' }));
     await dialog.getByLabel('Channels from the manual').fill('1 Dimmer\n2-13 RGB');
     await press(dialog.getByRole('button', { name: 'Replace the channels' }));
     assert.equal(await dialog.locator('.cell-grid g').count(), 4);

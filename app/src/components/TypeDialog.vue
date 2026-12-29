@@ -72,8 +72,15 @@
         <p :class="over ? 'problem' : 'note'">{{ footprint }}</p>
         <form v-if="pasting" class="form type__paste" @submit.prevent="paste">
           <q-input v-model="text" type="textarea" outlined autofocus label="Channels from the manual, one on each line" :placeholder="EXAMPLE" />
-          <p class="note">Such as "1 Dimmer", "3-26 RGB" or "8 x RGBW". Lines with values, such as "0-10 Open", say what the channel above them does.</p>
-          <div class="form__buttons"><q-btn flat no-caps color="primary" label="Cancel" @click="pasting = false" /><q-btn no-caps color="primary" type="submit" label="Replace the channels" :disable="!text.trim()" /></div>
+          <p class="note">Such as "1 Dimmer", "3-26 RGB" or "8 x RGBW". Lines with values, such as "0-10 Open", say what the channel above them does. You can paste the tables of all modes at once.</p>
+          <div v-if="text.trim()" class="type__found" role="status">
+            <p v-if="!found.length">No channels found yet.</p>
+            <template v-else>
+              <h4>{{ found.length > 1 ? `${found.length} modes found` : 'Found' }}</h4>
+              <ul><li v-for="(m, i) in found" :key="i">{{ foundText(m, i) }}<span v-for="note in m.notes" :key="note" class="problem">{{ note }}</span></li></ul>
+            </template>
+          </div>
+          <div class="form__buttons"><q-btn flat no-caps color="primary" label="Cancel" @click="pasting = false" /><q-btn no-caps color="primary" type="submit" :label="found.length > 1 ? `Take ${found.length} modes` : 'Replace the channels'" :disable="!found.length" /></div>
         </form>
         <div v-if="picked.length" class="type__bulk form">
           <div class="form__row form__row--three">
@@ -134,7 +141,7 @@ import { fixtureKey } from '../engine/fixtures.js';
 import { addressText, badType, pixelsOf, ROLES } from '../engine/patch.js';
 import { ownFixtures } from '../link.js';
 import { writeFixture } from '../qxf.js';
-import { addFine, asRole, CELL_KINDS, cellCount, fillCells, FINE, gridProblem, lightUp, newRow, readList, typeOfMode } from '../typeDraft.js';
+import { addFine, asRole, CELL_KINDS, cellCount, fillCells, FINE, gridProblem, lightUp, newRow, readModes, typeOfMode } from '../typeDraft.js';
 import { NUMBER, download, engine, refresh, run, state } from '../useConsole.js';
 import { draft as opened, keepOwn, ownOf } from '../useTypes.js';
 
@@ -252,14 +259,39 @@ function fill() {
   fillCells(mode.value, CELL_KINDS[kind.value], byColour.value);
   clear();
 }
+// What is in the pasted text, to look at before it is taken
+const found = computed(() => (pasting.value ? readModes(text.value) : []));
+// The mode here that a found one goes into: the one with that name, or the empty one of a new type
+const homeOf = (m) => draft.modes.findIndex((one) => one.mode.trim().toLowerCase() === m.mode || (one.rows.length === m.rows.length && one.mode.match(/\d+/)?.[0] === String(m.rows.length)));
+const isBlank = draft.modes.length === 1 && draft.modes[0].was === undefined && !draft.modes[0].mode ? JSON.stringify(draft.modes[0].rows) : null;
+function homes() {
+  if (found.value.length < 2) return [draft.at];
+  const out = found.value.map((m) => (m.mode ? homeOf(m) : -1)).map((at, i, all) => (all.indexOf(at) === i ? at : -1));
+  if (draft.modes.length === 1 && !out.includes(0) && JSON.stringify(draft.modes[0].rows) === isBlank) out[out.indexOf(-1)] = 0;
+  return out;
+}
+function foundText(m, i) {
+  const ranged = m.rows.filter((r) => Array.isArray(r.how) || r.how?.ranges?.length).length;
+  const unknown = m.rows.filter((r) => !r.role).length;
+  return [
+    `${m.mode ? `${m.mode}: ` : ''}${m.rows.length} channel${m.rows.length === 1 ? '' : 's'}`, ranged ? `${ranged} with ranges` : '', unknown ? `${unknown} not recognised` : '',
+    found.value.length > 1 && homes()[i] >= 0 && draft.modes[homes()[i]].mode ? `replaces ${draft.modes[homes()[i]].mode}` : '',
+  ].filter(Boolean).join(', ');
+}
 function paste() {
-  const found = readList(text.value);
-  if (!found.rows.length) return void (problem.value = 'There are no channels in that text');
-  mode.value.rows = found.rows;
-  mode.value.grid = { cols: Math.max(1, cellCount(mode.value)), rows: 1 };
+  const at = homes();
+  const list = found.value;
+  if (!list.length) return;
+  list.forEach((m, i) => {
+    const into = at[i] >= 0 ? draft.modes[at[i]] : null;
+    const grid = { cols: Math.max(1, cellCount(m)), rows: 1 };
+    if (into) Object.assign(into, { rows: m.rows, grid, mode: into.mode || m.mode });
+    else draft.modes.push({ mode: m.mode || `Mode ${draft.modes.length + 1}`, rows: m.rows, grid });
+  });
+  if (list.length > 1) draft.at = at[0] >= 0 ? at[0] : draft.modes.length - at.filter((one) => one < 0).length;
   text.value = '';
   clear();
-  problem.value = found.notes.join('. ');
+  problem.value = list.flatMap((m) => m.notes.map((note) => (list.length > 1 && m.mode ? `${m.mode}: ${note}` : note))).join('. ');
 }
 
 // ── Does it fit where it is patched ──
