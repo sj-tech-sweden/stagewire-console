@@ -165,7 +165,7 @@ const choose = async (page, field, option) => {
   const browser = await chromium.launch({ env: { ...process.env, no_proxy: direct, NO_PROXY: direct } });
   const problems = [];
   const open = async () => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', (e) => problems.push(e.message));
     // When the screen sent its last command
@@ -336,6 +336,32 @@ const choose = async (page, field, option) => {
   play(144, 48, 127); // the main button does that too
   play(128, 48, 0);
   await until(() => channel(1, 1), 255);
+  // A button can choose the layout of a window. A second one has the same list, and a layout of its own
+  const second = await page.context().newPage();
+  second.setDefaultTimeout(8000);
+  second.on('pageerror', (e) => problems.push(e.message));
+  await second.goto(`http://127.0.0.1:${PORT}/#window=2`);
+  const shows = (one) => one.locator('.layouts__tab.is-current button').first().innerText();
+  await until(() => shows(second), 'Pools');
+  play(144, 52, 127);
+  play(128, 52, 0);
+  await page.locator('.midi__one', { hasText: 'Record' }).waitFor();
+  await pick('What it does', 'Show a layout on the screen');
+  await pick('Which layout', 'Playback');
+  await pick('In which window', '2');
+  play(144, 52, 127);
+  play(128, 52, 0);
+  await until(() => shows(second), 'Playback');
+  assert.equal(await shows(page), 'Busk');
+  await second.getByRole('button', { name: 'New layout' }).click();
+  await second.locator('.q-menu .q-item', { hasText: 'Start with one window' }).click();
+  await second.locator('#layout-name').fill('Side screen');
+  await second.getByRole('button', { name: 'Done' }).click();
+  await until(() => page.locator('.layouts__list').innerText().then((t) => /Side screen/.test(t)), true);
+  assert.equal(await shows(page), 'Busk');
+  await second.reload();
+  await until(() => shows(second), 'Side screen');
+  await second.close();
   await page.getByRole('button', { name: 'Close' }).click();
   await page.locator('.q-dialog').waitFor({ state: 'detached' });
   // It can bring timecode too

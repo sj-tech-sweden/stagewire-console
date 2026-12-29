@@ -15,6 +15,8 @@ export const lights = ref(null); // what the outputs do, from the engine
 export const midi = ref([]); // the MIDI controllers that the engine knows
 export const moved = ref(null); // the control on one of them that was used last
 
+export const wantedLayout = shallowRef({}); // { no, window }: a button on a controller asked for it
+
 export const stagewire = ref(null); // the connection to StageWire, as the engine sees it
 export const askStagewire = (what, more = {}) => socket?.send(JSON.stringify({ type: 'stagewire', do: what, ...more }));
 export const fromStagewire = ref(null); // the last answer: swJobs, swRig, swFixtures, swSent, swTaken, swProblem or swChanged
@@ -85,6 +87,7 @@ export function connect(engine, changed, say) {
     lights({ type, ...now_ }) { lights.value = now_; },
     midi({ devices }) { midi.value = devices; },
     moved({ name, key }) { moved.value = { name, key }; },
+    layout({ no, window }) { if (!outside) wantedLayout.value = { no, window }; },
     say({ text }) { say(text, true); },
     stagewire({ type, ...now_ }) { stagewire.value = now_; },
     timecode(message) { timecode.value = message; },

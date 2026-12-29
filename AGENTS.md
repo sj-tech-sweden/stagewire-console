@@ -35,6 +35,8 @@
   a fixture keeps `sw.was`, what StageWire last said, and only what changed there since is taken over.
 - **Layouts** are split trees (`app/src/layout.js`): windows can't overlap or leave holes. They are kept
   per computer, apart from the show.
+- **Several windows** on one computer are separate pages (`app/src/windows.js`), numbered by `#window=2`. What only the screen knows and
+  every window needs, such as `armed`, goes through `share()`. The app opens and remembers them (`desktop/main.cjs`).
 - **Executors** 1 to 16 have a fader; from 101 on they are one button (`isKey` in `desk.js`).
 - **Covered executors** go off in `tick()` (`dropCovered`), not in a command. What is held (flash, swap, on while held) never
   covers anything, and pool buttons and executors with another priority don't either.
