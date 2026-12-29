@@ -14,7 +14,7 @@
     <p v-if="type" class="note">
       The console controls {{ controls || 'nothing on it yet' }}.
       <template v-if="pixels > 1">It has {{ pixels }} cells{{ type.grid?.rows > 1 ? `, ${type.grid.cols} by ${type.grid.rows}` : '' }}, and effects can run along them.</template>
-      <template v-if="missing.length">It can’t control {{ list(missing) }} yet.</template>
+      <template v-if="rest">{{ rest === 1 ? 'One more channel stays' : `${rest} more channels stay` }} on {{ rest === 1 ? 'its' : 'their' }} own value.</template>
     </p>
     <button v-if="type?.id && type.own" type="button" class="link" @click="editType(type, { done: choose })">Change this type</button>
     <button v-else-if="type?.own && ownOf(type)" type="button" class="link" @click="editOwn(ownOf(type))">Change this type</button>
@@ -25,7 +25,7 @@
 import { computed, ref, watch } from 'vue';
 import EcSelect from '@sj-tech-sweden/ui/vue/EcSelect.vue';
 import { libraryModes, libraryOptions } from '../library.js';
-import { attrsOf, notYet, pixelsOf, typeName } from '../engine/patch.js';
+import { attrsOf, leftAlone, pixelsOf, typeName } from '../engine/patch.js';
 import { state } from '../useConsole.js';
 import { fixtureKey } from '../engine/fixtures.js';
 import { ownFixtures } from '../link.js';
@@ -86,9 +86,9 @@ function read(event) {
 const list = (names) => new Intl.ListFormat('en').format(names.map((n) => n.toLowerCase()));
 const controls = computed(() => {
   const can = attrsOf(type.value.channels);
-  const names = [['dim', 'dimmer'], ['r', 'colour'], ['pan', 'position'], ['gobo', 'gobo'], ['zoom', 'zoom'], ['strobe', 'strobe']].filter(([a]) => can.includes(a));
+  const names = [['dim', 'dimmer'], ['r', 'colour'], ['pan', 'position'], ['gobo', 'gobo'], ['zoom', 'zoom'], ['strobe', 'strobe'], ['wheel', 'the colour wheel'], ['uv', 'UV'], ['focus', 'focus'], ['prism', 'the prism']].filter(([a]) => can.includes(a));
   return names.length ? list(names.map(([, name]) => name)) : '';
 });
 const pixels = computed(() => pixelsOf(type.value));
-const missing = computed(() => notYet(type.value.channels));
+const rest = computed(() => leftAlone(type.value.channels).length);
 </script>

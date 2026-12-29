@@ -6,6 +6,7 @@
 // The console measures in metres from the middle of the front edge of the stage, z up from the deck.
 
 import { cellsOf } from './engine/cells.js';
+import { rangesOf } from './engine/channels.js';
 import { readOwn } from './engine/fixtures.js';
 import { pixelsOf, ROLES } from './engine/patch.js';
 import { libraryModes, libraryOptions, libraryRow } from './library.js';
@@ -26,10 +27,11 @@ const round = (value) => Math.round(value * 10) / 10;
 function channelsOf(size, visual) {
   const channels = Array.from({ length: size }, (_, i) => [`Channel ${i + 1}`, '']);
   const cells = visual?.cells ?? [];
+  const slots = (visual?.ranges?.color_wheel ?? []).map(({ from, to, colour, colour2 }, i) => [from, to, `Colour ${i + 1}`, colour2 ? `${colour}/${colour2}` : colour]);
   const where = channels.map(() => null); // the cell of every channel
   const set = ({ offset, attribute }, cell) => {
     const role = ROLE_OF[attribute];
-    if (role && offset <= size) channels[offset - 1] = [`${ROLES[role]}${cell === undefined ? '' : ` ${cell + 1}`}`, role];
+    if (role && offset <= size) channels[offset - 1] = [`${ROLES[role]}${cell === undefined ? '' : ` ${cell + 1}`}`, role, ...(role === 'wheel' && slots.length ? [{ ranges: slots }] : [])];
     if (role && offset <= size && cell !== undefined) where[offset - 1] = cell;
   };
   (visual?.channels ?? []).forEach((c) => set(c));
@@ -79,7 +81,7 @@ function typeOf(attributes, types, theirs, ours) {
   const { pan_deg: pan, tilt_deg: tilt, beam_deg: from, beam_full_deg: to } = mode?.visual ?? {};
   const own = { maker, model, mode: called, channels, pixels, ...(cells ? { cells } : {}), ...(pan || tilt || (from && to) ? { range: [pan ?? 0, tilt ?? 0, to && from ? Math.min(from, to) : 0, to && from ? Math.max(from, to) : 0] } : {}) };
   // The layout is part of it, so a layout that is filled in later in StageWire comes here too
-  return { type: found ?? own, key: [maker, model, called, size, shared ? JSON.stringify([shared.channels.map((c) => c.slice(1)), shared.grid ?? 0, shared.cells ?? 0]) : found ? '' : channels.map(([, role]) => role).join()].join('|') };
+  return { type: found ?? own, key: [maker, model, called, size, shared ? JSON.stringify([shared.channels.map((c) => c.slice(1)), shared.grid ?? 0, shared.cells ?? 0]) : found ? '' : channels.map(([, role, how]) => (how ? `${role} ${JSON.stringify(how)}` : role)).join()].join('|') };
 }
 
 // `own` are the fixtures StageWire has from consoles, and `ours` those that are kept here
@@ -164,6 +166,10 @@ function visualOf(type) {
       const [open, slow, fast] = how;
       const flash = slow === undefined ? [] : [{ from: Math.min(slow, fast), to: Math.max(slow, fast), kind: 'strobe', hz_from: slow <= fast ? 1 : 20, hz_to: slow <= fast ? 20 : 1 }];
       ranges.shutter = [{ from: open, to: open, kind: 'open' }, ...flash];
+    }
+    if (role === 'wheel') {
+      const slots = rangesOf(how).filter((r) => r[3]).slice(0, 128);
+      ranges.color_wheel = slots.map(([from, to, , colour]) => { const [one, two] = colour.split('/'); return { from, to, colour: one, ...(two ? { colour2: two } : {}) }; });
     }
     if (role === 'gobo') {
       const slots = how.map((value, gobo) => ({ value, gobo })).sort((a, b) => a.value - b.value).filter((s, n, all) => s.value !== all[n - 1]?.value);

@@ -503,6 +503,60 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       await more('Load the demo show');
       await press(page.getByRole('button', { name: 'Load demo' }));
       await page.waitForTimeout(200);
+
+      // The colour wheel of a spot: what its values do from the manual, and a colour by hand
+      await more('Patch');
+      await press(dialog.locator('.patch__table tbody tr', { hasText: 'Spot 1' }));
+      await press(dialog.getByRole('button', { name: 'Edit type' }));
+      await press(dialog.locator('.type tbody tr').nth(5).locator('td').nth(3));
+      const ranges = dialog.locator('.ranges');
+      assert.equal(await ranges.locator('li').count(), 28);
+      await ranges.scrollIntoViewIfNeeded();
+      await shot('29-ranges');
+      await press(ranges.getByRole('button', { name: 'Paste from the manual' }));
+      await ranges.getByLabel('Ranges, one on each line').fill('0 Open\n10 Red\n20 Colour 2\n30 Red / Blue\n40 Rainbow');
+      await press(ranges.getByRole('button', { name: 'Use these' }));
+      assert.equal(await ranges.locator('li').count(), 5);
+      await press(ranges.getByRole('button', { name: 'Colour of range 3: none' }));
+      await press(page.locator('.ranges__picker').getByRole('button', { name: '#0000ff' }));
+      await page.waitForTimeout(300);
+      await shot('30-colour');
+      await ranges.getByRole('button', { name: 'Colour of range 3: #0000ff' }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('.ranges__picker').waitFor({ state: 'detached' });
+      assert.ok(await page.evaluate(() => [...document.querySelectorAll('.type, .type__channels, .ranges')].every((e) => e.scrollWidth <= e.clientWidth + 1)), `${name}: the ranges are too wide`);
+      await press(page.getByRole('button', { name: 'Save type' }));
+      await page.locator('.type').waitFor({ state: 'detached' });
+      await press(page.getByRole('button', { name: 'Close' }));
+      await page.locator('.q-dialog').waitFor({ state: 'detached' });
+      // and then the encoders know them
+      await part('Groups');
+      await press(page.locator('.groups .cell', { hasText: 'All spots' }));
+      await part('Presets');
+      await press(page.locator('.presets [role=tab]', { hasText: 'Colour' }));
+      await part('Values');
+      await press(page.locator('.encoder--wheel .encoder__pick'));
+      await page.locator('.encoder__ranges').waitFor();
+      await page.waitForTimeout(300);
+      await shot('31-wheel');
+      await press(page.locator('.encoder__ranges .q-item', { hasText: 'Colour 2' }));
+      assert.match(await page.locator('.encoder--wheel output').innerText(), /^Colour 2$/);
+      await press(page.locator('.encoder--more'));
+      await shot('32-beam');
+      assert.equal(await page.locator('.encoder--r').count(), 0);
+      // a reset is asked about first, and nothing turns to it by accident
+      await page.locator('.encoder--x5').focus();
+      await page.keyboard.press('PageUp');
+      assert.match(await page.locator('.encoder--x5 output').innerText(), /^No function/);
+      await press(page.locator('.encoder--x5 .encoder__pick'));
+      await press(page.locator('.encoder__ranges .q-item', { hasText: 'Reset entire fixture' }));
+      await press(page.locator('.q-dialog').getByRole('button', { name: 'Cancel' }));
+      await page.locator('.q-dialog').waitFor({ state: 'detached' });
+      assert.match(await page.locator('.encoder--x5 output').innerText(), /^No function/);
+      await press(page.locator('.encoder--more'));
+      await more('Load the demo show');
+      await press(page.getByRole('button', { name: 'Load demo' }));
+      await page.waitForTimeout(200);
     }
 
     {

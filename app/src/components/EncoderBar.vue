@@ -1,24 +1,41 @@
 <template>
   <section class="encoders" :aria-label="{ effect: 'The effect', time: 'Fade times' }[type] ?? 'Values of the selected fixtures'">
-    <div
-      v-for="e in encoders" :key="e.id" class="encoder" :class="[{ 'is-off': e.off, 'is-held': e.held }, `encoder--${e.id}`]"
-      role="slider" :tabindex="e.off ? -1 : 0" :aria-label="e.name" :aria-valuetext="e.text" :aria-valuenow="Math.round(e.share)" aria-valuemin="0" aria-valuemax="100" :aria-disabled="e.off"
-      @pointerdown="grab($event, e)" @pointermove="drag($event)" @pointerup="grip = null" @pointercancel="grip = null"
-      @wheel.prevent="turn(e, -Math.sign($event.deltaY))" @keydown="keyed($event, e)"
-    >
-      <span class="encoder__name">{{ e.name }}</span>
-      <output>{{ e.text }}</output>
-      <span class="encoder__track"><i :style="{ width: `${e.share}%` }" /></span>
-    </div>
+    <template v-for="e in encoders" :key="e.id">
+      <button v-if="e.more" type="button" class="encoder encoder--more" :class="{ 'is-held': e.held }" @click="type = e.to"><q-icon :name="e.to === 'beam' ? 'more_horiz' : 'arrow_back'" size="20px" />{{ e.more }}</button>
+      <div
+        v-else class="encoder" :class="[{ 'is-off': e.off, 'is-held': e.held, 'has-ranges': e.ranges?.length }, `encoder--${e.id}`]"
+        role="slider" :tabindex="e.off ? -1 : 0" :aria-label="e.name" :aria-valuetext="e.text" :aria-valuenow="Math.round(e.share)" aria-valuemin="0" aria-valuemax="100" :aria-disabled="e.off"
+        @pointerdown="grab($event, e)" @pointermove="drag($event)" @pointerup="grip = null" @pointercancel="grip = null"
+        @wheel.prevent="turn(e, -Math.sign($event.deltaY))" @keydown="keyed($event, e)"
+      >
+        <span class="encoder__name" :title="e.name">{{ e.name }}</span>
+        <output>{{ e.text }}</output>
+        <button v-if="e.ranges?.length" type="button" class="encoder__pick" :aria-label="`Choose for ${e.name}`" @pointerdown.stop @keydown.stop>
+          <q-icon name="expand_more" size="20px" />
+          <q-menu auto-close anchor="top right" self="bottom right" max-height="60vh">
+            <q-list dense class="encoder__ranges">
+              <q-item v-if="e.auto" clickable :active="e.auto.on" @click="e.set(AUTO)"><q-item-section avatar><q-icon name="auto_awesome" size="18px" /></q-item-section><q-item-section>Follow the colour</q-item-section></q-item>
+              <q-item v-for="r in e.ranges" :key="r[0]" clickable :active="r === e.at" @click="choose(e, r)">
+                <q-item-section v-if="e.auto" avatar><i :style="{ background: halves(r[3]) }" /></q-item-section>
+                <q-item-section>{{ r[2] || `${r[0]} to ${r[1]}` }}</q-item-section><q-item-section side>{{ r[0] }}</q-item-section>
+              </q-item>
+            </q-list>
+          </q-menu>
+        </button>
+        <span class="encoder__track"><i :style="{ width: `${e.share}%` }" /></span>
+      </div>
+    </template>
   </section>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue';
-import { FADES } from '../engine/desk.js';
+import { AUTO, channelOf, isTouchy, middleOf, onlyChosen, rangeOf, rangesOf, wheelAt } from '../engine/channels.js';
+import { attrName, FADES } from '../engine/desk.js';
+import { typeIn } from '../engine/patch.js';
 import { ATTRS, has, TYPES } from '../engine/rig.js';
 import { stepTime, timeFader, timeText } from '../engine/time.js';
-import { effectId, frame, run, state, type } from '../useConsole.js';
+import { confirmDo, effectId, frame, run, state, type } from '../useConsole.js';
 
 // Each encoder has a name, a text, a share of its range and what one step does. `sweep` is the number
 // of steps from one end to the other.
@@ -26,22 +43,41 @@ const encoders = computed(() => (type.value === 'effect' ? ofEffect() : type.val
 
 function ofValues() {
   const picked = state.selection.map((id) => state.show.fixtures.find((f) => f.id === id)).filter(Boolean);
-  return Object.entries(ATTRS).map(([id, a]) => {
-    const values = picked.filter((f) => has(f, id)).map((f) => frame.value.out[f.id].base[id]);
+  // Nine are always there. What only some fixtures have comes with the kind of preset that is in view, so
+  // that all of it fits: UV and a colour wheel with colour, and the rest in place of colour and position.
+  const beam = ['beam', 'gobo'].includes(type.value) && picked.some((f) => f.attrs.some((id) => ATTRS[id].some && ATTRS[id].type === 'beam'));
+  const inView = (a) => (beam ? !['colour', 'position'].includes(a.type) : !a.some || a.type === 'colour');
+  const have = (id) => picked.some((f) => has(f, id));
+  const more = Object.keys(ATTRS).filter((id) => !inView(ATTRS[id]) && have(id) && (beam || ATTRS[id].some));
+  const list = Object.entries(ATTRS).filter(([id, a]) => inView(a) && (!a.some || have(id))).map(([id, a]) => {
+    const can = picked.filter((f) => has(f, id));
+    // A plain value goes to fixtures of one type, the first that is selected
+    const of = a.raw ? can.filter((f) => f.type === can[0].type) : can;
+    const values = of.map((f) => frame.value.out[f.id].base[id]);
     const low = Math.min(...values);
     const high = Math.max(...values);
     const show = (v) => `${Math.round(v * 10) / 10}`;
     const off = !values.length;
+    const channels = a.some && typeIn(state.show, of[0])?.channels;
+    const auto = id === 'wheel' && high < 0;
+    const at = channels && low === high && (auto ? rangeOf(channels, id, wheelAt(channels, frame.value.out[of[0].id]).value) : rangeOf(channels, id, high));
+    const plain = off ? '–' : show(low) === show(high) ? show(low) + a.unit : `${show(low)} to ${show(high)}`;
     return {
-      id, off, name: a.name,
-      text: off ? '–' : show(low) === show(high) ? show(low) + a.unit : `${show(low)} to ${show(high)}`,
+      id, off, name: a.raw ? attrName(state.show, of[0], id) : a.name,
+      text: auto ? (at?.[2] ? `Auto: ${at[2]}` : 'Auto') : (id !== 'focus' && at?.[2]) || plain,
+      at: auto ? null : at, ranges: channels ? rangesOf(channelOf(channels, id)?.[2]) : [], auto: id === 'wheel' ? { on: auto } : null,
+      set: (value) => run('set', { attr: id, value: id === 'focus' ? Math.round(value / 0.255) / 10 : value }),
       share: off ? 0 : ((high - a.min) / (a.max - a.min)) * 100,
-      held: !off && picked.some((f) => id in (state.programmer[f.id] ?? {})),
+      still: channels && onlyChosen(channels, id),
+      held: !off && of.some((f) => id in (state.programmer[f.id] ?? {})),
       sweep: (a.max - a.min) / a.step,
       step: (by) => run('nudge', { attr: id, by: by * a.step }),
     };
   });
+  return more.length ? [...list, { id: 'more', more: beam ? 'Colour' : 'Beam and others', to: beam ? 'colour' : 'beam', held: more.some((id) => picked.some((f) => id in (state.programmer[f.id] ?? {}))) }] : list;
 }
+
+const halves = (colour) => { const [one, two] = colour?.split('/') ?? []; return two ? `linear-gradient(90deg, ${one} 50%, ${two} 50%)` : one ?? 'none'; };
 
 // The effect that was tapped last. A change is heard everywhere it runs.
 function ofEffect() {
@@ -65,7 +101,14 @@ function ofFades() {
   });
 }
 
-const turn = (e, steps) => { if (!e.off && steps) e.step(steps); };
+// A reset or a calibration is asked about first
+function choose(e, r) {
+  const go = () => e.set(middleOf(r));
+  if (isTouchy(r[2])) confirmDo(`${r[2]}?`, `This sets ${e.name} on the selected fixtures at once, also when they are lit.`, 'Do it', go, true);
+  else go();
+}
+
+const turn = (e, steps) => { if (!e.off && !e.still && steps) e.step(steps); };
 
 // Drag sideways or upwards. A full sweep of the range is about 240 pixels.
 const grip = ref(null);

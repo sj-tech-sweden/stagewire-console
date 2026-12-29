@@ -5,11 +5,11 @@ import { Dialog } from 'quasar';
 import EcConfirmDialog from '@sj-tech-sweden/ui/vue/EcConfirmDialog.vue';
 import EcPromptDialog from '@sj-tech-sweden/ui/vue/EcPromptDialog.vue';
 import { createEngine } from './engine/engine.js';
-import { connect, GONE, hosted, link, now } from './link.js';
+import { connect, GONE, hosted, level, link, now } from './link.js';
 import { runCommand } from './engine/command.js';
 import { demoShow } from './engine/demo.js';
 import { emptyShow, isShow, readShow } from './engine/show.js';
-import { withLibrary } from './library.js';
+import { newerTypes, withLibrary } from './library.js';
 import { TYPES, typeOf } from './engine/rig.js';
 
 const SAVED = 'stagewire-console.show.v1';
@@ -215,7 +215,15 @@ function startDemo() {
   for (const exec of [1, 2, 3, 4]) engine.run('go', { exec });
 }
 if (!hosted) startDemo();
-connect(engine, refresh, say);
+// A show that the program kept from an earlier version gets what the library knows now
+let looked = !hosted;
+connect(engine, () => {
+  refresh();
+  if (looked || link.value !== 'on' || level.value === 'playback') return;
+  looked = true;
+  const types = newerTypes(state.show.types ?? []);
+  if (types.length) run('typesKnow', { types });
+}, say);
 
 const eachFrame = [];
 export const everyFrame = (what) => eachFrame.push(what);
@@ -231,5 +239,5 @@ function loop(at) {
 requestAnimationFrame(loop);
 
 export function rgb(values, dim = 1) {
-  return `rgb(${['r', 'g', 'b'].map((c) => Math.round((values[c] ?? 255) * dim)).join(' ')})`;
+  return `rgb(${['r', 'g', 'b'].map((c, i) => Math.round((values[c] ?? 255) * dim * (values.tint?.[i] ?? 1))).join(' ')})`;
 }

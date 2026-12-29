@@ -7,8 +7,11 @@
 // Which cell a channel belongs to follows from how often its role comes back. `cells` says it for
 // types where that does not work: for every channel its cell, or null when it is for the whole fixture.
 
+import { coarseOf } from './channels.js';
+
 export const LIGHT = ['r', 'g', 'b', 'w', 'a', 'uv', 'lime', 'indigo', 'c', 'm', 'y'];
 const LIT = ['dim', ...LIGHT];
+export const givesLight = (role) => LIT.includes(coarseOf(role)); // or is the fine half of one that does
 
 // The cell of every channel, as far as the roles tell. Dimmers for each cell can have one for all in front.
 export function guessCells(channels, pixels) {
@@ -16,12 +19,13 @@ export function guessCells(channels, pixels) {
   const count = (role) => channels.filter(([, r]) => r === role).length;
   const seen = {};
   const dims = count('dim');
-  return channels.map(([, role]) => {
-    const nth = seen[role] ?? 0;
-    seen[role] = nth + 1;
+  return channels.map(([, own]) => {
+    const nth = seen[own] ?? 0;
+    seen[own] = nth + 1;
+    const role = coarseOf(own);
     let at = null;
-    if (role === 'dim' || role === 'dimFine') at = dims >= pixels ? nth - (dims - pixels) : null;
-    else if (LIGHT.includes(role)) at = count(role) >= pixels ? nth : null;
+    if (role === 'dim') at = dims >= pixels ? nth - (dims - pixels) : null;
+    else if (LIGHT.includes(role)) at = count(own) >= pixels ? nth : null;
     return at !== null && at >= 0 && at < pixels ? at : null;
   });
 }
@@ -43,7 +47,7 @@ export function tidyCells({ cells, grid, pixels, ...type }) {
     const next = cells.map((cell) => (cell !== null && lit.length > 1 && lit.includes(cell) ? lit.indexOf(cell) : null));
     count = Math.max(1, lit.length);
     const guessed = guessCells(type.channels, count);
-    const matters = (i) => LIT.includes(type.channels[i][1]) || type.channels[i][1] === 'dimFine';
+    const matters = (i) => givesLight(type.channels[i][1]);
     if (count > 1 && next.some((cell, i) => matters(i) && cell !== guessed[i])) out.cells = next;
   }
   if (count !== undefined) out.pixels = count;

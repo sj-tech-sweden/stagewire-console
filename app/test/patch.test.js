@@ -105,7 +105,7 @@ test('the library has only known roles, and every mode has channels', () => {
     for (const [, order] of modes) assert.ok(order.length > 0 && order.length <= 512 && order.every((i) => channels[i]), model);
   }
   const mode = rows.find((r) => r[1] === 'Rogue R2 Spot');
-  assert.deepEqual(attrsOf(mode[4]), ['dim', 'strobe', 'pan', 'tilt', 'gobo']);
+  assert.deepEqual(attrsOf(mode[4]), ['dim', 'strobe', 'pan', 'tilt', 'wheel', 'gobo', 'focus', 'prism', ...Array.from({ length: 10 }, (_, i) => `x${i + 1}`)]);
 });
 
 test('pixels come from the library, or from how often the colours come back', () => {

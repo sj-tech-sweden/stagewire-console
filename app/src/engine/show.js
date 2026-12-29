@@ -3,7 +3,7 @@
 import { FX, newEffect } from './effects.js';
 import { FIRST_KEY } from './desk.js';
 import { newTimeline, readTimeline } from './timecode.js';
-import { PLACES, pixelsOf, standardStage } from './patch.js';
+import { attrsOf, PLACES, pixelsOf, standardStage } from './patch.js';
 
 const NO_FADES = { dimmer: 0, colour: 0, position: 0, beam: 0, effect: 0 };
 
@@ -78,9 +78,11 @@ export function readShow(show, demo) {
   const next = withEffects(patched);
   // and the ones from before pixels
   const count = (f) => f.pixels ?? pixelsOf(next.types.find((t) => t.id === f.type) ?? { channels: [] });
+  // and from before all channels could be controlled
+  const attrs = (f) => { const type = next.types.find((t) => t.id === f.type); return type ? attrsOf(type.channels) : f.attrs; };
   // and from before the stage could be set up, and before there were executors that are only a button
   const used = PLACES.filter((p) => next.fixtures.some((f) => f.place === p.name)).map((p) => p.name);
   const stage = next.stage ?? standardStage(used.length ? used : undefined);
   const executors = [...next.executors, ...noExecutors().filter((e) => !next.executors.some((x) => x.id === e.id))];
-  return { ...next, stage, executors, timecode: readTimeline(next.timecode), fixtures: next.fixtures.map((f) => ({ ...f, pixels: count(f) })) };
+  return { ...next, stage, executors, timecode: readTimeline(next.timecode), fixtures: next.fixtures.map((f) => ({ ...f, attrs: attrs(f), pixels: count(f) })) };
 }

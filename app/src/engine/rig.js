@@ -1,6 +1,11 @@
 // The attributes the console controls, and geometry for aiming. Values are in the units an operator
 // reads (percent, degrees, 0-255), never DMX: the engine turns them into channels per fixture type.
 
+import { AUTO, EXTRAS } from './channels.js';
+
+// `some`: only shown when a selected fixture has it. `raw`: the plain value of a channel, which means something
+// else on every type of fixture, so it is never handed from one type to another.
+const raw = { min: 0, max: 255, step: 1, unit: '', def: 0, snap: true, some: true, raw: true };
 export const ATTRS = {
   dim: { name: 'Dimmer', type: 'dimmer', min: 0, max: 100, step: 1, unit: '%', def: 0 },
   strobe: { name: 'Strobe', type: 'dimmer', min: 0, max: 20, step: 0.5, unit: ' Hz', def: 0 },
@@ -9,8 +14,13 @@ export const ATTRS = {
   r: { name: 'Red', type: 'colour', min: 0, max: 255, step: 2, unit: '', def: 255 },
   g: { name: 'Green', type: 'colour', min: 0, max: 255, step: 2, unit: '', def: 255 },
   b: { name: 'Blue', type: 'colour', min: 0, max: 255, step: 2, unit: '', def: 255 },
+  uv: { name: 'UV', type: 'colour', min: 0, max: 255, step: 2, unit: '', def: 0, some: true },
+  wheel: { ...raw, name: 'Colour wheel', type: 'colour', min: AUTO, def: AUTO },
   gobo: { name: 'Gobo', type: 'gobo', min: 0, max: 5, step: 1, unit: '', def: 0, snap: true },
   zoom: { name: 'Zoom', type: 'beam', min: 4, max: 50, step: 1, unit: '°', def: 20 },
+  focus: { name: 'Focus', type: 'beam', min: 0, max: 100, step: 0.5, unit: '%', def: 50, some: true },
+  prism: { ...raw, name: 'Prism', type: 'beam' },
+  ...Object.fromEntries(Array.from({ length: EXTRAS }, (_, i) => [`x${i + 1}`, { ...raw, name: `Other channel ${i + 1}`, type: 'beam' }])),
 };
 
 // Effects run on top of the value underneath. Each kind is one more "attribute" that cues can hold.

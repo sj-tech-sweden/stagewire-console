@@ -1,13 +1,15 @@
 // What the fixture editor works on. A mode is { id, mode, rows, grid }, and a row is one channel:
 // { name, role, how, cell }, where cell is null for a channel that is for the whole fixture.
 
-import { cellsOf, gridOf, placeInGrid, tidyCells } from './engine/cells.js';
+import { cellsOf, givesLight, gridOf, placeInGrid, tidyCells } from './engine/cells.js';
+import { coarseOf, isFine, RANGED, rangesOf, tidyHow } from './engine/channels.js';
 import { levelsOf } from './engine/dmx.js';
 import { pixelsOf, ROLES } from './engine/patch.js';
+import { colourFrom } from './colours.js';
 import { howFrom } from './qxf.js';
 
-const LIGHTS = ['dim', 'dimFine', 'r', 'g', 'b', 'w', 'a', 'uv', 'lime', 'indigo', 'c', 'm', 'y'];
-export const FINE = { dim: 'dimFine', pan: 'panFine', tilt: 'tiltFine' };
+// Role -> the role of a fine channel beside it, for the ones that can have it
+export const FINE = Object.fromEntries(Object.keys(ROLES).filter(isFine).map((role) => [coarseOf(role), role]));
 export const CELL_KINDS = {
   RGB: ['r', 'g', 'b'], RGBW: ['r', 'g', 'b', 'w'], RGBA: ['r', 'g', 'b', 'a'], RGBWA: ['r', 'g', 'b', 'w', 'a'], 'RGBWA and UV': ['r', 'g', 'b', 'w', 'a', 'uv'],
   Dimmer: ['dim'], 'Dimmer and RGB': ['dim', 'r', 'g', 'b'], 'Dimmer and RGBW': ['dim', 'r', 'g', 'b', 'w'], 'Warm and cold white': ['a', 'w'],
@@ -28,7 +30,7 @@ export function typeOfMode({ maker, model }, { id, mode, range, grid, rows }) {
   return { ...(id ? { id } : {}), maker, model, mode, own: true, ...(range ? { range } : {}), ...tidy };
 }
 // How many cells have light, and what is wrong with the grid
-export const cellCount = (mode) => new Set(mode.rows.filter((r) => r.cell !== null && LIGHTS.includes(r.role) && r.role !== 'dimFine').map((r) => r.cell)).size;
+export const cellCount = (mode) => new Set(mode.rows.filter((r) => r.cell !== null && givesLight(r.role) && !isFine(r.role)).map((r) => r.cell)).size;
 export function gridProblem(mode) {
   const { cols, rows } = mode.grid;
   const have = cellCount(mode);
@@ -41,13 +43,19 @@ export const spotsOf = ({ grid }) => Array.from({ length: grid.cols * grid.rows 
 const nameOf = (role, cell) => `${ROLES[role]}${cell === null ? '' : ` ${cell + 1}`}`;
 export const newRow = (role = '', cell = null) => ({ name: nameOf(role, cell), role, how: null, cell });
 
+// The same channel with another role. Its ranges stay when that makes sense, and get colours on a wheel.
+export function asRole(how, role) {
+  if (!RANGED.includes(role) || !rangesOf(how).length) return null;
+  return tidyHow(role, { ...how, ranges: how.ranges.map((r) => [...r.slice(0, 3), r[3] ?? colourFrom(r[2])]) });
+}
+
 // Puts new channels for the cells where the old ones began, or last. By colour: first red of every cell, then green.
 export function fillCells(mode, roles, byColour = false) {
   const count = mode.grid.cols * mode.grid.rows;
   const single = count < 2;
   const from = mode.rows.findIndex((r) => r.cell !== null);
   // The colours of a plain fixture that becomes one with cells go too
-  const keep = (r) => r.cell === null && !(from < 0 && LIGHTS.includes(r.role) && !r.role.startsWith('dim'));
+  const keep = (r) => r.cell === null && !(from < 0 && givesLight(r.role) && !r.role.startsWith('dim'));
   const at = from < 0 ? mode.rows.findIndex((r) => !keep(r)) : from;
   const before = mode.rows.slice(0, at < 0 ? undefined : at).filter(keep);
   const after = at < 0 ? [] : mode.rows.slice(at).filter(keep);
@@ -95,6 +103,19 @@ function patternOf(text) {
   return roles.length ? roles : null;
 }
 
+// A line such as "0-10 Open", with the same start as a range has or none
+const VALUES = /^\s*(\d{1,3})\s*(?:(?:[-–…~]|\.\.+|to)\s*(\d{1,3}))?(?!\d)\s*[:=.,;)\t ]*(.*)$/i;
+const rangeFrom = (min, max, text) => ({ min, max, preset: '', name: text.trim(), text: text.trim().toLowerCase() });
+
+// The ranges of one channel from text, or null. A line can also start with only its first value: "10 Red".
+export function readRanges(role, name, text) {
+  const found = text.split(/\r?\n/).map((line) => line.match(VALUES)).filter((m) => m && Number(m[1]) < 256 && Number(m[2] ?? 0) < 256);
+  const caps = found.map(([, from, to, what], i) => rangeFrom(Number(from), Number(to ?? (found[i + 1]?.[1] ?? 256) - 1), what)).filter((c) => c.max >= c.min);
+  // One range is not worth keeping unless it has a name
+  if (!caps.length || caps.every((c) => !c.name)) return null;
+  return howFrom(role, name, caps.length > 1 ? caps : [...caps, rangeFrom(255, 255, '')]);
+}
+
 // Channels from text, one on each line, as a manual has them. It may start with the number of the channel:
 //   1 Master dimmer        3-26: RGB          8 x RGBW
 // Lines with values under a channel, such as "0-10 Open", say what its values do.
@@ -120,7 +141,7 @@ export function readList(text) {
     if (values && rows.length) {
       const [min, max] = [Number(values[1]), Number(values[2])];
       if (max <= 255 && max >= min && (min === 0 || (caps.length && min === caps.at(-1).max + 1))) {
-        caps.push({ min, max, preset: '', text: values[3].trim().toLowerCase() });
+        caps.push(rangeFrom(min, max, values[3]));
         continue;
       }
     }
@@ -156,7 +177,7 @@ export function readList(text) {
 
   // Numbers in the names tell the cells: Red 1, Green 1, Blue 1, Red 2. Without them the order does.
   if (!next) {
-    const numbers = rows.map((r) => (LIGHTS.includes(r.role) ? Number(r.name.match(/(\d+)(?!.*\d)/)?.[1] ?? NaN) : NaN));
+    const numbers = rows.map((r) => (givesLight(r.role) ? Number(r.name.replace(/\b16.?bit/i, '').match(/(\d+)(?!.*\d)/)?.[1] ?? NaN) : NaN));
     const found = [...new Set(numbers.filter((n) => !Number.isNaN(n)))].sort((a, b) => a - b);
     if (found.length > 1) rows.forEach((r, i) => { r.cell = Number.isNaN(numbers[i]) ? null : found.indexOf(numbers[i]); });
     else {

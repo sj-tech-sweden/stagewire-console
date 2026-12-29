@@ -15,7 +15,7 @@
       <pool-cell v-if="shown === 'effect'" name="Effects off" icon="block" @tap="run('effectOff')" />
       <pool-cell
         v-for="(p, i) in presets" :key="p.id" edit :no="i + 1" :name="p.name" :on="used.has(p.id)" :running="isOn(p)"
-        :colour="p.type === 'colour' ? rgb(p.any ?? Object.values(p.values)[0]) : ''" :icon="iconOf(p)" :marks="marksOf(p)" :hold="!armed && howOf(p) === 'hold'"
+        :colour="p.type === 'colour' ? rgb(swatchOf(state.show, p)) : ''" :icon="iconOf(p)" :marks="marksOf(p)" :hold="!armed && howOf(p) === 'hold'"
         @tap="tapTarget('presets', p) || press(p, true)" @hold="(down) => press(p, down)" @edit="presetOf = p.id"
         @remove="confirmDelete(`preset &quot;${p.name}&quot;`, () => run('remove', { kind: 'presets', id: p.id }))"
       />
@@ -27,7 +27,7 @@
 <script setup>
 import { computed } from 'vue';
 import PoolCell from './PoolCell.vue';
-import { FADES, howOf } from '../engine/desk.js';
+import { FADES, howOf, swatchOf } from '../engine/desk.js';
 import { FX } from '../engine/effects.js';
 import { TYPES } from '../engine/rig.js';
 import { timeText } from '../engine/time.js';
