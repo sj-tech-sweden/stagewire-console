@@ -212,6 +212,7 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
       next[attr] = name === undefined ? undefined : raw.find((a) => named(to, a) === name && !Object.values(next).includes(a));
     }
     if (raw.every((attr) => next[attr] === attr || named(from, attr) === undefined)) return;
+    delete state.show.parked?.[id]; // it can't stay the same
     for (const values of everyValues()) {
       if (!values[id]) continue;
       const kept = Object.entries(values[id]).flatMap(([attr, entry]) => (!(attr in next) ? [[attr, entry]] : next[attr] ? [[next[attr], entry]] : []));
@@ -238,6 +239,7 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
     for (const run of withFixtures()) run.ids = run.ids.filter((id) => !gone.has(id));
     state.selection = state.selection.filter((id) => !gone.has(id));
     for (const values of everyValues()) for (const id of ids) delete values[id];
+    for (const id of ids) delete state.show.parked?.[id];
   }
   const placeKind = (f) => { f.kind = kindOf(f.attrs, f.pos); };
   // What hangs on it moves along.
@@ -334,7 +336,7 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
         if (id in via) via[to] = via[id];
         delete via[id];
       }
-      for (const values of everyValues()) {
+      for (const values of [...everyValues(), state.show.parked ?? {}]) {
         if (!(id in values)) continue;
         values[to] = values[id];
         delete values[id];

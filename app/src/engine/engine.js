@@ -10,6 +10,7 @@ import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_B
 import { followGroups, withGroup } from './groups.js';
 import { inOther, seconds, timeAt } from './time.js';
 import { LOCKED, refusal } from './lock.js';
+import { holdLight, holdValues, parkCommands, parkedIn } from './park.js';
 import { patchCommands } from './patch.js';
 import { takeRig } from './sync.js';
 import { forgetCue, moveCues, timecodeCommands } from './timecode.js';
@@ -249,6 +250,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     }
 
     const lit = preview ? null : litInSwap();
+    const parked = preview ? {} : parkedIn(raw.show); // a cue that is changed is shown by itself
     for (const f of raw.show.fixtures) {
       out[f.id].base = { ...out[f.id] };
       // After `base`, so that it can't be stored or turned from
@@ -256,10 +258,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       applyEffects(out[f.id], roundsOf, f);
       // an effect of another one doesn't pull it down either
       if (f.id in least && !marked && !moving.has(f.id)) for (const part of [out[f.id], ...(out[f.id].pixels ?? [])]) part.dim = Math.max(part.dim, least[f.id]);
+      if (parked[f.id]) holdValues(out[f.id], parked[f.id]);
       if (kinds[f.id].wheel >= 0) throughWheel(out[f.id], channels[f.type]);
       const shown = (dim) => ((live && raw.blackout) || (lit && !lit.has(f.id)) ? 0 : (dim * (preview ? 100 : raw.master)) / 100);
       for (const pixel of out[f.id].pixels ?? []) pixel.level = shown(pixel.dim);
       out[f.id].level = shown(out[f.id].dim);
+      if (parked[f.id]) holdLight(out[f.id], parked[f.id]);
     }
     return { out, source };
   }
@@ -468,6 +472,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const commands = {
     ...patchCommands({ state, remember, takeRig, now, regroup }),
     ...timecodeCommands({ state, remember }),
+    ...parkCommands({ state, remember, sent: () => output(now(), { live: true }).out }),
 
     // Another show takes over: a new one, or one from a file. Undo brings the old one back.
     openShow({ show: next }) {

@@ -47,6 +47,7 @@ export const staging = ref(false); // the stage and its trusses are being set up
 export const lookOf = ref(null); // the look that was taken into the programmer to be changed
 export const arranging = ref(false); // dragging moves fixtures instead of picking them
 export const fixturesOpen = ref(false); // My fixtures
+export const parkOpen = ref(false);
 export const lightsOpen = ref(false); // where the DMX goes
 export const midiOpen = ref(false); // the MIDI controllers
 export const stagewireOpen = ref(false); // the job in StageWire

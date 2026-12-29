@@ -85,6 +85,9 @@ controller can choose the layout of a window.
 - **Highlight** makes the selected fixtures bright and white, without effects on their light. Then go through them one by one to point
   and focus them, with the others dimmed if you like. It is never stored. A controller can have keys for it, and the command line knows
   `highlight`, `next` and `previous`.
+- **Park** (the pin over the stage) holds the selected fixtures as they are now, whole or one kind of value: a work light, a hazer or a
+  broken moving head. Cues, effects, highlight, the master and blackout don't change them until you unpark them. It is kept in the show, also after a
+  new start, and the top of the screen says how many are parked. On the command line: `park`, `park 3 + 4`, `unpark 3` and `unpark all`.
 - A **look** shows what is in it under Edit. Its values can be taken to the stage, changed there and saved again.
 - **The stage** has its own trusses and towers, kept in the show. Fixtures move along with what they hang on.
 
