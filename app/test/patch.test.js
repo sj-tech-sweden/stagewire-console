@@ -118,3 +118,30 @@ test('pixels come from the library, or from how often the colours come back', ()
   assert.equal(find('LED Light Bar 8', 'd-P4')[2], 8);
   assert.equal(find('Pixel Bar 12', '36 Channels')[2], 12);
 });
+
+test('trusses can be added, moved with what hangs on them, and taken away', () => {
+  const { run, show, get } = setup();
+  assert.deepEqual(show().stage.trusses.map((t) => t.name), ['Back truss', 'Front truss']);
+  run('truss', { tower: true, x: -5, z: 3 });
+  assert.equal(show().stage.trusses[2].name, 'Tower 1');
+  run('patchAdd', { type: rgb, count: 3, first: 1, place: 'Tower 1' });
+  assert.deepEqual([1, 2, 3].map((id) => get(id).pos[0]), [-5, -5, -5]);
+  assert.ok(get(1).pos[2] > get(2).pos[2] && get(3).pos[2] >= 0.6);
+  run('truss', { id: 3, x: -4 });
+  assert.equal(get(2).pos[0], -4);
+  run('patchAdd', { type: rgb, count: 2, first: 11 });
+  const [x, , z] = get(11).pos;
+  run('truss', { id: 1, z: 4, x: 1, name: 'Upstage' });
+  assert.deepEqual([get(11).place, get(11).pos[0], get(11).pos[2]], ['Upstage', Math.round((x + 1) * 10) / 10, Math.round((z - 0.6) * 10) / 10]);
+  assert.match(run('truss', { id: 1, name: 'Front truss' }), /already/);
+  assert.match(run('truss', { id: 1, name: ' ' }), /name/);
+  assert.match(run('stageSize', { height: 3 }), /outside/);
+  assert.equal(run('stageSize', { width: 20 }), undefined);
+  run('truss', { id: 1, x: 9 });
+  assert.equal(show().stage.trusses[0].x, 9);
+  run('patchMove', { id: 11, x: 0, z: 0.2 });
+  assert.equal(get(11).place, 'Floor');
+  run('trussRemove', { id: 1 });
+  assert.equal(show().stage.trusses.length, 2);
+  assert.equal(get(12).place, '');
+});

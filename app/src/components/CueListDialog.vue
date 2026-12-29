@@ -12,8 +12,8 @@
     </ol>
     <template #actions>
       <q-btn flat no-caps color="primary" @click="setup">Fader and buttons</q-btn>
-      <q-btn outline no-caps color="primary" icon="skip_previous" :disable="current < 0" @click="run('back', { exec: exec.id })">Back</q-btn>
-      <q-btn no-caps color="primary" icon="play_arrow" @click="run('go', { exec: exec.id })">Go</q-btn>
+      <q-btn outline no-caps color="primary" icon="skip_previous" :disable="current < 0" @click="run('back', { exec: exec.id })" label="Back" />
+      <q-btn no-caps color="primary" icon="play_arrow" @click="run('go', { exec: exec.id })" label="Go" />
     </template>
   </ec-side-panel>
 </template>
@@ -36,6 +36,6 @@ function setup() {
 }
 function removeCue(i) {
   run('removeCue', { exec: exec.value.id, cue: i });
-  if (!exec.value.cues.length) open.value = false;
+  if (!exec.value.cues.length) setup(); // so it can become something else at once
 }
 </script>

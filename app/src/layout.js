@@ -16,6 +16,7 @@ export const KINDS = {
   time: { name: 'Fade times', icon: 'timelapse' },
   values: { name: 'Values', icon: 'tune' },
   faders: { name: 'Faders', icon: 'equalizer' },
+  buttons: { name: 'Buttons', icon: 'grid_view' },
 };
 
 let count = 0;
@@ -37,9 +38,11 @@ export function standardLayouts() {
       split('row', 90, split('column', 62, win('sheet', 58), win('stage', 42)), split('column', 38, win('groups', 34), win('presets', 66))),
       win('values', 10)) },
     { name: 'Playback', root: split('column', 1,
-      split('row', 48, win('stage', 70), win('effect', 30)), win('faders', 52)) },
+      split('row', 48, win('stage', 45), win('buttons', 35), win('effect', 20)), win('faders', 52)) },
   ].map((layout) => ({ id: newId(), ...layout }));
 }
+
+export const oneWindow = () => ({ root: win('stage', 1) });
 
 export function* windows(node) {
   if (node.kind) yield node;

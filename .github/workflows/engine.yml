@@ -157,3 +157,10 @@ jobs:
 
           - **Mac:** arm64 is for Apple's own chips (M1 and later), x64 for Intel. Open the .dmg and drag the app to Applications. The first time, macOS stops it, because it is not signed: go to System Settings, Privacy & Security, and choose Open Anyway. Allow it on the local network when asked.
           - **Windows:** run the .exe. If Windows warns, choose More info, then Run anyway. Allow it through the firewall when asked." *.dmg *.exe
+      # When this commit is a release (release-please.yml), the apps go there too
+      - if: github.ref == 'refs/heads/main'
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName || true)
+          if [ -n "$tag" ] && [ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$BUILT" ]; then
+            gh release upload "$tag" *.dmg *.exe --clobber
+          fi

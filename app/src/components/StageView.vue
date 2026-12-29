@@ -13,8 +13,10 @@
 
     <path :d="`M150 ${FLOOR - 24}H${W - 150}L${W} ${H}H0Z`" :fill="`url(#${uid}-floor)`" />
     <g class="stage-view__truss">
-      <g v-for="t in trusses" :key="t.y">
-        <path :d="`M${t.x} ${t.y - 9}H${W - t.x}M${t.x} ${t.y + 9}H${W - t.x}`" />
+      <g v-for="t in trusses" :key="t.id" :data-truss="t.id" :transform="t.at">
+        <title v-if="arranging">{{ t.name }}</title>
+        <rect v-if="arranging" class="grip" x="0" y="-22" :width="t.long" height="44" />
+        <path :d="`M0-9H${t.long}M0 9H${t.long}`" />
         <path :d="t.web" class="web" />
       </g>
     </g>
@@ -53,30 +55,29 @@ import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import { arranging, frame, pickedIds, rgb, run, state } from '../useConsole.js';
 import { now } from '../link.js';
 
-// Seen from the audience: 100 units to a metre, x to the right and height upwards.
+// Seen from the audience: x to the right and height upwards, as many metres as the stage is set to.
 // The picture takes the shape of the room it gets, so no fixture falls outside it.
 const uid = useId(); // there may be more than one stage window
 const W = 1200;
 const size = ref({ width: 800, height: 480 });
 const H = computed(() => Math.min(960, Math.max(480, (W * size.value.height) / size.value.width)));
-const grow = computed(() => Math.max(1, Math.min(1.65, 620 / size.value.width))); // marks on a small screen
+const stage = computed(() => state.show.stage);
+const wide = computed(() => W / stage.value.width); // units to a metre sideways
+const grow = computed(() => Math.max(1, Math.min(1.65, 620 / size.value.width)) * Math.min(1, Math.max(0.6, wide.value / 80))); // marks on a small screen, or a big stage
 const beside = computed(() => H.value < 620); // numbers next to the fixture when the rows are close
 const FLOOR = computed(() => H.value - (beside.value ? 40 : 45 + 35 * grow.value));
-const tall = computed(() => (FLOOR.value - 20 - 30 * grow.value) / 5.8); // units to a metre of height
-const X = (m) => W / 2 + m * 100;
+const tall = computed(() => (FLOOR.value - 20 - 30 * grow.value) / (stage.value.height - 0.7)); // units to a metre of height
+const X = (m) => W / 2 + m * wide.value;
 const Y = (m) => FLOOR.value - m * tall.value;
 const rad = Math.PI / 180;
 
-const trusses = computed(() => {
-  const heights = [...new Set(state.show.fixtures.filter((f) => f.pos[2] > 1).map((f) => f.pos[2]))];
-  return heights.map((z) => {
-    const y = Y(z);
-    const x = z > 5 ? 240 : 80;
-    let web = `M${x} ${y + 9}`;
-    for (let at = x + 20, up = true; at <= W - x; at += 20, up = !up) web += `L${at} ${y + (up ? -9 : 9)}`;
-    return { x, y, web };
-  });
-});
+// Each is drawn lying down from its left end, and a tower is turned to stand on the floor
+const trusses = computed(() => stage.value.trusses.map((t) => {
+  const long = t.tower ? t.z * tall.value : t.length * wide.value;
+  let web = 'M0 9';
+  for (let at = 20, up = true; at <= long; at += 20, up = !up) web += `L${at} ${up ? -9 : 9}`;
+  return { id: t.id, name: t.name, long, web, at: t.tower ? `translate(${X(t.x)} ${FLOOR.value}) rotate(-90)` : `translate(${X(t.x - t.length / 2)} ${Y(t.z)})` };
+}));
 
 const beams = computed(() => state.show.fixtures.map((f) => ({ ...f, bar: isBar(f) })).flatMap((f) => {
   const o = frame.value.out[f.id];
@@ -117,7 +118,7 @@ function beam(f, part, o) {
     length = dy > 0.4 ? (FLOOR.value + 14 - y) / dy : 620;
   } else if (f.kind === 'floor') {
     dy = -1;
-    dx = f.bar ? 0 : -f.pos[0] * 0.05;
+    dx = f.bar ? 0 : (-f.pos[0] * 0.6) / stage.value.width;
     length = (f.bar ? 2 : 4.1) * tall.value;
     if (f.bar) spread = 9;
   } else if (f.bar) {
@@ -125,7 +126,7 @@ function beam(f, part, o) {
     spread = 9;
   } else if (f.kind === 'par') length = 3.2 * tall.value;
   else {
-    dx = -f.pos[0] * 0.1;
+    dx = (-f.pos[0] * 1.2) / stage.value.width;
     length = 5.4 * tall.value;
     spread = 40;
   }
@@ -195,6 +196,14 @@ function place(event) {
 function down(event) {
   if (event.button) return;
   const id = under(event);
+  const truss = arranging.value && !id && stage.value.trusses.find((t) => t.id === Number(event.target.closest?.('[data-truss]')?.dataset.truss));
+  if (truss) {
+    event.preventDefault();
+    svg.value.setPointerCapture(event.pointerId);
+    const [x, y] = place(event);
+    moving.value = { truss: truss.id, dx: X(truss.x) - x, dy: Y(truss.z) - y, tower: truss.tower, started: false };
+    return;
+  }
   if (!id) return;
   event.preventDefault();
   svg.value.setPointerCapture(event.pointerId);
@@ -209,10 +218,12 @@ function down(event) {
 }
 function move(event) {
   if (moving.value) {
-    const { id, dx, dy, started } = moving.value;
+    const { id, truss, tower, dx, dy, started } = moving.value;
     const [x, y] = place(event);
     moving.value.started = true;
-    run('patchMove', { id, x: (x + dx - W / 2) / 100, z: (FLOOR.value - y - dy) / tall.value, quiet: started });
+    const to = { x: (x + dx - W / 2) / wide.value, z: (FLOOR.value - y - dy) / tall.value, quiet: started };
+    if (truss) run('truss', { id: truss, x: to.x, quiet: started, ...(tower ? {} : { z: to.z }) });
+    else run('patchMove', { id, ...to });
     return;
   }
   if (!picking.value) return;

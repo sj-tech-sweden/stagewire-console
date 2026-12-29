@@ -5,7 +5,7 @@
 
 import { ATTRS, FX_ATTRS, has, typeOf } from './rig.js';
 import { applyEffects, FX, newEffect, placesOf } from './effects.js';
-import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, kindOfExec, speedAt } from './desk.js';
+import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, speedAt } from './desk.js';
 import { inOther, seconds, timeAt } from './time.js';
 import { patchCommands } from './patch.js';
 
@@ -13,7 +13,8 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 export const PAGE_SIZE = 8;
-export const pagesOf = (show) => Math.ceil(show.executors.length / PAGE_SIZE);
+export const KEYS_ON_PAGE = 16;
+export const pagesOf = (show) => Math.ceil(show.executors.filter((e) => !isKey(e)).length / PAGE_SIZE);
 const UNDO_STEPS = 40;
 
 export function createEngine(show, { now = () => performance.now() / 1000, wrap = (state) => state } = {}) {
@@ -102,13 +103,28 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         level: run.flash ? 1 : exec.level / 100, speed: speedAt(exec.speed ?? 50), size: (exec.size ?? 100) / 100,
       });
     }
+    // a swap goes over everything for as long as it is held
+    for (const layer of list) layer.order = layer.run.order + (layer.run.swap ? 1e9 : 0);
     for (const [id, run] of withToggles ? Object.entries(raw.toggles) : []) {
       const found = raw.show.presets.find((p) => p.id === +id);
       if (!found) continue;
       const links = linksTo(found, run.ids);
-      list.push({ run, key: `t${id}`, target: run.off ? {} : links, before: run.off ? links : {}, level: 1, speed: 1, size: 1 });
+      list.push({ run, key: `t${id}`, target: run.off ? {} : links, before: run.off ? links : {}, level: 1, speed: 1, size: 1, order: run.order });
     }
-    return list.sort((a, b) => a.run.order - b.run.order);
+    return list.sort((a, b) => a.order - b.order);
+  }
+
+  // While a swap is held only the fixtures in it are lit, and the ones in an executor that is kept out
+  // of swaps. Null when there is none.
+  function litInSwap() {
+    const on = Object.entries(raw.running).filter(([, run]) => !run.off).map(([id, run]) => [raw.show.executors.find((e) => e.id === +id), run]).filter(([exec]) => exec);
+    if (!on.some(([, run]) => run.swap)) return null;
+    const lit = new Set();
+    for (const [exec, run] of on) {
+      if (!run.swap && !exec.stays) continue;
+      for (const [id, entries] of Object.entries(tracked(exec, run.cue))) if (Object.values(entries).some(Boolean)) lit.add(+id);
+    }
+    return lit;
   }
 
   const progress = (run, at) => (run.fade > 0 ? clamp((at - run.start) / run.fade, 0, 1) : 1);
@@ -155,10 +171,11 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       }
     }
 
+    const lit = litInSwap();
     for (const f of raw.show.fixtures) {
       out[f.id].base = { ...out[f.id] };
       applyEffects(out[f.id], roundsOf, f);
-      const shown = (dim) => (raw.blackout ? 0 : (dim * raw.master) / 100);
+      const shown = (dim) => (raw.blackout || (lit && !lit.has(f.id)) ? 0 : (dim * raw.master) / 100);
       for (const pixel of out[f.id].pixels ?? []) pixel.level = shown(pixel.dim);
       out[f.id].level = shown(out[f.id].dim);
     }
@@ -450,6 +467,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         toggle: () => (on ? stop(exec) : start(exec, 0)),
         off: () => stop(exec),
         flash: () => commands.flash({ exec, down }),
+        swap: () => commands.flash({ exec, down, swap: true }),
         temp: () => {
           if (down && !on) {
             start(exec, 0);
@@ -472,10 +490,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       else if (x.fader === 'speed' || x.fader === 'size') x[x.fader] = clamp(value, 0, 100);
       else commands.level({ exec, value });
     },
-    // { kind, of, fader, buttons, name }
+    // { kind, of, fader, buttons, name, stays }
     setExec({ exec, ...changes }) {
       const x = executor(exec);
       if (changes.kind && changes.kind !== 'cues' && x.cues.length) return `"${x.name}" has cues. Use an empty executor for this, or delete it first`;
+      if (changes.buttons && !(changes.buttons.length >= 1 && changes.buttons.length <= (isKey(x) ? 1 : MOST_BUTTONS))) return `An executor has 1 to ${MOST_BUTTONS} buttons`;
+      if (changes.kind && changes.kind !== 'cues' && isKey(x)) return 'This one has no fader';
       remember();
       if (changes.kind && changes.kind !== kindOfExec(x)) for (const key of ['buttons', 'of', 'fader']) delete x[key];
       Object.assign(x, clone(changes));
@@ -491,17 +511,18 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       commands.togglesOff();
     },
 
-    flash({ exec, down }) {
+    // A swap is a flash that also takes the light off everything else.
+    flash({ exec, down, swap = false }) {
       const run = state.running[exec];
       if (down) {
-        if (run && !run.off) Object.assign(run, { flash: true });
+        if (run && !run.off) Object.assign(run, { flash: true, swap });
         else {
           start(exec, 0, 0);
-          if (state.running[exec]) Object.assign(state.running[exec], { flash: true, borrowed: true });
+          if (state.running[exec]) Object.assign(state.running[exec], { flash: true, swap, borrowed: true });
         }
       } else if (run?.flash) {
         if (run.borrowed) delete state.running[exec];
-        else run.flash = false;
+        else Object.assign(run, { flash: false, swap: false });
       }
     },
 
@@ -541,8 +562,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
     // A look keeps everything that is held now, colours and effects and all, with its fixtures. Links
     // to presets stay links, so a changed colour or effect changes the look too.
-    storeLook({ id, name }) {
-      const values = everythingHeld();
+    // `only`: just what is in the programmer, for a look that was taken there to be changed.
+    storeLook({ id, name, only }) {
+      const values = only ? held() : everythingHeld();
       if (!Object.keys(values).length) return 'Set some values or start an effect first';
       const found = preset(id);
       // a link to another look becomes what that look holds
@@ -555,6 +577,30 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       remember();
       if (found) found.values = values;
       else state.show.presets.push({ id: nextId(state.show.presets), type: 'look', name: name || 'New look', values });
+    },
+
+    // Puts what a look holds in the programmer, with its fixtures selected, so it can be changed there.
+    editLook({ id }) {
+      const found = preset(id);
+      remember();
+      toggle(found, false);
+      state.programmer = {};
+      for (const key of Object.keys(moves)) delete moves[key];
+      for (const [fid, entries] of Object.entries(found.values)) if (fixture(+fid)) state.programmer[fid] = clone(entries);
+      state.selection = state.show.fixtures.map((f) => f.id).filter((fid) => fid in state.programmer);
+    },
+    // Takes fixtures out of a look, or one kind of value of them.
+    trimLook({ id, ids, type }) {
+      const { values } = preset(id);
+      const left = clone(values);
+      for (const fid of ids) {
+        for (const attr of Object.keys(left[fid] ?? {})) if (!type || typeOf(attr) === type) delete left[fid][attr];
+        if (left[fid] && !Object.keys(left[fid]).length) delete left[fid];
+      }
+      if (!Object.keys(left).length) return 'That is all there is in it. Delete the look instead';
+      remember();
+      preset(id).values = left;
+      if (state.toggles[id]) state.toggles[id].ids = fixturesOf(preset(id));
     },
 
     // A preset keeps one value per fixture. When all are the same, any fixture can use it.

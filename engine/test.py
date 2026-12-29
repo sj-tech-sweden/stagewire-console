@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 QLC_REPO = "https://github.com/mcallegari/qlcplus"
-QLC_COMMIT = "0f5f612"
+QLC_COMMIT = "0f5f612ac4554ba28796cd5d00d43af1b0288d2d"
 RTMIDI_REPO = "https://github.com/thestk/rtmidi"
 RTMIDI_COMMIT = "7e31b5bfcc9350058fbaf81d62a8eb39dd29c5f7"  # 6.1.0
 

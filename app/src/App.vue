@@ -16,6 +16,7 @@
             <ec-theme-options :model-value="theme" :labels="{ light: 'Light', dark: 'Dark', auto: 'Auto' }" @update:model-value="setTheme" />
             <q-separator />
             <q-item v-close-popup clickable @click="patching = true"><q-item-section>Patch</q-item-section></q-item>
+            <q-item v-close-popup clickable @click="staging = true"><q-item-section>Stage and trusses</q-item-section></q-item>
             <q-item v-close-popup clickable @click="midiOpen = true"><q-item-section>MIDI controllers</q-item-section></q-item>
             <q-separator />
             <q-item v-close-popup clickable @click="newShow"><q-item-section>New show</q-item-section></q-item>
@@ -46,11 +47,13 @@
         <command-bar class="desk__command" />
         <encoder-bar class="desk__values" :class="{ 'is-away': section !== 'values' }" />
         <executor-bar class="desk__faders" :class="{ 'is-away': section !== 'faders' }" />
+        <key-window class="desk__keys" :class="{ 'is-away': section !== 'buttons' }" />
       </q-page>
     </q-page-container>
 
     <input ref="file" type="file" accept=".json,application/json" hidden aria-label="Show file" @change="chosen">
     <patch-dialog />
+    <stage-setup />
     <lights-dialog />
     <midi-dialog />
     <store-dialog />
@@ -69,6 +72,8 @@ import EcHeader from '@sj-tech-sweden/ui/vue/EcHeader.vue';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import EcThemeOptions from '@sj-tech-sweden/ui/vue/EcThemeOptions.vue';
 import logo from '@sj-tech-sweden/ui/assets/logo-mark.svg';
+import KeyWindow from './components/KeyWindow.vue';
+import StageSetup from './components/StageSetup.vue';
 import StagePanel from './components/StagePanel.vue';
 import GroupPool from './components/GroupPool.vue';
 import PresetPool from './components/PresetPool.vue';
@@ -89,7 +94,7 @@ import PresetPanel from './components/PresetPanel.vue';
 import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, layout } from './useLayouts.js';
 import { lights, link } from './link.js';
-import { arm, armed, arranging, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, state } from './useConsole.js';
+import { arm, armed, arranging, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, staging, state } from './useConsole.js';
 
 const $q = useQuasar();
 const lightsText = computed(() => {
@@ -113,6 +118,7 @@ const sections = [
   { id: 'presets', name: 'Presets', icon: 'palette' },
   { id: 'values', name: 'Values', icon: 'tune' },
   { id: 'faders', name: 'Faders', icon: 'equalizer' },
+  { id: 'buttons', name: 'Buttons', icon: 'grid_view' },
 ];
 const section = ref('presets');
 

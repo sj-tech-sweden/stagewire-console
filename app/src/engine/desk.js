@@ -1,6 +1,7 @@
 // What the buttons and faders of an executor, and the buttons in the pools, can do.
 
-import { TYPES } from './rig.js';
+import { ATTRS, FX_ATTRS, TYPES, typeOf } from './rig.js';
+import { FX } from './effects.js';
 import { timeFader, timeText } from './time.js';
 
 // `hold` ones work for as long as they are pressed. `on` says which kinds of executor can have them.
@@ -10,9 +11,10 @@ export const BUTTONS = {
   toggle: { name: 'On and off', icon: 'power_settings_new', on: ['cues'] },
   off: { name: 'Off', icon: 'stop', on: ['cues'] },
   flash: { name: 'Flash while held', icon: 'bolt', hold: true, on: ['cues'] },
+  swap: { name: 'Swap: only this while held', icon: 'center_focus_strong', hold: true, on: ['cues'] },
   temp: { name: 'On while held, with fades', icon: 'touch_app', hold: true, on: ['cues'] },
   beats: { name: 'Seconds or beats', icon: 'music_note', on: ['fade'] },
-  snap: { name: 'Snap, no fade', icon: 'flash_on', on: ['fade'] },
+  snap: { name: 'Snap, no fade', icon: 'keyboard_tab', on: ['fade'] },
   normal: { name: 'Back to normal', icon: 'restart_alt', on: ['speed', 'size'] },
   tap: { name: 'Tap tempo', icon: 'timer', on: ['cues', 'fade', 'speed', 'size'] },
   none: { name: 'Nothing', icon: '', on: ['cues', 'fade', 'speed', 'size'] },
@@ -42,7 +44,11 @@ export const FADES = TYPES.filter((t) => !['time', 'gobo', 'look'].includes(t.id
 const fadeName = (of) => (of === 'all' ? 'All fades' : `${TYPES.find((t) => t.id === of).name.replace(/s$/, '')} fade`);
 
 export const kindOfExec = (exec) => exec.kind ?? 'cues';
-export const buttonsOf = (exec) => exec.buttons ?? EXEC_KINDS[kindOfExec(exec)].buttons;
+// From 101 on they have one big button and no fader, as in the window with buttons
+export const FIRST_KEY = 101;
+export const isKey = (exec) => exec.id >= FIRST_KEY;
+export const MOST_BUTTONS = 4;
+export const buttonsOf = (exec) => exec.buttons ?? (isKey(exec) ? ['toggle'] : EXEC_KINDS[kindOfExec(exec)].buttons);
 export const execName = (exec) => exec.name || { fade: () => fadeName(exec.of), speed: () => 'Effect speed', size: () => 'Effect size' }[exec.kind]?.() || '';
 
 // A speed fader is normal in the middle, a quarter at the bottom and four times at the top.
@@ -61,4 +67,52 @@ export function faderOf(state, exec) {
   if (exec.fader === 'speed') return { value: exec.speed ?? 50, text: speedText(exec.speed ?? 50) };
   if (exec.fader === 'size') return { value: exec.size ?? 100, text: `${Math.round(exec.size ?? 100)} %` };
   return { value: exec.level, text: `${Math.round(exec.level)} %` };
+}
+
+// What a look or a cue holds, for reading: fixtures with the same in them share a line,
+// { ids, parts: [{ type, text, colour }] }.
+export function contentsOf(show, values) {
+  const lines = new Map();
+  for (const { id } of show.fixtures) {
+    if (!values[id]) continue;
+    const parts = partsOf(show, values[id], id);
+    const key = JSON.stringify(parts);
+    if (!lines.has(key)) lines.set(key, { ids: [], parts });
+    lines.get(key).ids.push(id);
+  }
+  return [...lines.values()];
+}
+function partsOf(show, entries, id) {
+  const parts = [];
+  for (const { id: type } of TYPES) {
+    const texts = [];
+    const own = {};
+    let colour = null;
+    for (const [attr, entry] of Object.entries(entries)) {
+      if (typeOf(attr) !== type) continue;
+      const preset = entry?.p && show.presets.find((p) => p.id === entry.p);
+      if (preset) {
+        if (!texts.includes(preset.name)) texts.push(preset.name);
+        if (type === 'colour') colour = preset.any ?? preset.values[id] ?? null;
+      } else if (attr in FX_ATTRS) texts.push(entry?.fx ? FX[entry.fx.shape].name : 'No effect');
+      else if (!entry || entry.v === undefined) texts.push(`${ATTRS[attr].name} let go`);
+      else if (type === 'colour') own[attr] = entry.v;
+      else texts.push(`${ATTRS[attr].name} ${Math.round(entry.v * 10) / 10}${ATTRS[attr].unit === '%' ? ' %' : ATTRS[attr].unit}`);
+    }
+    if (Object.keys(own).length) {
+      colour = { r: 255, g: 255, b: 255, ...colour, ...own };
+      texts.push('Own colour');
+    }
+    if (texts.length) parts.push({ type, text: texts.join(', '), ...(colour ? { colour: { r: colour.r, g: colour.g, b: colour.b } } : {}) });
+  }
+  return parts;
+}
+// 1, 2, 3, 7 as "1–3, 7"
+export function numbersText(ids) {
+  const runs = [];
+  for (const id of [...ids].sort((a, b) => a - b)) {
+    if (runs.length && runs[runs.length - 1][1] === id - 1) runs[runs.length - 1][1] = id;
+    else runs.push([id, id]);
+  }
+  return runs.map(([a, b]) => (a === b ? `${a}` : b === a + 1 ? `${a}, ${b}` : `${a}–${b}`)).join(', ');
 }

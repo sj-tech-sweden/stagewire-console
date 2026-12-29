@@ -50,7 +50,12 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
   every bar, or treat a bar as one light. Picking single pixels by hand is not possible yet.
 - **Fade times** are kept per kind of value, in seconds or in beats that follow the tempo. They can be
   set from presets or from a fader.
-- Each **executor** has a fader and three buttons that can be set up (`app/src/engine/desk.js`).
+- Each **executor** has a fader and one to four buttons that can be set up (`app/src/engine/desk.js`). Executors
+  from 101 on are only a button, in a window of their own.
+- **Swap** starts an executor for as long as its button is held, and takes the light off every fixture that is not
+  in it. An executor can be set up to stay lit.
+- A **look** shows what is in it under Edit. Its values can be taken to the stage, changed there and saved again.
+- **The stage** has its own trusses and towers, kept in the show. Fixtures move along with what they hang on.
 
 ## MIDI controllers
 
@@ -61,7 +66,7 @@ MIDI controllers, where you also choose what a control does by moving it.
 | X-Touch Compact | What it does |
 |---|---|
 | Faders 1 to 8, main fader | The executors on the page, the grand master |
-| Button rows 1, 2 and 4 | The top, middle and bottom button of each executor |
+| Button rows 1, 2 and 4 | The first three buttons of each executor |
 | Button row 3 | Selects groups 1 to 8 |
 | Knobs over the faders | Dimmer, pan, tilt, red, green, blue, zoom, strobe of the selected fixtures |
 | First two knobs at the right | Speed and size of all effects |
@@ -70,6 +75,15 @@ MIDI controllers, where you also choose what a control does by moving it.
 Both layers do the same. The setup is kept per computer, not in the show. A fader without a motor takes over
 when it passes the level on the screen. `app/src/engine/controls.js` has the devices and choices, `midi.js`
 the behaviour, and `engine/console/midi.h` reaches the devices through RtMidi.
+
+## Releases
+
+The release called `try` always has the newest build. Real versions come from release-please: it keeps a pull
+request open with the next number and the changelog, and merging that makes the release with the apps on it.
+It reads the commit messages, which start with `feat:` or `fix:`. For its pull request to start the tests it needs
+a secret called `RELEASE_PLEASE_TOKEN`; without one, Actions must be allowed to create pull requests.
+
+Renovate keeps the packages and the fixed commits of QLC+ (once a month) and RtMidi up to date.
 
 ## The engine
 

@@ -21,7 +21,7 @@
     </div>
     <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
 
-    <q-select outlined dense label="Where" :options="PLACES.map((p) => p.name)" :model-value="shared('place')" @update:model-value="(place) => change('patchPlace', { ids, place })" />
+    <q-select outlined dense label="Where" :options="placesIn(state.show).map((p) => p.name)" :model-value="shared('place')" @update:model-value="(place) => change('patchPlace', { ids, place })" />
     <div v-if="one" class="form__row form__row--three">
       <ec-number-field
         v-for="(axis, i) in AXES" :key="`${axis.id}${one.id}`" outlined dense suffix="m" :step="0.1" :decimals="1" :label="axis.name" :labels="NUMBER" :min="axis.min" :max="axis.max"
@@ -36,7 +36,7 @@
         <q-checkbox label="Turn tilt the other way" :model-value="fixtures.every((f) => f.tiltInvert)" @update:model-value="(tiltInvert) => change('patchHang', { ids, tiltInvert })" />
       </div>
     </template>
-    <q-btn no-caps flat color="primary" icon="open_with" class="form__left" @click="emit('arrange')">Drag them on the stage instead</q-btn>
+    <q-btn no-caps flat color="primary" icon="open_with" class="form__left" @click="emit('arrange')" label="Drag them on the stage instead" />
 
     <template v-if="changing">
       <type-picker v-model="type" />
@@ -47,7 +47,7 @@
     </template>
     <div v-else class="form__buttons form__buttons--start">
       <q-btn no-caps outline color="primary" @click="changing = true">Change type</q-btn>
-      <q-btn no-caps outline color="negative" icon="delete_outline" @click="remove">Delete</q-btn>
+      <q-btn no-caps outline color="negative" icon="delete_outline" @click="remove" label="Delete" />
     </div>
 
     <details v-if="channels.length">
@@ -65,17 +65,17 @@
 import { computed, ref, watch } from 'vue';
 import EcNumberField from '@sj-tech-sweden/ui/vue/EcNumberField.vue';
 import TypePicker from './TypePicker.vue';
-import { freeAddress, MAX_UNIVERSE, PLACES, sizeOf, STAGE, typeIn, typeName } from '../engine/patch.js';
+import { freeAddress, LIMITS, MAX_UNIVERSE, placesIn, sizeOf, typeIn, typeName } from '../engine/patch.js';
 import { NUMBER, confirmDelete, engine, refresh, state } from '../useConsole.js';
 
 const props = defineProps({ ids: { type: Array, required: true } });
 const emit = defineEmits(['arrange', 'renumbered']);
 const TURNS = [[0, 'To the audience'], [90, 'To the right'], [180, 'To the back'], [-90, 'To the left']].map(([value, label]) => ({ value, label }));
-const AXES = [
-  { id: 'x', name: 'Sideways', min: -STAGE.width, max: STAGE.width },
-  { id: 'y', name: 'Forwards', min: -10, max: 10 },
-  { id: 'z', name: 'Height', min: 0, max: STAGE.height },
-];
+const AXES = computed(() => [
+  { id: 'x', name: 'Sideways', min: -state.show.stage.width / 2, max: state.show.stage.width / 2 },
+  { id: 'y', name: 'Forwards', min: LIMITS.y[0], max: LIMITS.y[1] },
+  { id: 'z', name: 'Height', min: 0, max: state.show.stage.height },
+]);
 
 const fixtures = computed(() => props.ids.map((id) => state.show.fixtures.find((f) => f.id === id)).filter(Boolean));
 const one = computed(() => (fixtures.value.length === 1 ? fixtures.value[0] : null));

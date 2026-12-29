@@ -145,14 +145,15 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       }
       // make a copy, change it, and get it back after a restart
       await layout('Playback').click();
-      const change = page.getByRole('button', { name: 'Change this layout' });
-      await change.click();
-      await page.getByRole('button', { name: 'Make a copy' }).click();
+      await page.getByRole('button', { name: 'New layout' }).click();
+      await page.getByText('Start from Playback').click();
+      await page.locator('.q-menu').waitFor({ state: 'detached' });
+      assert.equal(await page.locator('.layouts__tab').count(), 5);
       await page.locator('#layout-name').fill('My gig');
       const windows = page.locator('.window');
-      assert.equal(await windows.count(), 3);
-      await windows.nth(1).getByRole('button', { name: 'Add a window below' }).click();
       assert.equal(await windows.count(), 4);
+      await windows.nth(1).getByRole('button', { name: 'Add a window below' }).click();
+      assert.equal(await windows.count(), 5);
       await windows.nth(2).locator('select').selectOption('groups');
       const wide = (await windows.nth(0).boundingBox()).width;
       const line = await page.locator('.split--row > .split__line').first().boundingBox();
@@ -162,7 +163,7 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       await page.mouse.up();
       assert.ok(Math.abs(wide - (await windows.nth(0).boundingBox()).width - 150) < 4);
       await shot('9-edit');
-      const [from, to] = [await windows.nth(0).boundingBox(), await windows.nth(3).boundingBox()];
+      const [from, to] = [await windows.nth(0).boundingBox(), await windows.nth(4).boundingBox()];
       await page.mouse.move(from.x + 20, from.y + 20);
       await page.mouse.down();
       await page.mouse.move(to.x + 30, to.y + 20, { steps: 6 });
@@ -174,10 +175,15 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       assert.equal(await page.locator('.layouts__list [aria-pressed=true]').innerText(), 'My gig');
       assert.equal(await page.locator('.window').nth(0).locator('.executors').count(), 1);
       // leaving with Cancel changes nothing
-      await change.click();
+      await page.getByRole('button', { name: 'Change My gig' }).click();
       await windows.nth(0).getByRole('button', { name: 'Remove this window' }).click();
       await page.getByRole('button', { name: 'Cancel' }).click();
-      assert.equal(await windows.count(), 4);
+      assert.equal(await windows.count(), 5);
+      await page.getByRole('button', { name: 'New layout' }).click();
+      await page.getByText('Start with one window').click();
+      assert.equal(await windows.count(), 1);
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      assert.equal(await page.locator('.layouts__tab').count(), 5);
       await layout('Busk').click();
     }
     // a look needs no selection; effects are toggles that can be edited; faders and buttons can be chosen
@@ -201,6 +207,36 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await press(cell('Fire'));
     await page.waitForTimeout(150);
     assert.equal(await lit(cell('Fire')), false);
+    // see what is in a look, change it with the usual tools, and take a part out
+    const side = page.locator('.q-dialog');
+    await press(page.getByRole('button', { name: 'Edit', exact: true }));
+    await press(cell('Fire'));
+    await side.locator('.look li').first().waitFor();
+    const parts = await side.locator('.look').innerText();
+    for (const text of [/14 fixtures/, /1–4/, /Amber/, /Sparkle/, /Straight down/]) assert.match(parts, text);
+    await page.waitForTimeout(300);
+    await shot('14-look');
+    await press(side.getByRole('button', { name: 'Change it on the stage' }));
+    await closed();
+    assert.equal(await page.locator('.mark.is-picked').count(), 14);
+    assert.equal(await page.locator('.mark__level.from-programmer').count(), 6);
+    await shot('14-changing');
+    await tab('Colour');
+    await press(cell('Green'));
+    await press(page.getByRole('button', { name: 'Save the look' }));
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator('.mark.is-picked').count(), 0);
+    await tab('Looks');
+    await press(page.getByRole('button', { name: 'Edit', exact: true }));
+    await press(cell('Fire'));
+    await side.locator('.look li').first().waitFor();
+    assert.doesNotMatch(await side.locator('.look').innerText(), /Amber/);
+    assert.match(await side.locator('.look').innerText(), /Green/);
+    await press(side.getByRole('button', { name: /^Take 101–106 out/ }));
+    await page.waitForTimeout(100);
+    assert.match(await side.locator('.look').innerText(), /8 fixtures/);
+    await press(side.getByRole('button', { name: 'Done' }));
+    await closed();
     // an effect runs along the pixels of the LED bars
     await press(cell('Pixel run'));
     await page.waitForTimeout(200);
@@ -235,16 +271,86 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await page.waitForTimeout(100);
     assert.match(await page.locator('.presets').innerText(), /Colour\s+4 beats/);
     await shot('16-fades');
+    // a new time is typed
+    await press(page.getByRole('button', { name: 'New time' }));
+    await press(side.getByText('Seconds', { exact: true }));
+    const field = side.locator('.time__number input');
+    await field.fill('2,5');
+    await shot('16-type');
+    await field.press('Enter');
+    await closed();
+    assert.equal(await cell('2.5 s').count(), 1);
     await part('Faders');
+    // up is a higher page
+    const [upper, lower] = [await page.getByRole('button', { name: 'Next page' }).boundingBox(), await page.getByRole('button', { name: 'Previous page' }).boundingBox()];
+    assert.ok(upper.y < lower.y);
     await press(page.getByRole('button', { name: 'Next page' }));
+    // an empty executor can be set up also when there is something to store
+    await part('Presets');
+    await tab('Looks');
+    await press(cell('Fire'));
+    await part('Faders');
+    await press(page.getByRole('button', { name: 'Set up executor 13' }));
+    await pick('What it is', 'Speed of all effects');
+    await press(side.getByRole('button', { name: 'Done' }));
+    await closed();
+    await part('Presets');
+    await press(cell('Fire'));
+    await part('Faders');
     await press(page.locator('.exec').nth(3).locator('.exec__head'));
     await pick('What it is', 'Fade time');
-    await pick('Middle', 'Tap tempo');
+    await pick('Button 2', 'Tap tempo');
+    await press(side.getByRole('button', { name: 'Add a button' }));
+    await pick('Button 4', 'Seconds or beats');
     await shot('17-buttons');
     await press(page.locator('.q-dialog').getByRole('button', { name: 'Done' }));
     await closed();
     assert.match(await page.locator('.exec').nth(3).innerText(), /fade/i);
+    assert.equal(await page.locator('.exec').nth(3).locator('.exec__keys .key').count(), 4);
+    await shot('17-four');
     await press(page.getByRole('button', { name: 'Previous page' }));
+    // the window with only buttons; a swap takes the light off everything else
+    if (small) await part('Buttons');
+    else await page.locator('.layouts__list button', { hasText: 'Playback' }).click();
+    await page.waitForTimeout(200);
+    const level = (id) => mark(id).locator('.mark__level').textContent();
+    const lit201 = await level(201);
+    assert.notEqual(lit201, '0');
+    const swap = await page.locator('.keys .cell', { hasText: 'Spots only' }).boundingBox();
+    await page.mouse.move(swap.x + 20, swap.y + 20);
+    await page.mouse.down();
+    await page.waitForTimeout(120);
+    assert.equal(await level(201), '0');
+    assert.equal(await level(101), '100');
+    await shot('18-swap');
+    await page.mouse.up();
+    await page.waitForTimeout(120);
+    assert.equal(await level(201), lit201);
+    await press(page.locator('.keys .cell', { hasText: 'Bars red' }));
+    await page.waitForTimeout(120);
+    assert.equal(await lit(page.locator('.keys .cell', { hasText: 'Bars red' })), true);
+    await press(page.locator('.keys .cell', { hasText: 'Bars red' }));
+    await press(page.locator('.keys .cell.is-empty').first());
+    await shot('18-setup');
+    await press(side.getByRole('button', { name: 'Done' }));
+    await closed();
+    if (!small) await page.locator('.layouts__list button', { hasText: 'Busk' }).click();
+    // the trusses
+    await press(page.getByRole('button', { name: 'Set up the stage' }));
+    await page.waitForTimeout(300);
+    const trusses = page.locator('.stage-view [data-truss]');
+    assert.equal(await trusses.count(), 4);
+    await press(side.getByRole('button', { name: 'Tower', exact: true }));
+    assert.equal(await trusses.count(), 5);
+    const back = side.getByRole('region', { name: 'Back truss' });
+    const high = (await mark(101).boundingBox()).y;
+    await back.getByLabel('Height').fill('3.9');
+    await back.getByLabel('Height').press('Tab');
+    await page.waitForTimeout(150);
+    assert.ok((await mark(101).boundingBox()).y > high + 5, 'fixtures move along with their truss');
+    await shot('19-stage');
+    await press(side.getByRole('button', { name: 'Done' }));
+    await closed();
     // a new show, patched without StageWire
     const more = async (item) => {
       await press(page.getByRole('button', { name: 'More' }));

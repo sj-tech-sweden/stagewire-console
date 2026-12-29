@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEngine } from '../src/engine/engine.js';
+import { createEngine, pagesOf } from '../src/engine/engine.js';
 import { demoShow } from '../src/engine/demo.js';
 import { applyEffects, FX, newEffect } from '../src/engine/effects.js';
-import { buttonsOf, faderOf } from '../src/engine/desk.js';
+import { buttonsOf, contentsOf, faderOf, numbersText } from '../src/engine/desk.js';
 import { readShow } from '../src/engine/show.js';
-import { inOther, stepTime, timeAt, timeFader, timeText } from '../src/engine/time.js';
+import { inOther, readTime, stepTime, timeAt, timeFader, timeText } from '../src/engine/time.js';
 
 function setup() {
   let time = 100;
@@ -251,4 +251,75 @@ test('effects run along the pixels of LED bars', () => {
   run('patchType', { ids: [301], type: { model: 'Four', channels: type.channels.slice(0, 12) } });
   assert.equal(state.show.fixtures.find((f) => f.id === 301).pixels, 4);
   assert.equal(look(301).pixels.length, 4);
+});
+
+test('a swap takes the light off everything that is not in it, for as long as it is held', () => {
+  const { run, look, exec, state, wait } = setup();
+  run('go', { exec: 1 }); // the front
+  run('go', { exec: 2 }); // the pars
+  wait(3);
+  run('select', { ids: [301], mode: 'only' });
+  run('set', { attr: 'dim', value: 70 });
+  run('press', { exec: 101, button: 0 });
+  assert.equal(look(101).level, 100);
+  assert.deepEqual([1, 201, 301].map((id) => look(id).level), [0, 0, 0]);
+  assert.ok(look(301).pixels.every((p) => p.level === 0));
+  run('press', { exec: 101, button: 0, down: false });
+  assert.equal(state.running[101], undefined);
+  assert.equal(look(301).level, 70);
+  // one that is kept out of it stays, and one that runs already goes on after it
+  run('setExec', { exec: 1, stays: true, buttons: ['go', 'off', 'swap', 'none'] });
+  run('go', { exec: 3 });
+  run('press', { exec: 101, button: 0 });
+  assert.ok(look(201).dim > 0 && look(201).level === look(201).dim);
+  run('press', { exec: 101, button: 0, down: false });
+  run('press', { exec: 1, button: 2 });
+  assert.equal(look(101).level, 0);
+  run('press', { exec: 1, button: 2, down: false });
+  assert.equal(state.running[1].off, false);
+  assert.match(run('setExec', { exec: 1, buttons: [] }), /1 to 4/);
+  assert.match(run('setExec', { exec: 110, kind: 'speed' }), /no fader/);
+  assert.equal(exec(110).kind, undefined);
+});
+
+test('what is in a look can be read, changed and trimmed', () => {
+  const { run, look, preset, state, wait } = setup();
+  const fire = preset('look', 'Fire');
+  assert.deepEqual(contentsOf(state.show, fire.values).map((l) => [numbersText(l.ids), ...l.parts.map((p) => p.text)]), [
+    ['1–4', 'Amber', 'Sparkle'], ['5–8', 'Red', 'Sparkle'], ['101–106', 'Full', 'Warm', 'Straight down'],
+  ]);
+  run('pressPreset', { id: preset('look', 'Pixel run').id }); // another one that is on stays out of it
+  run('editLook', { id: fire.id });
+  assert.equal(state.selection.length, 14);
+  run('select', { ids: [1], mode: 'only' });
+  run('set', { attr: 'r', value: 10 });
+  assert.equal(run('storeLook', { id: fire.id, only: true }), undefined);
+  assert.equal(fire.values[301], undefined);
+  assert.match(contentsOf(state.show, fire.values).find((l) => l.ids.includes(1)).parts[0].text, /Own colour/);
+  run('clearAll');
+  run('pressPreset', { id: fire.id });
+  wait(1);
+  assert.equal(look(1).r, 10);
+  run('trimLook', { id: fire.id, ids: [5, 6], type: 'effect' });
+  assert.deepEqual(Object.keys(fire.values[5]), ['r', 'g', 'b']);
+  run('trimLook', { id: fire.id, ids: [5, 6] });
+  assert.equal(fire.values[5], undefined);
+  assert.match(run('trimLook', { id: fire.id, ids: Object.keys(fire.values).map(Number) }), /Delete the look/);
+  assert.equal(numbersText([7, 1, 2, 3, 9, 10]), '1–3, 7, 9, 10');
+});
+
+test('typed times', () => {
+  assert.deepEqual(['2', '0,5', '.75', '', '1,', 'x', '-1', '99'].map((t) => readTime(t, false)), [2, 0.5, 0.75, null, 1, null, null, 60]);
+  assert.deepEqual(readTime('3', true), { beats: 3 });
+  assert.equal(readTime('0', false, 0.1), 0.1);
+});
+
+test('a show from before the stage and the buttons gets both', () => {
+  const old = demoShow();
+  delete old.stage;
+  old.executors = old.executors.slice(0, 16);
+  const show = readShow(old, demoShow);
+  assert.deepEqual(show.stage.trusses.map((t) => t.name), ['Back truss', 'Middle truss', 'Low truss', 'Front truss']);
+  assert.equal(show.executors.length, 48);
+  assert.equal(pagesOf(show), 2);
 });
