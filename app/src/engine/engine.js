@@ -6,7 +6,7 @@
 import { ATTRS, FX_ATTRS, has, typeOf } from './rig.js';
 import { about, AUTO, onlyChosen, wheelAt } from './channels.js';
 import { applyEffects, FX, newEffect, placesOf } from './effects.js';
-import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, speedAt, yieldsOf } from './desk.js';
+import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, speedAt, stepOf, yieldsOf } from './desk.js';
 import { inOther, seconds, timeAt } from './time.js';
 import { patchCommands } from './patch.js';
 import { takeRig } from './sync.js';
@@ -22,6 +22,9 @@ export const pagesOf = (show) => Math.ceil(show.executors.filter((e) => !isKey(e
 const UNDO_STEPS = 40;
 // What a colour means for these when it says nothing about them
 const BESIDE = { uv: 0, wheel: AUTO };
+// What highlight makes of a fixture. Where it points, its zoom and its focus stay.
+const BRIGHT = { dim: 100, strobe: 0, r: 255, g: 255, b: 255, ...BESIDE, gobo: 0 };
+const DIMMED = 20; // percent, for lowlight
 
 export function createEngine(show, { now = () => performance.now() / 1000, wrap = (state) => state } = {}) {
   // `raw` is for reading many times a second, `state` for changes the screen has to notice.
@@ -38,6 +41,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     size: 100,
     page: 0, // of the executors, the same on every screen and on motor faders
     canUndo: false,
+    highlight: false, // the selected fixtures are bright and white, to find and point them
+    lowlight: false, // and the others in the row that is stepped through are dimmed
+    step: null, // { ids, at }: a selection that is gone through one by one, see stepOf
   };
   const state = wrap(raw);
   const undo = [];
@@ -196,6 +202,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     const lit = litInSwap();
     for (const f of raw.show.fixtures) {
       out[f.id].base = { ...out[f.id] };
+      // After `base`, so that it can't be stored or turned from
+      if (raw.highlight) highlight(out[f.id], f, kinds[f.id]);
       applyEffects(out[f.id], roundsOf, f);
       if (kinds[f.id].wheel >= 0) throughWheel(out[f.id], channels[f.type]);
       const shown = (dim) => (raw.blackout || (lit && !lit.has(f.id)) ? 0 : (dim * raw.master) / 100);
@@ -203,6 +211,23 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       out[f.id].level = shown(out[f.id].dim);
     }
     return { out, source };
+  }
+
+  function highlight(o, f, kind) {
+    const on = raw.selection.includes(f.id);
+    if (!on && !(raw.lowlight && stepOf(raw)?.ids.includes(f.id))) return;
+    const still = (attr) => {
+      if (o[attr]) roundsOf(o[attr]); // it goes on counting, so it is still in step afterwards
+      o[attr] = undefined;
+    };
+    still('fxDim');
+    if (!on) {
+      o.dim = DIMMED;
+      return;
+    }
+    still('fxCol');
+    for (const [attr, value] of Object.entries(BRIGHT)) if (attr in o) o[attr] = value;
+    if ('prism' in o) o.prism = kind.rest.prism ?? 0;
   }
 
   // What a colour wheel makes of the colour. When that is all the fixture has, it shows the colour on the
@@ -369,6 +394,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       state.toggles = {};
       state.selection = [];
       state.programmer = {};
+      Object.assign(state, { highlight: false, lowlight: false, step: null });
     },
     nameShow({ name }) {
       if (!name.trim()) return 'A show needs a name';
@@ -377,6 +403,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     },
 
     select({ ids, mode = 'toggle' }) {
+      state.step = null;
       const known = ids.filter(fixture);
       if (mode === 'only') state.selection = [...known];
       else if (mode === 'add') state.selection = [...new Set([...state.selection, ...known])];
@@ -385,6 +412,22 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       else {
         const all = known.every((id) => state.selection.includes(id));
         commands.select({ ids: known, mode: all ? 'remove' : 'add' });
+      }
+    },
+
+    highlight({ on = !state.highlight } = {}) { state.highlight = !!on; },
+    lowlight({ on = !state.lowlight } = {}) { state.lowlight = !!on; },
+    // One fixture of the selection at a time: by 1 or -1, and 0 is all of them again
+    step({ by }) {
+      const now_ = stepOf(state);
+      const ids = (now_?.ids ?? state.selection).filter(fixture);
+      if (by === 0) commands.select({ ids, mode: 'only' });
+      else if (ids.length < 2) return 'Select more than one fixture first';
+      else {
+        const at = now_ ? ids.indexOf(state.selection[0]) + Math.sign(by) : by > 0 ? 0 : -1;
+        const next = (at + ids.length) % ids.length;
+        commands.select({ ids: [ids[next]], mode: 'only' });
+        state.step = { ids: [...ids], at: next };
       }
     },
 

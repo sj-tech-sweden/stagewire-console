@@ -71,6 +71,25 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.match(await strip.innerText(), /Red spots/);
     await shot('4-faders');
 
+    // highlight, one fixture at a time
+    await press(page.locator('.stage').getByRole('button', { name: 'All', exact: true }));
+    const count = await page.locator('.mark.is-picked').count();
+    await press(page.getByRole('button', { name: 'Highlight', exact: true }));
+    await press(page.getByRole('button', { name: 'Dim others' }));
+    await press(page.getByRole('button', { name: 'Next fixture' }));
+    await press(page.getByRole('button', { name: 'Next fixture' }));
+    await page.waitForTimeout(120);
+    assert.match(await page.locator('.stage__at').innerText(), new RegExp(`^2 of ${count}: `));
+    assert.equal(await page.locator('.mark.is-picked .mark__level').textContent(), '100');
+    assert.equal(await mark(1).locator('.mark__level').textContent(), '20');
+    await shot('4-highlight');
+    await press(page.getByRole('button', { name: `All ${count} again` }));
+    assert.equal(await page.locator('.mark.is-picked').count(), count);
+    await press(page.getByRole('button', { name: 'Dim others' }));
+    await press(page.getByRole('button', { name: 'Highlight', exact: true }));
+    assert.equal(await page.locator('.stage__steps').count(), 0);
+    await press(clear);
+
     // command line, number keys, cue list, undo
     await page.locator('#command-line').fill('1 thru 4 at 35');
     await page.locator('#command-line').press('Enter');

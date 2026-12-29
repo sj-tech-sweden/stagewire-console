@@ -4,7 +4,7 @@
 // because on Windows only one program at a time can have it.
 
 import { ACTIONS, canPlace, isAction, knownAs, presetOf } from './controls.js';
-import { buttonsOf, faderOf, FIRST_KEY } from './desk.js';
+import { buttonsOf, faderOf, FIRST_KEY, stepOf } from './desk.js';
 import { KEYS_ON_PAGE, pagesOf, PAGE_SIZE } from './engine.js';
 import { ATTRS, has } from './rig.js';
 
@@ -14,6 +14,7 @@ const ECHO = 0.25; // what a fader sends while its motor runs is not a hand
 const SETTLE = 0.3; // after opening, some devices send nonsense
 
 // io: midiPorts() -> JSON names, midiOpen(name, on) -> false when it can't, midiSend(name, bytes), saveMidi(text)
+const STEPS = { next: 1, previous: -1, whole: 0 };
 export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () => null, heard() {} } }) {
   let settings = {};
   try { settings = JSON.parse(saved) ?? {}; } catch { /* the first time, or a damaged file */ }
@@ -118,6 +119,7 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
       const group = state.show.groups.find((g) => g.id === action.no);
       if (group) run('select', { ids: group.fixtures });
     } else if (action.do === 'pageBack' || action.do === 'pageNext') run('page', { to: state.page + (action.do === 'pageNext' ? 1 : -1) });
+    else if (action.do in STEPS) run('step', { by: STEPS[action.do] });
     else run(action.do, {});
     return undefined;
   }
@@ -146,6 +148,9 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
       }
       case 'pageBack': return on(state.page > 0);
       case 'pageNext': return on(state.page < pagesOf(state.show) - 1);
+      case 'highlight': return on(state.highlight);
+      case 'lowlight': return on(state.lowlight);
+      case 'whole': return on(stepOf(state));
       case 'tap': return inBeat();
       case 'clear': return on(state.selection.length || Object.keys(state.programmer).length);
       case 'blackout': return state.blackout ? 2 : 0;

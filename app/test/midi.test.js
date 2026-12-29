@@ -237,3 +237,17 @@ test('names, and choices that make no sense', () => {
   }
   for (const [key, action] of [['note:1:1', { do: 'master' }], ['x', { do: 'tap' }], ['cc:1:1', { do: 'fader', strip: 8 }], ['cc:1:1', { do: 'constructor' }], ['cc:1:1', null], ['cc:1:1', { do: 'preset', type: 'x', no: 1 }]]) assert.ok(!isAction(key, action));
 });
+
+test('keys for highlight and for going through the selection', () => {
+  const { play, set, state, run } = setup();
+  run('select', { ids: [1, 2], mode: 'only' });
+  const press = (action) => { set({ key: 'note:1:52', action }); play(0x90, 52, 127); play(0x80, 52, 0); };
+  press({ do: 'highlight' });
+  assert.equal(state.highlight, true);
+  press({ do: 'next' });
+  assert.deepEqual(state.selection, [1]);
+  press({ do: 'previous' });
+  assert.deepEqual(state.selection, [2]);
+  press({ do: 'whole' });
+  assert.deepEqual(state.selection, [1, 2]);
+});

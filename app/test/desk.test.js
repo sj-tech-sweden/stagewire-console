@@ -391,3 +391,64 @@ test('an executor goes off when later ones have taken over everything it does', 
   wait(0.1);
   assert.equal(on(12), false);
 });
+
+test('highlight finds fixtures, one at a time, and is never stored', () => {
+  const { run, state, look, preset, wait, engine } = setup();
+  run('go', { exec: 2 });
+  wait(3);
+  run('select', { ids: [3, 1, 2], mode: 'only' });
+  run('pressPreset', { id: preset('effect', 'Chase').id });
+  const before = [look(1).r, look(1).g, look(1).b];
+  run('highlight');
+  assert.deepEqual([3, 1, 2].map((id) => look(id).level), [100, 100, 100]);
+  assert.deepEqual([look(1).r, look(1).g, look(1).b], [255, 255, 255]);
+  assert.ok(look(5).g < 255, 'the others stay as they are');
+
+  // one by one in the order they were picked, round and round
+  run('step', { by: 1 });
+  assert.deepEqual(state.selection, [3]);
+  run('step', { by: 1 });
+  run('lowlight');
+  assert.deepEqual([3, 1, 2].map((id) => look(id).level), [20, 100, 20]);
+  run('step', { by: -1 });
+  run('step', { by: -1 });
+  assert.deepEqual(state.selection, [2]);
+  run('step', { by: 0 });
+  assert.deepEqual(state.selection, [3, 1, 2]);
+  run('step', { by: -1 });
+  assert.deepEqual(state.selection, [2]);
+  // something else is picked, and it starts from there
+  run('select', { ids: [1], mode: 'only' });
+  assert.match(run('step', { by: 1 }), /more than one/);
+
+  // the values underneath are the ones that count
+  run('select', { ids: [1], mode: 'only' });
+  assert.deepEqual(['r', 'g', 'b'].map((c) => engine.baseValues()[1][c]), before);
+  run('nudge', { attr: 'r', by: 10 });
+  run('storePreset', { type: 'colour', name: 'Kept' });
+  assert.deepEqual(state.show.presets.at(-1).any, { r: before[0] + 10, g: before[1], b: before[2] });
+
+  // the master and blackout still count
+  run('master', { value: 50 });
+  assert.equal(look(1).level, 50);
+  run('blackout');
+  assert.equal(look(1).level, 0);
+});
+
+test('an effect is still in step after highlight', () => {
+  const [a, b] = [setup(), setup()];
+  for (const { run, preset, wait } of [a, b]) {
+    run('bpm', { value: 97 });
+    run('select', { ids: [1, 2, 3, 4], mode: 'only' });
+    run('set', { attr: 'dim', value: 100 });
+    run('pressPreset', { id: preset('effect', 'Wave').id });
+    wait(1.3);
+  }
+  a.run('effectSpeed', { value: 70 });
+  b.run('effectSpeed', { value: 70 });
+  a.run('highlight');
+  a.wait(2);
+  b.wait(2);
+  a.run('highlight');
+  assert.ok(Math.abs(a.look(2).dim - b.look(2).dim) < 0.01);
+});

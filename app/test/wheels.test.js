@@ -197,3 +197,21 @@ test('a show from before gets the ranges that the library knows now', () => {
   assert.equal(levels(1).length, 1);
   assert.equal(engine.state.canUndo, true);
 });
+
+test('highlight opens the wheel, the gobo and the prism, and leaves the focus', () => {
+  const { engine, levels, pick } = rig(SPOT);
+  pick(1);
+  engine.run('preset', { id: preset(engine, 'Red') });
+  engine.run('set', { attr: 'prism', value: 200 });
+  engine.run('set', { attr: 'focus', value: 80 });
+  engine.run('set', { attr: 'pan', value: 45 });
+  const was = levels(1);
+  engine.run('highlight');
+  const now = levels(1);
+  assert.equal(now[0], 255);
+  assert.ok(now[3] < 10, 'open');
+  assert.ok(now[4] < 128, 'out');
+  assert.deepEqual([now[1], now[5]], [was[1], was[5]]);
+  engine.run('highlight', { on: false });
+  assert.deepEqual(levels(1), was);
+});
