@@ -21,7 +21,7 @@
             </tbody>
           </table>
         </div>
-        <ec-empty-state v-else icon="timer" title="Nothing on the timeline yet" text="Press Record, start the clock and run the show by hand: every button you press lands here. Or add things one by one." />
+        <ec-empty-state v-else icon="timer" title="Nothing on the timeline yet" text="Press Record, start the clock and run the show by hand: the buttons, faders and presets you use land here. Or add things one by one." />
       </section>
       <aside v-if="setup || ids.length" class="patch__form">
         <q-btn flat no-caps dense icon="arrow_back" class="patch__back" label="Timeline" @click="pick([])" />
