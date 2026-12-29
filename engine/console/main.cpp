@@ -25,6 +25,7 @@
 #include <QNetworkInterface>
 #include <QRandomGenerator>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTcpServer>
@@ -215,6 +216,12 @@ public:
         }
         m_wake.notify_one();
     }
+    /** Whether the last try to write this file failed */
+    bool failed(const QString &path)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_failed.contains(path);
+    }
 
 private:
     void loop()
@@ -228,16 +235,22 @@ private:
             const auto next = m_waiting.extract(m_waiting.begin());
             lock.unlock();
             const double from = seconds();
-            if (!writeFile(next.key(), next.mapped().first, next.mapped().second))
+            const bool written = writeFile(next.key(), next.mapped().first, next.mapped().second);
+            if (!written)
                 fprintf(stderr, "could not save %s\n", qPrintable(next.key()));
             times.add("write", from);
             lock.lock();
+            if (written)
+                m_failed.remove(next.key());
+            else
+                m_failed.insert(next.key());
         }
     }
 
     std::mutex m_mutex;
     std::condition_variable m_wake;
     std::map<QString, std::pair<QByteArray, bool>> m_waiting;
+    QSet<QString> m_failed;
     bool m_running = true;
     std::thread m_thread; // last, so that everything it uses is there when it starts
 };
@@ -444,7 +457,14 @@ public:
     {
         if (!set.isEmpty())
             m_lights->set(QJsonDocument::fromJson(set.toUtf8()).object());
-        return QJsonDocument(m_lights->status()).toJson(QJsonDocument::Compact);
+        QJsonObject status = m_lights->status();
+        status["unsaved"] = unsaved();
+        return QJsonDocument(status).toJson(QJsonDocument::Compact);
+    }
+    /** The show on the disk is not the last one, because writing it failed */
+    bool unsaved()
+    {
+        return m_saver->failed(m_data.filePath("show.json"));
     }
     Q_INVOKABLE QString midiPorts()
     {
@@ -690,6 +710,7 @@ int main(int argc, char **argv)
     };
     here.arrived = arrive;
     here.quit = [&] { QTimer::singleShot(100, &app, &QCoreApplication::quit); };
+    here.unsaved = [&] { return outside.unsaved(); };
     here.listen(&server);
 
     outside.open = [&](const QString &address) -> QString {

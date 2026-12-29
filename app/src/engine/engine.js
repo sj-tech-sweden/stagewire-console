@@ -55,7 +55,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     programmer: {}, // fixture id -> attribute -> entry
     running: {}, // executor id -> { cue, prev, start, fade, order, off, flash }
     toggles: {}, // preset id -> { ids, via, start, fade, order, off }: buttons in the pools that are on
-    played: {}, // values that the timeline put on, under the programmer. They are always links to presets
+    played: {}, // values that the timeline put on, under the programmer. Links to presets, or { of } the number of one that was deleted
     master: 100,
     blackout: false,
     bpm: 120,
@@ -910,7 +910,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
           for (const [fid, entries] of Object.entries(own ? links : fromGroups(links, via))) next[fid] = { ...next[fid], ...entries };
         } else if (!on) {
           for (const fid of ids ?? Object.keys(next)) {
-            const left = Object.entries(next[fid] ?? {}).filter(([, entry]) => entry?.p !== id);
+            const left = Object.entries(next[fid] ?? {}).filter(([, entry]) => (entry?.p ?? entry?.of) !== id);
             if (left.length) next[fid] = Object.fromEntries(left);
             else delete next[fid];
           }
@@ -1429,6 +1429,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
           const { id: gone, ...fx } = attr in FX_ATTRS ? read(entry, +fid, attr) ?? {} : {};
           const value = attr in FX_ATTRS ? (fx.shape ? clone(fx) : null) : clone(read(entry, +fid, attr) ?? null);
           entries[attr] = value === null ? null : withGroup(attr in FX_ATTRS ? { fx: value } : { v: value }, entry.g);
+          // the timeline takes it away by its number later
+          if (map !== state.played) continue;
+          if (value === null) delete entries[attr];
+          else entries[attr].of = id;
         }
       }
     }

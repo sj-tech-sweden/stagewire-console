@@ -20,6 +20,7 @@
 </template>
 
 <script setup>
+import { onBeforeUnmount } from 'vue';
 import { ClosePopup as vClosePopup } from 'quasar';
 
 const props = defineProps({
@@ -50,4 +51,5 @@ function release() {
   if (down) emit('hold', false);
   down = false;
 }
+onBeforeUnmount(release); // the page was turned meanwhile
 </script>

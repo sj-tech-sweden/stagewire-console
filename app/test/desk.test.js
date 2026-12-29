@@ -718,6 +718,21 @@ test('Clear in blind leaves what the timeline holds on the lights', () => {
   run('blind', { on: false });
   run('clear');
   assert.deepEqual(state.played, {});
+  // one that is deleted meanwhile stays on, and can still be taken away, also after Undo
+  for (const back of [false, true]) {
+    run('select', { ids: [1], mode: 'only' });
+    run('set', { attr: 'dim', value: 30 });
+    run('storePreset', { type: 'dimmer', name: 'Gone' });
+    run('clearAll');
+    const { id } = state.show.presets.at(-1);
+    run('hold', { list: [{ id, on: true, ids: [1], via: {} }] });
+    run('remove', { kind: 'presets', id });
+    assert.equal(state.played[1].dim.p, undefined);
+    assert.ok('v' in state.played[1].dim);
+    if (back) run('undo');
+    run('hold', { list: [{ id, on: false, ids: [1] }] });
+    assert.deepEqual(state.played, {});
+  }
 });
 
 test('a deleted preset that is in the timeline does not give its number to a new one', () => {

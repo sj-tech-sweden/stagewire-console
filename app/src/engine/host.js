@@ -30,6 +30,7 @@ import { createTimecode } from './timecode.js';
 
 const SAVE_AFTER = 1; // seconds without a change
 const SAVE_ANYWAY = 10; // seconds, for hands that never rest
+const SAVE_AGAIN = 10; // seconds before it tries again when writing the show failed
 const SYNC_AFTER = 0.5;
 const ONLY = 'This device can only play back';
 const LET_GO = 2.5; // seconds without a word from a screen that holds a button
@@ -70,6 +71,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
   let changed = 0; // when the last command came
   let toSave = false;
   let savedAt = at;
+  let unsaved = false; // writing the show failed the last time
   let toSync = false;
   let front = null; // the screen on this computer that was used last. Store, Edit and what is typed live there
   let pad = {};
@@ -321,6 +323,11 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
         }
       }
       timecode.idle(now);
+      // A full disk, for one. It is tried again, and as long as it fails App.vue shows it
+      const failed = !!JSON.parse(io.lights('')).unsaved;
+      if (failed && !unsaved) everyone({ type: 'say', text: "The show can't be saved. Is the disk full? Keep it with Save to a file. The lights go on" });
+      unsaved = failed;
+      if (unsaved && now - savedAt > SAVE_AGAIN) toSave = true;
       if (toSave && (now - changed > SAVE_AFTER || now - savedAt > SAVE_ANYWAY)) {
         toSave = false;
         savedAt = now;
