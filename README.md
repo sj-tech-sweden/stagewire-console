@@ -180,7 +180,8 @@ A fixture that is not there can be made in the patch, and one that is wrong can 
 - Give it cells in columns and rows, say where number 1 is and how the others follow, and fill in their
   channels in one go. The picture shows the order. A light that hangs turned around or upside down is set in the patch.
 - Or paste the channel list from the manual: `1 Dimmer`, `3-26 RGB`, `8 x RGBW`. Lines such as `0-10 Open` tell
-  what the channel above them does.
+  what the channel above them does. The tables of a manual can be pasted as they are, also when each cell comes
+  on a line of its own, and with all modes at once. The editor says what it found before anything is replaced.
 - Choose several channels at once to say what they do, which cell they belong to and what their values mean.
 - **Try it** sends what you see to one real fixture, cell by cell or a channel at a time. It stops when the
   editor closes, in a blackout, and when the screen is lost.

@@ -472,6 +472,11 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
 .type__colours button { width: 44px; height: 44px; border: 2px solid var(--ec-border); border-radius: var(--ec-radius-md); cursor: pointer; }
 .type__colours button[aria-pressed='true'] { outline: 2px solid var(--ec-accent); outline-offset: 2px; }
 .type__paste, .type__bulk { padding: 12px; border: 1px solid var(--ec-border); border-radius: var(--ec-radius-md); }
+.type__found { font-size: var(--ec-size-sm); }
+.type__found p, .type__found h4 { margin: 0; font-size: inherit; line-height: 1.4; }
+.type__found h4 { font-weight: 600; }
+.type__found ul { overflow-y: auto; max-height: 200px; margin: 4px 0 0; padding-left: 18px; }
+.type__found .problem { display: block; }
 .type__said { flex: 1; margin: 0; font-size: var(--ec-size-sm); color: var(--ec-text-secondary); }
 .type-values { display: flex; gap: 8px; }
 .type-values > * { flex: 1; min-width: 0; }
