@@ -9,7 +9,8 @@ import { applyEffects, FX, newEffect, newStep, placesOf, stepsIn } from './effec
 import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, rankOf, speedAt, stepOf, yieldsOf } from './desk.js';
 import { stepText } from './history.js';
 import { followGroups, withGroup } from './groups.js';
-import { inOther, seconds, timeAt } from './time.js';
+import { withoutGone } from './missing.js';
+import { BEATS, inOther, seconds, timeAt } from './time.js';
 import { LOCKED, refusal } from './lock.js';
 import { holdLight, holdValues, parkCommands, parkedIn } from './park.js';
 import { patchCommands } from './patch.js';
@@ -32,7 +33,6 @@ const within = (value, min, max) => {
 export const PAGE_SIZE = 8;
 export const KEYS_ON_PAGE = 16;
 export const pagesOf = (show) => Math.ceil(show.executors.filter((e) => !isKey(e)).length / PAGE_SIZE);
-const OF_A_CUE = ['editCue', 'cueTime', 'trimCue', 'blockCue', 'removeCue', 'changeCue'];
 const TURN = 1.5; // seconds without turning, and the next turn is a step of its own
 const UNDO_STEPS = 40;
 // What a colour means for these when it says nothing about them
@@ -392,7 +392,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   // Every effect counts its own rounds, so a change of speed goes on from where it is. A new one
   // starts in step with the beat.
   function roundsOf(fx) {
-    const { beats } = fx.time;
+    const beats = typeof fx.time === 'number' ? 0 : fx.time.beats || BEATS[1]; // a round of nothing would stand still
     const key = `${fx.id ?? `${fx.shape} ${JSON.stringify(fx.time)}`} ${fx.by ?? ''}`;
     clocks[key] ??= { rounds: beats ? beat / beats : 0 };
     return Object.assign(clocks[key], { beats, seconds: beats ? 0 : fx.time, speed: fx.speed ?? 1, used: true }).rounds;
@@ -455,8 +455,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   }
   // Turning a value is one step for as long as the same hand goes on with the same fixtures
   let turned = null; // { what, step, at }
-  function rememberTurn(attr) {
-    const what = `${attr} ${state.blind} ${state.selection}`;
+  function rememberTurn(what_) {
+    const what = `${what_} ${state.blind} ${state.selection}`;
     if (turned?.what !== what || turned.step !== state.past.at(-1)?.id || now() - turned.at > TURN) {
       remember();
       turned = { what, step: state.stepNo };
@@ -960,7 +960,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const found = preset(id);
       const [attr] = Object.keys(found.any);
       if (changes.shape && FX[changes.shape].attr !== attr) return 'Make a new effect for that';
-      if (!quiet) remember();
+      // at the end of its range an encoder turns on without changing anything
+      if (quiet && Object.entries(changes).every(([key, value]) => JSON.stringify(found.any[attr][key]) === JSON.stringify(value))) return;
+      if (quiet) rememberTurn(`effect ${id} ${Object.keys(changes)}`); // an encoder or a slider
+      else remember();
       const fx = found.any[attr];
       if (changes.shape && !!FX[changes.shape].steps !== !!FX[fx.shape].steps) {
         const { size, steps, around } = newEffect(changes.shape); // degrees and percent are not the same
@@ -1258,6 +1261,11 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         // The others keep a value of their own
         if (same && !Object.keys(found.values).some((fid) => !values[fid])) Object.assign(found, { any: { ...found.any, ...any }, values: {} });
         else for (const [fid, entries] of Object.entries(values)) found.values[fid] = { ...found.values[fid], ...entries };
+        // One that brings its own fixtures brings the new ones too
+        if (found.fixtures) {
+          found.fixtures = [...new Set([...found.fixtures, ...Object.keys(values).map(Number)])];
+          if (state.toggles[id]) state.toggles[id].ids = fixturesOf(found);
+        }
         return;
       }
       state.show.presets.push({ id: nextPreset(), type, name: name || 'New preset', values: same ? {} : values, ...(same ? { any } : {}), ...(include ? { fixtures: Object.keys(values).map(Number) } : {}) });
@@ -1475,9 +1483,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (!commands[command]) throw new Error(`unknown command ${command}`);
       const no = raw.stepNo;
       try {
-        // Another screen can have deleted it a moment ago
-        if (OF_A_CUE.includes(command) && !executor(args.exec)?.cues[args.cue]) return 'That cue is not there any more';
-        return refusal(raw, command, args) ?? commands[command](args);
+        const locked = refusal(raw, command, args);
+        if (locked) return locked;
+        const { problem, args: known } = withoutGone(raw, command, args);
+        return problem ?? commands[command](known);
       } finally {
         if (raw.stepNo > no) for (const one of state.past) if (!one.text) one.text = stepText(command, args, undo.at(-1), raw);
       }

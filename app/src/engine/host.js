@@ -90,7 +90,6 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
   function run(command, args, but) {
     let problem;
     const was = timecode.before(command, args);
-    trouble = '';
     try { problem = engine.run(command, args); } catch (e) { problem = String(e); }
     changed = time;
     toSync = true;
@@ -177,6 +176,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
     leave(screen) { remote.leave(screen); },
     remote(screen, message) { remote.ask(message, time); },
     command(screen, { n, command, args }) {
+      if (command !== 'typesKnow') trouble = ''; // that one a screen does by itself
       hands(screen, command, args);
       send(screen, { type: 'ack', n, problem: run(command, args, screen) });
     },
@@ -296,10 +296,9 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       }
       try {
         midi.feed(now, () => (engine.state.blind ? engine.output(now).out : out));
-        stagewire.light(levels, now);
         feed.frame(now);
       } catch (e) {
-        wentWrong(e, 'Something goes wrong with a controller or StageWire. The lights go on');
+        wentWrong(e, 'Something goes wrong with a controller. The lights go on');
       }
       for (const universe of levels.keys()) last.set(universe, now);
       // Lights hold what they heard last, so they are told to go dark before it is quiet
@@ -307,6 +306,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
         if (now - at > DARK) last.delete(universe);
         else if (!levels.has(universe)) levels.set(universe, new Uint8Array(UNIVERSE));
       }
+      try { stagewire.light(levels, now); } catch (e) { wentWrong(e, 'Something goes wrong with StageWire. The lights go on'); }
       return [...levels].flatMap(([universe, levels]) => [universe, levels.buffer]);
     },
     // Now and then, when there is time: save the show and let the screens check that they agree.
