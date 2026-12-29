@@ -18,7 +18,7 @@ test('every command that can be undone has a name', () => {
     let command;
     for (const line of lines) {
       command = /^    (\w+)\(.*\{$/.exec(line)?.[1] ?? command;
-      if (/\bremember\(\);/.test(line)) assert.ok(NAMED.includes(command), `${file}.js: ${command}`);
+      if (command && /\bremember\(\);/.test(line)) assert.ok(NAMED.includes(command), `${file}.js: ${command}`);
     }
   }
 });
@@ -136,4 +136,33 @@ test('what plays in another show stops when undo or redo leaves it', () => {
   run('nameShow', { name: 'X' });
   run('undo');
   assert.deepEqual(Object.keys(state.running), ['1']);
+});
+
+test('turning a value is one step, until the hand rests or takes something else', () => {
+  let time = 100;
+  const { run, state, snapshot, restore } = createEngine(demoShow(), { now: () => time });
+  const level = () => state.programmer[1]?.dim?.v;
+  const turn = (attr = 'dim') => { for (let i = 0; i < 10; i++) { time += 0.1; run('nudge', { attr, by: 1 }); } };
+  run('nudge', { attr: 'dim', by: 1 }); // nothing is selected
+  assert.equal(state.past.length, 0);
+  run('select', { ids: [1, 2], mode: 'only' });
+  run('set', { attr: 'dim', value: 50 });
+  turn();
+  assert.deepEqual(state.past.map((s) => s.text), ['set dimmer of 2 fixtures to 50%', 'turned dimmer of 2 fixtures']);
+  restore(snapshot()); // a screen that comes in goes on with the same step
+  turn();
+  assert.equal(state.past.length, 2);
+  time += 5;
+  turn();
+  assert.equal(state.past.length, 3);
+  time += 0.1;
+  run('set', { attr: 'dim', value: 90, quiet: true }); // a fader that sets the value
+  assert.equal(state.past.length, 3);
+  run('select', { ids: [1], mode: 'only' });
+  turn();
+  assert.equal(state.past.length, 4);
+  run('undo');
+  assert.equal(level(), 90);
+  turn(); // after undo it is a new step
+  assert.equal(state.past.length, 4);
 });

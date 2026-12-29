@@ -180,7 +180,7 @@ test('a fixture goes to StageWire, and replaces the one there only when asked', 
   s.answer('/refresh', 200, TOKEN(2));
   const sent = s.answer('/own-fixtures', 409, { detail: 'It is there' });
   assert.deepEqual([sent.method, sent.url, sent.body], ['PUT', 'https://a.se/api/v1/lighting/own-fixtures', fixture]);
-  assert.deepEqual(s.got.at(-1), { type: 'swTaken', name: 'Bar' });
+  assert.deepEqual(s.got.at(-1), { type: 'swTaken', name: 'Bar', maker: 'Own' });
   s.ask('send', { fixture });
   s.answer('/own-fixtures', 401, {}); // the key ran out in between: the same again
   s.answer('/refresh', 200, TOKEN(3));

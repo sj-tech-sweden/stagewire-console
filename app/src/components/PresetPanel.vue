@@ -26,13 +26,17 @@
 
         <template v-if="preset.type !== 'look'">
           <q-option-group
-            :model-value="preset.fixtures?.length ? 'own' : 'picked'" dense
-            :options="[{ label: 'It goes to the fixtures you have selected', value: 'picked' }, { label: 'It has its own fixtures, so no selecting', value: 'own', disable: !preset.fixtures?.length && !state.selection.length }]"
+            :model-value="preset.fixtures ? 'own' : 'picked'" dense
+            :options="[{ label: 'It goes to the fixtures you have selected', value: 'picked' }, { label: 'It has its own fixtures, so no selecting', value: 'own', disable: !preset.fixtures && !state.selection.length }]"
             @update:model-value="(to) => change({ fixtures: to === 'own' ? [...state.selection] : null })"
           />
           <p v-if="preset.fixtures?.length" class="note">{{ count(preset.fixtures.length) }}: {{ preset.fixtures.join(', ') }}</p>
+          <template v-else-if="preset.fixtures">
+            <p class="note">Its fixtures are not in the patch any more, so it does nothing.</p>
+            <q-btn no-caps outline color="primary" :disable="!state.selection.length" label="Use the selected fixtures" @click="change({ fixtures: [...state.selection] })" />
+          </template>
           <p v-else-if="!state.selection.length" class="note">To give it fixtures, select them on the stage or tap a group. This panel stays open.</p>
-          <q-select v-if="preset.fixtures?.length" outlined dense emit-value map-options label="Take the fixtures from" :model-value="null" :options="sources" @update:model-value="(fixtures) => change({ fixtures })" />
+          <q-select v-if="preset.fixtures" outlined dense emit-value map-options label="Take the fixtures from" :model-value="null" :options="sources" @update:model-value="(fixtures) => change({ fixtures })" />
         </template>
 
         <q-checkbox :model-value="preset.fade !== undefined" label="A fade time of its own" @update:model-value="(own) => change({ fade: own ? { beats: 1 } : null })" />

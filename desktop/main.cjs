@@ -39,8 +39,19 @@ function startEngine() {
   });
 }
 
+// One that was there already does not tell us when it stops, so it is asked. From then on it is ours.
+async function watchEngine() {
+  for (let missed = 0; missed < 3;) {
+    await wait(1000);
+    if (quitting) return;
+    missed = (await answers()) ? 0 : missed + 1;
+  }
+  startEngine();
+}
+
 async function open() {
-  if (!(await answers())) startEngine();
+  if (await answers()) watchEngine();
+  else startEngine();
   for (let i = 0; i < 100 && !(await answers()); i++) await wait(100);
   if (!(await answers())) {
     dialog.showErrorBox('The lighting engine did not start', `Something else may be using port ${PORT}. There is more in ${path.join(app.getPath('userData'), 'engine.log')}`);

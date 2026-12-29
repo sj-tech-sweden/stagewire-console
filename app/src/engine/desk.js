@@ -34,10 +34,10 @@ export const POOL_BUTTONS = {
   hold: 'On while it is held',
 };
 export const howOf = (preset) => preset.button ?? (['effect', 'look'].includes(preset.type) ? 'toggle' : 'select');
-// The fixtures that a preset brings itself, or null when it goes to the selected ones
+// The fixtures that a preset brings itself, or null when it goes to the selected ones. None at all when they were deleted.
 export function fixturesOf(preset) {
   if (preset.type === 'look') return Object.keys(preset.values).map(Number);
-  return preset.fixtures?.length ? preset.fixtures : null;
+  return preset.fixtures ?? null;
 }
 
 // What can have a fade time of its own
