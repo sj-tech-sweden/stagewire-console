@@ -585,3 +585,85 @@ test('a cue can give a kind of value back to what runs underneath', () => {
   run('select', { ids: [], mode: 'only' });
   assert.match(run('giveBack', { type: 'colour' }), /Select/);
 });
+
+test('blind keeps the programmer off the lights, and executors go on', () => {
+  const { run, state, look, wait, engine, preset, exec } = setup();
+  const lights = (id) => engine.output(undefined, { live: true }).out[id];
+  run('go', { exec: 2 });
+  wait(3);
+  run('select', { ids: [2], mode: 'only' });
+  run('set', { attr: 'dim', value: 33 }); // on the lights before it begins
+  run('blind');
+  assert.equal(lights(2).dim, 33);
+  run('select', { ids: [1, 2], mode: 'only' });
+  run('set', { attr: 'dim', value: 10 });
+  assert.deepEqual([look(1).dim, look(2).dim, lights(1).dim, lights(2).dim], [10, 10, 100, 33]);
+  run('blackout');
+  assert.deepEqual([look(1).level, lights(1).level], [10, 0]);
+  run('blackout');
+  // executors reach the lights, pool buttons and highlight don't
+  run('go', { exec: 6 });
+  assert.equal(Math.round(lights(5).g), 255);
+  run('off', { exec: 6, fade: 0 });
+  run('pressPreset', { id: preset('effect', 'Chase').id });
+  assert.deepEqual(state.toggles, {});
+  assert.ok(state.programmer[1].fxDim);
+  run('highlight');
+  assert.deepEqual([look(1).level, lights(1).level], [100, 100]);
+  assert.ok(lights(1).g < 255);
+  run('highlight');
+  // storing works
+  run('storeCue', { exec: 12, name: 'Next song' });
+  assert.equal(exec(12).cues[0].values[1].dim.v, 10);
+
+  // leaving with something in it needs an answer
+  assert.match(run('blind'), /throw them away/);
+  assert.equal(state.blind, true);
+  run('blind', { on: false, keep: false });
+  assert.deepEqual([look(1).dim, look(2).dim], [100, 33]);
+  run('undo');
+  assert.equal(state.blind, true);
+  assert.equal(look(1).base.dim, 10);
+  run('letGo', { type: 'effect' });
+  run('blind', { on: false, keep: true, time: 2 });
+  assert.equal(state.blind, false);
+  assert.ok(Math.abs(look(1).dim - 100) < 1, 'no jump');
+  wait(1);
+  assert.ok(Math.abs(look(1).dim - 55) < 3);
+  wait(1.5);
+  assert.deepEqual([look(1).dim, look(2).dim], [10, 10]);
+  // empty, it just goes on and off, and undo of the first step leaves it
+  run('clearAll');
+  run('blind');
+  run('undo');
+  assert.equal(state.blind, false);
+});
+
+test('a cue is changed in blind, shown by itself', () => {
+  const { run, state, look, wait, engine, exec } = setup();
+  const lights = (id) => engine.output(undefined, { live: true }).out[id];
+  run('go', { exec: 1 });
+  run('go', { exec: 6 });
+  wait(3);
+  const was = JSON.stringify(exec(2).cues[1].values);
+  run('changeCue', { exec: 2, cue: 1 });
+  assert.equal(look(1).dim, 100, 'the dimmer tracks from the cue before');
+  assert.equal(look(201).dim, 0, 'nothing else is shown');
+  assert.ok(lights(201).dim > 0);
+  assert.match(run('removeCue', { exec: 2, cue: 0 }), /being changed/);
+  assert.match(run('changeCue', { exec: 3, cue: 0 }), /first/);
+  run('select', { ids: [1], mode: 'only' });
+  run('set', { attr: 'dim', value: 25 });
+  run('cueDone', { keep: false });
+  assert.equal(JSON.stringify(exec(2).cues[1].values), was);
+  run('changeCue', { exec: 2, cue: 1 });
+  run('select', { ids: [1], mode: 'only' });
+  run('set', { attr: 'dim', value: 25 });
+  run('cueDone', { keep: true });
+  assert.equal(exec(2).cues[1].values[1].dim.v, 25);
+  assert.equal(exec(2).cues.length, 4);
+  assert.deepEqual([state.blind, state.preview, state.programmer], [false, null, {}]);
+  run('undo');
+  run('undo');
+  assert.equal(JSON.stringify(exec(2).cues[1].values), was);
+});

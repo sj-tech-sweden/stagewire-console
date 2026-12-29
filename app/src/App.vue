@@ -1,6 +1,6 @@
 <template>
   <pair-screen v-if="door.step !== 'in'" />
-  <q-layout v-else view="hHh lpr fFf" class="console" :class="{ 'is-armed': armed, 'is-deleting': armed === 'delete', 'is-cut-off': cutOff }">
+  <q-layout v-else view="hHh lpr fFf" class="console" :class="{ 'is-armed': armed, 'is-deleting': armed === 'delete', 'is-cut-off': cutOff, 'is-blind': state.blind && !only }">
     <ec-header title="Console" :logo="logo">
       <template #title>
         <ec-status-chip class="chip-show" :label="state.show.name" tone="info" />
@@ -45,6 +45,7 @@
 
     <q-page-container>
       <p v-if="cutOff" class="cut-off" role="alert"><q-icon name="wifi_off" size="22px" /><span><b>No connection to the console.</b> The lights stay as they are. Trying again.</span></p>
+      <blind-bar v-if="!only" />
       <q-page v-if="only" class="desk desk--playback">
         <executor-bar />
         <key-window />
@@ -96,6 +97,7 @@ import EcHeader from '@sj-tech-sweden/ui/vue/EcHeader.vue';
 import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import EcThemeOptions from '@sj-tech-sweden/ui/vue/EcThemeOptions.vue';
 import logo from '@sj-tech-sweden/ui/assets/logo-mark.svg';
+import BlindBar from './components/BlindBar.vue';
 import KeyWindow from './components/KeyWindow.vue';
 import StageSetup from './components/StageSetup.vue';
 import StagePanel from './components/StagePanel.vue';

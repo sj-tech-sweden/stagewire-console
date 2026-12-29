@@ -26,6 +26,7 @@
       </q-menu>
     </button>
     <button type="button" class="key" :disabled="!state.canUndo" aria-label="Undo" @click="run('undo')"><q-icon name="undo" size="20px" /><span class="wide">Undo</span></button>
+    <button type="button" class="key key--blind" :aria-pressed="state.blind" title="Set values without the lights" @click="blindKey">Blind</button>
     <form class="command__line" @submit.prevent="enter">
       <label for="command-line" class="command__prompt"><q-icon name="chevron_right" size="20px" /></label>
       <input id="command-line" v-model="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command" placeholder="1 thru 8 at 50">
@@ -44,7 +45,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { FX_ATTRS, has, TYPES, typeOf } from '../engine/rig.js';
-import { arm, armed, failed, lookDone, lookOf, message, run, state, typed } from '../useConsole.js';
+import { arm, armed, blindKey, failed, lookDone, lookOf, message, run, state, typed } from '../useConsole.js';
 
 const text = ref('');
 const look = computed(() => state.show.presets.find((p) => p.id === lookOf.value));

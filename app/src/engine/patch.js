@@ -254,7 +254,7 @@ export function patchCommands({ state, remember, takeRig, now }) {
 
   // Everything that names a fixture by its number, for renumbering and deleting.
   function everyValues() {
-    return [state.programmer, ...state.show.presets.map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values)),
+    return [state.programmer, state.aside, ...state.show.presets.map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values)),
       ...Object.values(state.running).map((r) => r.prev).filter(Boolean)];
   }
 

@@ -20,6 +20,7 @@ export const ACTIONS = {
   pageNext: { name: 'Page forward' },
   tap: { name: 'Tap tempo' },
   clear: { name: 'Clear' },
+  blind: { name: 'Blind: set values without the lights' },
   highlight: { name: 'Highlight the selected fixtures' },
   lowlight: { name: 'Dim the others while stepping' },
   next: { name: 'Next fixture of the selection' },

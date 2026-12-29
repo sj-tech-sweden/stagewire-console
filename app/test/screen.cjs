@@ -83,6 +83,30 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.equal(await page.locator('.mark__level.from-programmer').count(), 0);
     await press(clear);
 
+    // blind: the values are not on the lights, and leaving asks
+    await press(page.getByRole('button', { name: 'Blind', exact: true }));
+    await page.locator('#command-line').fill('1 at 35');
+    await page.locator('#command-line').press('Enter');
+    await page.waitForTimeout(100);
+    assert.equal(await mark(1).locator('.mark__level').textContent(), '35');
+    await shot('4-blind');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), 'it still fits');
+    await press(page.getByRole('button', { name: 'Leave Blind' }));
+    await page.waitForTimeout(300);
+    await shot('4-blind-leave');
+    await press(page.getByRole('button', { name: 'Throw away' }));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.blind').count(), 0);
+    assert.notEqual(await mark(1).locator('.mark__level').textContent(), '35');
+    // a cue is changed there too
+    await press(page.locator('.exec').nth(1).locator('.exec__head'));
+    await press(page.getByRole('button', { name: 'Change what is in cue 2' }));
+    await page.waitForTimeout(500);
+    await shot('4-blind-cue');
+    assert.match(await page.locator('.blind').innerText(), /cue 2 of Par colours/);
+    await press(page.getByRole('button', { name: 'Cancel' }));
+    assert.equal(await page.locator('.blind').count(), 0);
+
     // a priority shows on the executor
     await press(page.locator('.exec').nth(0).getByRole('button', { name: /^Set up/ }));
     await press(page.getByRole('combobox', { name: 'Priority' }));
