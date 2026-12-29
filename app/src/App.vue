@@ -86,6 +86,7 @@
     <cue-list-dialog />
     <exec-dialog />
     <preset-panel />
+    <group-panel />
     <new-effect-dialog />
     <new-preset-dialog />
   </q-layout>
@@ -125,6 +126,7 @@ import StoreDialog from './components/StoreDialog.vue';
 import ExecDialog from './components/ExecDialog.vue';
 import NewEffectDialog from './components/NewEffectDialog.vue';
 import NewPresetDialog from './components/NewPresetDialog.vue';
+import GroupPanel from './components/GroupPanel.vue';
 import PresetPanel from './components/PresetPanel.vue';
 import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, layout } from './useLayouts.js';
