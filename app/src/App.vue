@@ -41,6 +41,7 @@
             <q-separator />
             <q-item v-close-popup clickable @click="newShow"><q-item-section>New show</q-item-section></q-item>
             <q-item v-close-popup clickable @click="file.click()"><q-item-section>Open a show file</q-item-section></q-item>
+            <q-item v-if="earlierShows.length" v-close-popup clickable @click="earlierOpen = true"><q-item-section>Earlier shows</q-item-section></q-item>
             <q-item v-if="canSave" v-close-popup clickable @click="saveFile"><q-item-section>Save to a file</q-item-section></q-item>
             <q-item v-close-popup clickable @click="renameShow"><q-item-section>Rename the show</q-item-section></q-item>
             <q-item v-close-popup clickable @click="resetShow"><q-item-section>Load the demo show</q-item-section></q-item>
@@ -85,6 +86,7 @@
     <stage-setup />
     <lights-dialog />
     <park-dialog />
+    <earlier-dialog />
     <midi-dialog />
     <devices-dialog v-if="!outside" />
     <stagewire-dialog />
@@ -124,6 +126,7 @@ import FixturesDialog from './components/FixturesDialog.vue';
 import TypeDialog from './components/TypeDialog.vue';
 import { draft } from './useTypes.js';
 import LightsDialog from './components/LightsDialog.vue';
+import EarlierDialog from './components/EarlierDialog.vue';
 import ParkDialog from './components/ParkDialog.vue';
 import MidiDialog from './components/MidiDialog.vue';
 import DevicesDialog from './components/DevicesDialog.vue';
@@ -140,10 +143,10 @@ import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, hasTabs, layout } from './useLayouts.js';
 import { canOpen, openAnother, share } from './windows.js';
 import { countParked } from './engine/park.js';
-import { door, forget, level, lights, link, outside } from './link.js';
+import { door, earlierShows, forget, level, lights, link, outside } from './link.js';
 import { first, news } from './useStagewire.js';
 import { condition, isUsed, label, timecode, timecodeOpen } from './useTimecode.js';
-import { arm, armed, arranging, confirmDelete, devicesOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, parkOpen, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state, type } from './useConsole.js';
+import { arm, armed, arranging, confirmDelete, devicesOpen, earlierOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, parkOpen, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state, type } from './useConsole.js';
 
 const $q = useQuasar();
 const parkedCount = computed(() => countParked(state.show));

@@ -51,6 +51,8 @@ USB DMX adapters are not supported. You need a node for sACN or Art-Net.
 | Mac | `~/Library/Application Support/StageWire Console/show` |
 | Windows | `%APPDATA%\StageWire Console\show` |
 
+Shows that made place for another one are in the folder `earlier` there.
+
 ## Controllers and devices
 
 | What you see | Try |

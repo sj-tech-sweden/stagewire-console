@@ -5,11 +5,12 @@
 // To a screen:   snapshot { at, mine, state }, command { at, command, args }, ack { n }, sync { at, digest, beat }, lights { ... },
 //                midi { devices }, moved { name, key, share }, layout { no, window }, say { text }, stagewire { step, ... }, timecode { ... }, swChanged,
 //                swJobs { search, jobs }, swRig { job, graph, types, own }, swFixtures { fixtures }, swSent { name },
+//                earlier { shows } and earlierShow { file, text } (earlier.js),
 //                swTaken { name, maker } and swProblem { text }, for the one that asked
 // From a screen: command { n, command, args }, again {} (asks for a snapshot), lights { set }, midi { set },
 //                timecode { do: 'source', 'arm', 'record', 'play', 'pause', 'to', 'test' or 'look', ... },
 //                stagewire { do: 'connect', 'cancel', 'signOut', 'jobs', 'rig', 'fixtures' or 'send', ... },
-//                fixtures { do: 'save' or 'remove', ... } (fixtures.js), here {} every second,
+//                earlier { file }, fixtures { do: 'save' or 'remove', ... } (fixtures.js), here {} every second,
 //                pad { front, armed, line, text, bad, asks }: what is lit and typed on it, for a screen on this computer
 // To the one of those that was used last, from the keys of another device: key { key }, tap { kind, id }. pad {} asks for what is typed.
 // Other devices say who they are first, see remote.js.
@@ -21,8 +22,10 @@ import { isShow, readShow } from './show.js';
 import { dmxOf } from './dmx.js';
 import { digestOf } from './digest.js';
 import { commandOf, createFeed, KEYS } from './feed.js';
+import { createEarlier } from './earlier.js';
 import { createFixtures } from './fixtures.js';
 import { createMidi } from './midi.js';
+import { goOn, keepPlaying } from './playing.js';
 import { UNIVERSE } from './patch.js';
 import { createRemote, PLAYBACK, SILENT } from './remote.js';
 import { createStagewire } from './stagewire.js';
@@ -35,6 +38,7 @@ const SYNC_AFTER = 0.5;
 const ONLY = 'This device can only play back';
 const LET_GO = 2.5; // seconds without a word from a screen that holds a button
 const TELL_AGAIN = 5; // seconds, while something keeps going wrong
+const SAFE_AFTER = 30; // seconds that it has to run after an accident, before the next one is a new one
 const DARK = 2; // seconds of zeros for a universe that nothing is patched in any more
 const HOLDS = ['press', 'flash', 'pressPreset']; // the commands with a button that can be held
 // What one that shows keys gets to hear (feed.js), and a device that only plays back
@@ -43,7 +47,8 @@ const FOR_PLAYBACK = ['snapshot', 'command', 'ack', 'sync', 'lights', 'timecode'
 
 // `io` is the outside: send(screen, text), save(text), lights(json) -> what the outputs do now, and
 // what midi.js and stagewire.js need. `savedBefore` is the show of the last good start, for when `saved` can't be used.
-export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', savedTimecode = '', savedRemote = '', savedFixtures = '', savedBefore = '') {
+// `savedPlaying` is what played when the program stopped by accident (playing.js).
+export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', savedTimecode = '', savedRemote = '', savedFixtures = '', savedBefore = '', savedPlaying = '') {
   let time = at;
   // An engine with a saved show, when it can at least stand still. What only goes wrong later doesn't keep it from starting.
   function startWith(text) {
@@ -63,6 +68,13 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
   const damaged = !!saved && !opened;
   // Said to every screen on this computer until someone goes on with what is there
   let trouble = damaged ? `The last show can't be read. ${older ? 'This is how it was at the start before' : 'This is the demo show'}. The damaged file is kept as show.damaged.json` : '';
+  const clock = () => Date.now() / 1000;
+  // With another show than the one that played it makes no sense
+  let tries = opened && savedPlaying ? goOn(engine, savedPlaying, at, clock()) : 0;
+  if (tries) {
+    io.savePlaying?.(keepPlaying(engine, at, clock(), tries)); // so that it isn't tried forever
+    trouble = 'The console stopped by accident and started again. What played goes on';
+  }
   const screens = new Set();
   const outsiders = new Map(); // screens on other devices -> 'full', 'playback', or null while they are not in
   const heard = new Map(); // screen -> when it said something last
@@ -73,6 +85,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
   let savedAt = at;
   let unsaved = false; // writing the show failed the last time
   let toSync = false;
+  let toKeep = false; // what plays changed
   let front = null; // the screen on this computer that was used last. Store, Edit and what is typed live there
   let pad = {};
   const swallowed = new Map(); // screen -> keys that were used up while they went down
@@ -89,11 +102,14 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
   // Runs a command and lets the screens follow, all but the one that ran it already
   function run(command, args, but) {
     let problem;
+    const before = engine.state.show;
     const was = timecode.before(command, args);
     try { problem = engine.run(command, args); } catch (e) { problem = String(e); }
     changed = time;
     toSync = true;
     toSave = true;
+    toKeep = true;
+    if (command === 'openShow' && !problem) earlier.keep(before);
     feed.changed();
     if (command === 'undo' || command === 'redo') everyone(snapshot());
     else if (!problem) everyone({ type: 'command', at: time, command, args }, but);
@@ -125,9 +141,11 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
 
   const fixtures = createFixtures(savedFixtures, { save: (text) => io.saveFixtures(text), tell: (message) => everyone(message) });
 
+  const earlier = createEarlier(io, { tell: (message) => everyone(message) });
+
   const enter = (screen) => {
     screens.add(screen);
-    for (const message of [snapshot(), lights(), midi.status(), stagewire.status(), timecode.status(), fixtures.status()]) send(screen, message);
+    for (const message of [snapshot(), lights(), midi.status(), stagewire.status(), timecode.status(), fixtures.status(), earlier.status()]) send(screen, message);
   };
   const remote = createRemote(io, savedRemote, {
     networks: () => (JSON.parse(io.lights('')).networks ?? []).filter((n) => n.address !== '127.0.0.1'),
@@ -216,6 +234,10 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
     fixtures(screen, message) {
       const problem = fixtures.ask(message);
       if (problem) send(screen, { type: 'say', text: problem });
+    },
+    earlier(screen, { file }) {
+      const text = earlier.read(file);
+      send(screen, text ? { type: 'earlierShow', file, text } : { type: 'say', text: 'That show can\'t be read any more' });
     },
     again(screen) { if (feed.has(screen)) feed.again(screen); else send(screen, snapshot()); },
     lights(screen, { set }) { everyone({ type: 'lights', ...JSON.parse(io.lights(JSON.stringify(set))) }); },
@@ -333,6 +355,14 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
         savedAt = now;
         io.save(JSON.stringify(engine.state.show));
       }
+      if (tries && now - at > SAFE_AFTER) {
+        tries = 0;
+        toKeep = true;
+      }
+      if (toKeep) {
+        toKeep = false;
+        io.savePlaying?.(keepPlaying(engine, now, clock(), tries));
+      }
       feed.idle(now);
       if (screens.size) {
         const sync = { type: 'sync', at: now, beat: engine.beat() };
@@ -344,6 +374,10 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
         everyone(lights());
       }
     },
-    save() { io.save(JSON.stringify(engine.state.show)); },
+    // It is closed as it should be, so nothing goes on by itself the next time
+    save() {
+      io.save(JSON.stringify(engine.state.show));
+      io.savePlaying?.('');
+    },
   };
 }

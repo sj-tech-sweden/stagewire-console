@@ -758,6 +758,35 @@ const choose = async (page, field, option) => {
   assert.equal(JSON.parse(fs.readFileSync(showFile, 'utf8')).name, 'Friday');
   console.log("PASS  it says when the show can't be saved, and tries again");
 
+  // It stops by accident: what played goes on, and the screen says so. A show that made place for another comes back
+  await type(full, 'clear');
+  await type(full, 'clear');
+  await type(full, 'go 2');
+  await type(full, '1 at 60');
+  await until(() => channel(1, 1), 153);
+  await wait(2500);
+  const revived = await restarted();
+  await revived.getByText('What played goes on').waitFor();
+  await until(() => channel(1, 1), 153);
+  await until(() => revived.locator('.exec').nth(1).evaluate((e) => e.classList.contains('is-running')), true);
+  const menu = async (what) => {
+    await revived.getByRole('button', { name: 'More' }).click();
+    await revived.getByText(what, { exact: true }).click();
+  };
+  await menu('New show');
+  await revived.getByText('You find it again under Earlier shows').waitFor();
+  await revived.getByRole('dialog').getByRole('button', { name: 'New show' }).click();
+  await revived.getByRole('dialog', { name: 'Patch' }).getByText('No fixtures yet').waitFor();
+  await revived.keyboard.press('Escape');
+  await revived.getByRole('dialog', { name: 'Patch' }).waitFor({ state: 'detached' });
+  await menu('Earlier shows');
+  await revived.getByRole('button', { name: /^Open Friday/ }).click();
+  await revived.getByRole('button', { name: 'Open', exact: true }).click();
+  await until(() => revived.locator('.chip-show').textContent(), 'Friday');
+  assert.equal(fs.readdirSync(path.join(data, 'earlier')).filter((file) => file.endsWith('Friday.json')).length, 1);
+  await revived.close();
+  console.log('PASS  what played goes on after an accident, and an earlier show comes back');
+
   // Colours that fade and effects that come and go, tapped as fast as a hand can. Qt's JavaScript up to 6.11.2 loses names that keep
   // coming and going in an object, and then the program stopped after some tens of taps
   await new Promise((done, fail) => {
@@ -791,6 +820,7 @@ const choose = async (page, field, option) => {
   program.stdin.end(); // it can't end while it waits for a pretended controller
   await quit({ 'x-console': '1' });
   assert.equal(await stopped, 0);
+  assert.equal(fs.readFileSync(path.join(data, 'playing.json'), 'utf8'), ''); // nothing goes on by itself the next time
   console.log('PASS  it stops when asked');
 })().then(() => 0, (e) => { console.error(e.stack.slice(0, 1500)); return 1; }).then((code) => {
   program?.removeAllListeners('exit');

@@ -71,6 +71,7 @@ the blackout key says how many stay on. It is kept in the show, also after a res
 |---|---|
 | The screen froze or closed | The lights go on. Open the app again, and it comes back where it was |
 | **Engine not answering** | The lights stay as they are, or the engine starts again by itself. If it doesn't, restart the app |
+| **The console stopped by accident and started again** | What played goes on: cues, effects, levels and the master. Keys that were held down are let go of. After more than 15 minutes, or when you quit the console yourself, nothing starts by itself |
 | A light stays on that should be off | Press **Clear** twice. Then look for **parked** at the top, for looks and effects that are green, and for a second executor |
 | A light stays dark | Look at the grand master and blackout, then at the fixture in the **Sheet** |
 | You changed something by mistake | **Undo**, or hold it for the last 40 steps |
