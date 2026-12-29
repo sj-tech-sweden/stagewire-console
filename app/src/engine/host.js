@@ -9,7 +9,9 @@
 // From a screen: command { n, command, args }, again {} (asks for a snapshot), lights { set }, midi { set },
 //                timecode { do: 'source', 'arm', 'record', 'play', 'pause', 'to', 'test' or 'look', ... },
 //                stagewire { do: 'connect', 'cancel', 'signOut', 'jobs', 'rig', 'fixtures' or 'send', ... },
-//                fixtures { do: 'save' or 'remove', ... } (fixtures.js), here {} every second
+//                fixtures { do: 'save' or 'remove', ... } (fixtures.js), here {} every second,
+//                pad { front, armed, line, text, bad, asks }: what is lit and typed on it, for a screen on this computer
+// To the one of those that was used last, from the keys of another device: key { key }, tap { kind, id }. pad {} asks for what is typed.
 // Other devices say who they are first, see remote.js.
 
 import './old-js.js';
@@ -18,6 +20,7 @@ import { demoShow } from './demo.js';
 import { isShow, readShow } from './show.js';
 import { dmxOf } from './dmx.js';
 import { digestOf } from './digest.js';
+import { commandOf, createFeed, KEYS } from './feed.js';
 import { createFixtures } from './fixtures.js';
 import { createMidi } from './midi.js';
 import { createRemote, PLAYBACK, SILENT } from './remote.js';
@@ -27,9 +30,11 @@ import { createTimecode } from './timecode.js';
 const SAVE_AFTER = 1; // seconds without a change
 const SAVE_ANYWAY = 10; // seconds, for hands that never rest
 const SYNC_AFTER = 0.5;
+const ONLY = 'This device can only play back';
 const LET_GO = 2.5; // seconds without a word from a screen that holds a button
 const HOLDS = ['press', 'flash', 'pressPreset']; // the commands with a button that can be held
-// What a device that only plays back gets to hear
+// What one that shows keys gets to hear (feed.js), and a device that only plays back
+const FOR_KEYS = ['desk', 'ack', 'say'];
 const FOR_PLAYBACK = ['snapshot', 'command', 'ack', 'sync', 'lights', 'timecode', 'say'];
 
 // `io` is the outside: send(screen, text), save(text), lights(json) -> what the outputs do now, and
@@ -47,13 +52,19 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
   let toSave = false;
   let savedAt = at;
   let toSync = false;
+  let front = null; // the screen on this computer that was used last. Store, Edit and what is typed live there
+  let pad = {};
+  const swallowed = new Map(); // screen -> keys that were used up while they went down
 
-  const send = (screen, message) => { if (outsiders.get(screen) !== 'playback' || FOR_PLAYBACK.includes(message.type)) io.send(screen, JSON.stringify(message)); };
+  const send = (screen, message) => {
+    if (feed.has(screen) ? FOR_KEYS.includes(message.type) : outsiders.get(screen) !== 'playback' || FOR_PLAYBACK.includes(message.type)) io.send(screen, JSON.stringify(message));
+  };
   const everyone = (message, but) => { for (const s of screens) if (s !== but) send(s, message); };
   const snapshot = () => ({ type: 'snapshot', at: time, ...engine.snapshot() });
   const lights = () => ({ type: 'lights', ...JSON.parse(io.lights('')) });
 
   let timecode; // made below: it runs commands, and a command can be recorded by it
+  const feed = createFeed({ send, look: () => [engine.state, { ...pad, screen: front !== null }, timecode.status()] });
   // Runs a command and lets the screens follow, all but the one that ran it already
   function run(command, args, but) {
     let problem;
@@ -62,6 +73,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
     changed = time;
     toSync = true;
     toSave = true;
+    feed.changed();
     if (command === 'undo') everyone(snapshot());
     else if (!problem) everyone({ type: 'command', at: time, command, args }, but);
     timecode.after(was, time);
@@ -78,7 +90,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
     run: runAloud,
     clock: { wanted: () => timecode.wanted(), heard: (bytes, now) => timecode.midi(bytes, now) },
   });
-  timecode = createTimecode({ sound: (wanted) => JSON.parse(io.sound(JSON.stringify(wanted))), saveTimecode: (text) => io.saveTimecode(text) }, savedTimecode, { engine, run: runAloud, tell: (message) => everyone(message), ports: () => midi.ports(), listen: () => midi.look(time) });
+  timecode = createTimecode({ sound: (wanted) => JSON.parse(io.sound(JSON.stringify(wanted))), saveTimecode: (text) => io.saveTimecode(text) }, savedTimecode, { engine, run: runAloud, tell: (message) => { feed.changed(); everyone(message); }, ports: () => midi.ports(), listen: () => midi.look(time) });
 
   const stagewire = createStagewire(io, savedStagewire, { engine, tell: (message) => everyone(message), send: (screen, text) => { if (screens.has(screen)) io.send(screen, text); } });
 
@@ -93,9 +105,11 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
     // Only this computer sees the codes and lets devices in
     tell: (message) => { for (const s of screens) if (!outsiders.has(s)) send(s, message); },
     send: (screen, message) => io.send(screen, JSON.stringify(message)),
-    admit(screen, level) {
+    admit(screen, level, keys) {
       outsiders.set(screen, level);
-      enter(screen);
+      if (!keys) return enter(screen);
+      screens.add(screen);
+      feed.enter(screen, time);
     },
   });
 
@@ -114,7 +128,15 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
   }
   function gone(screen) {
     letGo(screen);
+    feed.leave(screen);
+    swallowed.delete(screen);
     screens.delete(screen);
+    if (front === screen) {
+      front = null;
+      pad = {};
+      feed.changed();
+      for (const s of screens) if (!outsiders.has(s)) send(s, { type: 'pad' });
+    }
     heard.delete(screen);
     remote.closed(screen);
     outsiders.delete(screen);
@@ -128,6 +150,36 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       hands(screen, command, args);
       send(screen, { type: 'ack', n, problem: run(command, args, screen) });
     },
+    pad(screen, { front: now_, armed = '', line = '', text = '', bad = false, asks = '' }) {
+      if (now_ || front === null) front = screen;
+      if (front !== screen) return;
+      pad = { armed: String(armed), line: String(line), text: String(text), bad: !!bad, asks: String(asks) };
+      feed.changed();
+    },
+    // From the keys of another device. The screen does it, so it goes the same way as a key there
+    key(screen, { n, key }) {
+      const problem = !KEYS.includes(key) ? 'There is no such key' : front === null ? 'Open the console on its own computer first' : undefined;
+      if (!problem) send(front, { type: 'key', key });
+      send(screen, { type: 'ack', n, problem });
+    },
+    tap(screen, { n, kind, id, button = 0, down = true }) {
+      const used = swallowed.get(screen) ?? new Set();
+      swallowed.set(screen, used);
+      const which = `${kind} ${id} ${button}`;
+      // While Store, Edit or Delete is lit it is their target
+      if (down && pad.armed && outsiders.get(screen) !== 'playback') {
+        used.add(which);
+        send(front, { type: 'tap', kind, id });
+        return send(screen, { type: 'ack', n });
+      }
+      if (!down && used.delete(which)) return send(screen, { type: 'ack', n });
+      const found = commandOf(engine.state, { kind, id, button, down });
+      if (!Array.isArray(found)) return send(screen, { type: 'ack', n, problem: found ?? undefined });
+      const [command, args] = found;
+      if (!may(outsiders.get(screen) ?? 'full', { type: 'command', command })) return send(screen, { type: 'ack', n, problem: ONLY });
+      hands(screen, command, args);
+      send(screen, { type: 'ack', n, problem: run(command, args) });
+    },
     midi(screen, { set }) { midi.set(set ?? {}, time); },
     stagewire(screen, message) { stagewire.message(screen, message, time); },
     timecode(screen, message) { timecode.ask(message, time); },
@@ -135,14 +187,14 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       const problem = fixtures.ask(message);
       if (problem) send(screen, { type: 'say', text: problem });
     },
-    again(screen) { send(screen, snapshot()); },
+    again(screen) { if (feed.has(screen)) feed.again(screen); else send(screen, snapshot()); },
     lights(screen, { set }) { everyone({ type: 'lights', ...JSON.parse(io.lights(JSON.stringify(set))) }); },
   };
   // What another device may ask for
   function may(level, { type, command }) {
     if (['here', 'again', 'leave'].includes(type)) return true;
-    if (level === 'playback') return type === 'command' && PLAYBACK.includes(command);
-    return level === 'full' && type !== 'remote';
+    if (level === 'playback') return type === 'tap' || (type === 'command' && PLAYBACK.includes(command));
+    return level === 'full' && !['remote', 'pad'].includes(type);
   }
 
   return {
@@ -176,7 +228,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
         }
         if (!remote.has(screen) || !Object.hasOwn(answers, message.type)) return;
         if (!may(level, message)) {
-          if (message.type === 'command') send(screen, { type: 'ack', n: message.n, problem: 'This device can only play back' });
+          if (['command', 'key'].includes(message.type)) send(screen, { type: 'ack', n: message.n, problem: ONLY });
           return;
         }
       }
@@ -204,6 +256,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       midi.feed(now, () => (engine.state.blind ? engine.output(now).out : out));
       const levels = dmxOf(engine.state.show, out, engine.state.blackout ? null : engine.state.test);
       stagewire.light(levels, now);
+      feed.frame(now);
       return [...levels].flatMap(([universe, levels]) => [universe, levels.buffer]);
     },
     // Now and then, when there is time: save the show and let the screens check that they agree.
@@ -225,6 +278,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
         savedAt = now;
         io.save(JSON.stringify(engine.state.show));
       }
+      feed.idle(now);
       if (screens.size) {
         const sync = { type: 'sync', at: now, beat: engine.beat() };
         if (toSync && now - changed > SYNC_AFTER) {

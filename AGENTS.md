@@ -27,6 +27,10 @@
 - **Other devices** (`app/src/engine/remote.js`, `engine/console/door.h`): the console listens on this computer only, and on one network when
   someone switched that on. `host.js` decides per message what a device may do (`may`), and it counts as outside until its connection is gone.
   A new command for the executors goes in `PLAYBACK`. A command with a button that can be held goes in `HOLDS`.
+- **Companion** (`app/src/engine/feed.js`) gets a summary instead of the state, and its module is in
+  `sj-tech-sweden/companion-module-stagewire-console`. Something new that can light a key goes in `deskOf`, and in `src/desk.ts` there. Never take
+  something out or change what it means. `tap` and `key` go to the window that was used last (`pad` in `host.js`), because what is lit and typed
+  lives in the screens (`useConsole.js`). Another program on this computer has no origin, so it counts as outside too.
 - **StageWire is optional.** Everything about the rig can be made and changed in the console (`app/src/engine/patch.js`).
 - **Timecode** (`app/src/engine/timecode.js`) is a hand that presses buttons: it runs ordinary commands, in the engine
   only. Times are seconds; frames are only how they are written. `engine/console/ltc.h` reads the sound.

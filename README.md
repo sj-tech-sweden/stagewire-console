@@ -5,7 +5,8 @@ presets, executors), looks like StageWire, and is meant to run on QLC+'s engine 
 
 **Not tried on real lights yet.** It sends sACN and Art-Net, and tests check the DMX that arrives.
 MIDI controllers work in tests with a pretended X-Touch Compact, not tried with a real one. The
-StageWire connection was tried against a StageWire server on Linux. No Companion or USB DMX yet.
+StageWire connection was tried against a StageWire server on Linux. The Companion module was tried against
+the console program, not with a real Stream Deck. No USB DMX yet.
 
 | Folder | What it is |
 |---|---|
@@ -83,6 +84,14 @@ controller can choose the layout of a window.
   `highlight`, `next` and `previous`.
 - A **look** shows what is in it under Edit. Its values can be taken to the stage, changed there and saved again.
 - **The stage** has its own trusses and towers, kept in the show. Fixtures move along with what they hang on.
+
+## Companion and Stream Deck
+
+[companion-module-stagewire-console](https://github.com/sj-tech-sweden/companion-module-stagewire-console) puts the console on a Stream Deck
+through Bitfocus Companion: executors, groups, presets, and a keypad with Store, Edit, numbers, Thru and Highlight. Under ⋮, choose Other devices,
+switch it on, and choose **Only this computer** when Companion runs on the same one, or a network. Then add a device and type the code in Companion.
+The keypad types on the command line of the window that was used last. While Store, Edit or Delete is lit, a number and Enter is an
+executor and `group 2` a group, on the screen too.
 
 ## StageWire
 

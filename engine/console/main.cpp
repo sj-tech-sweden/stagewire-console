@@ -682,7 +682,7 @@ int main(int argc, char **argv)
         });
         call("opened", {id, seconds(), outside_});
     };
-    here.arrived = [&](QWebSocket *socket) { arrive(socket, false); };
+    here.arrived = arrive;
     here.quit = [&] { QTimer::singleShot(100, &app, &QCoreApplication::quit); };
     here.listen(&server);
 
@@ -691,7 +691,7 @@ int main(int argc, char **argv)
         if (address.isEmpty())
             return {};
         auto door = std::make_unique<Door>(&app, guestPage, QList<QByteArray>{address.toUtf8() + ":" + port}, true);
-        door->arrived = [&](QWebSocket *socket) { arrive(socket, true); };
+        door->arrived = arrive;
         QTcpServer *out = new QTcpServer(door.get());
         if (!out->listen(QHostAddress(address), port.toUShort()))
             return QString("Other devices can't get in on %1: %2").arg(address, out->errorString());

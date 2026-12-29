@@ -27,9 +27,9 @@
     </button>
     <button type="button" class="key" :disabled="!state.canUndo" aria-label="Undo" @click="run('undo')"><q-icon name="undo" size="20px" /><span class="wide">Undo</span></button>
     <button type="button" class="key key--blind" :aria-pressed="state.blind" title="Set values without the lights" @click="blindKey">Blind</button>
-    <form class="command__line" @submit.prevent="enter">
+    <form class="command__line" @submit.prevent="enterLine">
       <label for="command-line" class="command__prompt"><q-icon name="chevron_right" size="20px" /></label>
-      <input id="command-line" v-model="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command" placeholder="1 thru 8 at 50">
+      <input id="command-line" v-model="line" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command" placeholder="1 thru 8 at 50">
       <button type="button" class="command__pad" aria-label="Number keys"><q-icon name="dialpad" size="20px" />
         <q-menu anchor="top right" self="bottom right" no-focus>
           <div class="pad">
@@ -45,9 +45,8 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { FX_ATTRS, has, TYPES, typeOf } from '../engine/rig.js';
-import { arm, armed, blindKey, failed, lookDone, lookOf, message, run, state, typed } from '../useConsole.js';
+import { arm, armed, blindKey, enterLine, failed, line, lookDone, lookOf, message, padKey, run, state } from '../useConsole.js';
 
-const text = ref('');
 const look = computed(() => state.show.presets.find((p) => p.id === lookOf.value));
 const holding = computed(() => Object.keys(state.programmer).length > 0);
 const parts = ref(null);
@@ -68,16 +67,6 @@ const able = computed(() => {
 });
 const keys = ['7', '8', '9', 'Thru', '4', '5', '6', '+', '1', '2', '3', '-', '⌫', '0', 'Full', 'At', 'Group', 'Clear', 'Enter'];
 
-function enter() {
-  if (typed(text.value)) text.value = '';
-}
-function press(key) {
-  if (key === 'Enter') enter();
-  else if (key === '⌫') text.value = text.value.trim().replace(/(\d|[^\d\s]+)$/, '').trimEnd();
-  else if (key === 'Clear') {
-    if (text.value) text.value = '';
-    else run('clear');
-  } else text.value += /\d/.test(key) && /(^|\d)$/.test(text.value) ? key : ` ${key.toLowerCase()}`;
-  text.value = text.value.trimStart();
-}
+const wires = { '⌫': 'back' };
+const press = (key) => padKey(wires[key] ?? key.toLowerCase());
 </script>
