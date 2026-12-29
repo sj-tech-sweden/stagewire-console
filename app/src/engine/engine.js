@@ -85,8 +85,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   let beat = 0;
   let last = now();
   let tapped = [];
-  const clocks = {}; // how many rounds every running effect has made
-  const moves = {}; // values in the programmer that are still on their way
+  // Maps, because Qt's JavaScript up to 6.11.2 mixes up an object, and crashes, when names keep coming and going in it
+  const clocks = new Map(); // how many rounds every running effect has made
+  const moves = new Map(); // values in the programmer that are still on their way
 
   // ── Look things up ──
   const fixture = (id) => state.show.fixtures.find((f) => f.id === id);
@@ -302,7 +303,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
           const value = read(entry, +id, attr);
           if (value !== undefined && ['dim', 'fxDim'].includes(attr)) delete least[id];
           source[id][attr] = from;
-          const move = settled || preview ? null : moves[`${key}${id} ${attr}`];
+          const move = settled || preview ? null : moves.get(`${key}${id} ${attr}`);
           const to = value === undefined && !(attr in FX_ATTRS) ? out[id][attr] : value;
           out[id][attr] = move ? mix(attr, move.from, to, progress(move, at), jumps(id, attr)) : to;
         }
@@ -394,8 +395,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   function roundsOf(fx) {
     const beats = typeof fx.time === 'number' ? 0 : fx.time.beats || BEATS[1]; // a round of nothing would stand still
     const key = `${fx.id ?? `${fx.shape} ${JSON.stringify(fx.time)}`} ${fx.by ?? ''}`;
-    clocks[key] ??= { rounds: beats ? beat / beats : 0 };
-    return Object.assign(clocks[key], { beats, seconds: beats ? 0 : fx.time, speed: fx.speed ?? 1, used: true }).rounds;
+    if (!clocks.has(key)) clocks.set(key, { rounds: beats ? beat / beats : 0 });
+    return Object.assign(clocks.get(key), { beats, seconds: beats ? 0 : fx.time, speed: fx.speed ?? 1, used: true }).rounds;
   }
 
   // An executor goes off when later ones have taken over everything it does and have faded in, so it
@@ -425,13 +426,13 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     const beats = (passed * state.bpm) / 60;
     beat += beats;
     last = at;
-    for (const [key, clock] of Object.entries(clocks)) {
-      if (!clock.used) delete clocks[key];
+    for (const [key, clock] of [...clocks]) {
+      if (!clock.used) clocks.delete(key);
       else clock.rounds += (clock.beats ? beats / clock.beats : passed / Math.max(0.1, clock.seconds)) * clock.speed * speedAt(raw.speed);
       clock.used = false;
     }
     if (raw.test && at >= raw.test.until) state.test = null;
-    for (const [key, move] of Object.entries(moves)) if (at >= move.start + move.fade) delete moves[key];
+    for (const [key, move] of [...moves]) if (at >= move.start + move.fade) moves.delete(key);
     for (const [id, run] of Object.entries(state.toggles)) if (run.off && at >= run.start + run.fade) delete state.toggles[id];
     for (const [id, run] of Object.entries(state.running)) {
       if (run.off && at >= run.start + run.fade) delete state.running[id];
@@ -513,7 +514,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   function put(id, attr, entry) {
     if (!state.programmer[id]) state.programmer[id] = {};
     state.programmer[id][attr] = entry;
-    delete moves[moveOf(id, attr)];
+    moves.delete(moveOf(id, attr));
   }
   const moveOf = (id, attr) => `${state.blind ? BLIND : ''}${id} ${attr}`;
 
@@ -533,7 +534,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       for (const [attr, entry] of Object.entries(entries)) {
         put(id, attr, entry);
         const fade = fadeOf(typeOf(attr), preset);
-        if (fade > 0) moves[moveOf(id, attr)] = { from: out[id].base[attr], start: now(), fade };
+        if (fade > 0) moves.set(moveOf(id, attr), { from: out[id].base[attr], start: now(), fade });
       }
     }
   }
@@ -576,10 +577,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   // The effects that were only in blind start again, as they do in an engine that never showed them.
   function leaveBlind() {
     Object.assign(state, { programmer: state.aside, aside: {}, blind: false, preview: null, highlight: false });
-    for (const key of Object.keys(moves)) if (key.startsWith(BLIND)) delete moves[key];
-    for (const clock of Object.values(clocks)) clock.used = false;
+    for (const key of [...moves.keys()]) if (key.startsWith(BLIND)) moves.delete(key);
+    for (const clock of clocks.values()) clock.used = false;
     output();
-    for (const [key, clock] of Object.entries(clocks)) if (!clock.used) delete clocks[key];
+    for (const [key, clock] of [...clocks]) if (!clock.used) clocks.delete(key);
   }
 
   // The programmer's values, limited to one kind of preset when a type is given.
@@ -724,7 +725,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         for (const [attr, entry] of Object.entries(entries)) {
           put(id, attr, entry);
           const fade = time === undefined ? fadeOf(typeOf(attr)) : seconds(time, state.bpm);
-          if (fade > 0 && out[id]) moves[moveOf(id, attr)] = { from: out[id].base[attr], start: now(), fade };
+          if (fade > 0 && out[id]) moves.set(moveOf(id, attr), { from: out[id].base[attr], start: now(), fade });
         }
       }
     },
@@ -917,14 +918,14 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         }
       }
       state.played = next;
-      for (const key of Object.keys(moves)) if (key.startsWith(LINE) && !next[key.split(' ')[1]]?.[key.split(' ')[2]]) delete moves[key];
+      for (const key of [...moves.keys()]) if (key.startsWith(LINE) && !next[key.split(' ')[1]]?.[key.split(' ')[2]]) moves.delete(key);
       for (const [fid, entries] of Object.entries(next)) {
         for (const [attr, entry] of Object.entries(entries)) {
           if (JSON.stringify(was[fid]?.[attr]) === JSON.stringify(entry)) continue;
           const key = `${LINE}${fid} ${attr}`;
           const fade = fadeOf(typeOf(attr), preset(entry.p));
-          if (fade > 0 && out[fid]) moves[key] = { from: out[fid].base[attr], start: now(), fade };
-          else delete moves[key];
+          if (fade > 0 && out[fid]) moves.set(key, { from: out[fid].base[attr], start: now(), fade });
+          else moves.delete(key);
         }
       }
     },
@@ -1048,7 +1049,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       remember();
       for (const [id, a] of gone) {
         delete state.programmer[id][a];
-        delete moves[moveOf(id, a)];
+        moves.delete(moveOf(id, a));
         if (!Object.keys(state.programmer[id]).length) delete state.programmer[id];
       }
     },
@@ -1183,7 +1184,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (tapped.length > 1) commands.bpm({ value: (60 * (tapped.length - 1)) / (at - tapped[0]) });
       const by = Math.round(beat) - beat;
       beat += by;
-      for (const clock of Object.values(clocks)) if (clock.beats) clock.rounds += by / clock.beats;
+      for (const clock of clocks.values()) if (clock.beats) clock.rounds += by / clock.beats;
     },
 
     storeGroup({ id, name }) {
@@ -1213,7 +1214,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       remember();
       if (!state.blind) toggle(found, false);
       state.programmer = {};
-      for (const key of Object.keys(moves)) if (key.startsWith(BLIND) === state.blind) delete moves[key];
+      for (const key of [...moves.keys()]) if (key.startsWith(BLIND) === state.blind) moves.delete(key);
       for (const [fid, entries] of Object.entries(found.values)) if (fixture(+fid)) state.programmer[fid] = clone(entries);
       state.selection = state.show.fixtures.map((f) => f.id).filter((fid) => fid in state.programmer);
       state.via = viaOf(state.programmer);
@@ -1461,14 +1462,14 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     executor,
     tracked,
     // Everything another engine needs to go on from here
-    snapshot: () => clone({ state: raw, order, beat, clocks, moves, turned }),
+    snapshot: () => clone({ state: raw, order, beat, clocks: Object.fromEntries(clocks), moves: Object.fromEntries(moves), turned }),
     restore(from) {
       for (const [key, value] of Object.entries(from.state)) state[key] = value;
       undo.length = redo.length = 0; // those are at the other end
       ({ order, beat, turned = null } = from);
       for (const [mine, theirs] of [[clocks, from.clocks], [moves, from.moves]]) {
-        for (const key of Object.keys(mine)) delete mine[key];
-        Object.assign(mine, theirs);
+        mine.clear();
+        for (const [key, value] of Object.entries(theirs)) mine.set(key, value);
       }
       last = now();
     },
@@ -1477,7 +1478,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     follow(theirs) {
       const by = theirs - beat;
       beat = theirs;
-      for (const clock of Object.values(clocks)) if (clock.beats) clock.rounds += (by / clock.beats) * clock.speed * speedAt(raw.speed);
+      for (const clock of clocks.values()) if (clock.beats) clock.rounds += (by / clock.beats) * clock.speed * speedAt(raw.speed);
     },
     run(command, args = {}) {
       if (!commands[command]) throw new Error(`unknown command ${command}`);

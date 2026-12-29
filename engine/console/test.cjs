@@ -757,6 +757,30 @@ const choose = async (page, field, option) => {
   await full.getByText('Show not saved').waitFor({ state: 'detached', timeout: 20000 });
   assert.equal(JSON.parse(fs.readFileSync(showFile, 'utf8')).name, 'Friday');
   console.log("PASS  it says when the show can't be saved, and tries again");
+
+  // Colours that fade and effects that come and go, tapped as fast as a hand can. Qt's JavaScript up to 6.11.2 loses names that keep
+  // coming and going in an object, and then the program stopped after some tens of taps
+  await new Promise((done, fail) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/`, { headers: { origin: `http://127.0.0.1:${PORT}` } });
+    let n = 0;
+    const run = (command, args) => socket.send(JSON.stringify({ type: 'command', n: ++n, command, args }));
+    const pool = good.presets.filter((p) => ['effect', 'look'].includes(p.type));
+    const colours = good.presets.filter((p) => p.type === 'colour');
+    socket.onerror = socket.onclose = () => fail(new Error(`the program was gone after ${n} commands`));
+    socket.onmessage = ({ data: text }) => { if (/"type":"say"/.test(text)) fail(new Error(`after ${n} commands it said ${text}`)); };
+    socket.onopen = async () => {
+      run('setFade', { of: 'all', time: 0.1 });
+      for (let i = 0; i < 200; i++) {
+        run('select', { ids: good.groups[(i * 5) % good.groups.length].fixtures, mode: 'only' });
+        run('preset', { id: colours[(i * 7) % colours.length].id });
+        run('pressPreset', { id: pool[(i * 3) % pool.length].id, down: true });
+        await wait(60 + (i % 4) * 30);
+      }
+      socket.onclose = done;
+      socket.close();
+    };
+  });
+  console.log('PASS  it goes on when colours and effects are tapped fast for a while');
   await browser.close();
 
   // It only stops for our own app
