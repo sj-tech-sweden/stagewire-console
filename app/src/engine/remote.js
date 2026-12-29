@@ -6,7 +6,10 @@
 // or only plays back. What it sends is not encrypted, because no certificate for an address on
 // such a network would be trusted, and the screen says so.
 //
-// From a device: hello { token } or pair { code, name }, and later leave {}. To it: welcome { level, name, token },
+// Another program on this computer, such as Companion, gets in the same way. That needs no network, so there is
+// a choice for this computer only.
+//
+// From a device: hello { token } or pair { code, name }, and later leave {}. With `feed: 'desk'` it gets what keys show (feed.js). To it: welcome { level, name, token },
 // refused { why }. From a screen on this computer: remote { do: 'set', 'pair', 'stopPair', 'device' or 'remove' }.
 //
 // `io`: listen(address) -> what went wrong, and '' stops; close(screen); trust(screen); random() -> 64 hex digits;
@@ -17,6 +20,7 @@ const TRIES = 5; // wrong codes before it is not good any more
 const ENTER = 10; // seconds to say who it is
 const WAITING = 8; // devices that have not said it yet, at the same time
 const MOST = 50;
+const HERE = '127.0.0.1'; // the console always listens there, so that takes no io.listen
 export const SILENT = 10; // seconds without a word, and a device is gone
 
 // What a device may do that only plays back: the executors, the master and the tempo
@@ -46,6 +50,7 @@ export function createRemote(io, saved, { networks, tell, send, admit }) {
   // The network that was chosen. The computer may have another address on it than yesterday.
   function wanted() {
     if (!kept.on || !kept.network) return '';
+    if (kept.network.address === HERE) return HERE;
     const all = networks();
     return (all.find((n) => n.address === kept.network.address) ?? all.find((n) => n.name === kept.network.name))?.address ?? '';
   }
@@ -53,9 +58,9 @@ export function createRemote(io, saved, { networks, tell, send, admit }) {
     const next = wanted();
     const was = `${listening} ${problem}`;
     if (next !== listening) {
-      if (listening) io.listen('');
+      if (listening && listening !== HERE) io.listen('');
       listening = '';
-      problem = next ? io.listen(next) : '';
+      problem = next && next !== HERE ? io.listen(next) : '';
       if (next && !problem) listening = next;
     }
     if (kept.on && !next) problem = kept.network ? `The network ${kept.network.name} is not there` : 'Choose a network';
@@ -69,13 +74,13 @@ export function createRemote(io, saved, { networks, tell, send, admit }) {
   }
   const part = (id) => here(id).forEach((screen) => refuse(screen, 'removed'));
 
-  function enter(screen, device, token) {
+  function enter(screen, device, keys, token) {
     guests.set(screen, { device: device.id, since: time });
     device.seen = Date.now();
     keep();
     io.trust(screen);
     send(screen, { type: 'welcome', level: device.level, name: device.name, ...(token ? { token } : {}) });
-    admit(screen, device.level);
+    admit(screen, device.level, keys);
     changed();
   }
 
@@ -83,7 +88,10 @@ export function createRemote(io, saved, { networks, tell, send, admit }) {
     set({ on = kept.on, network = kept.network }) {
       kept.on = on === true;
       kept.network = network && { address: String(network.address), name: String(network.name) };
-      if (!kept.on) pair = null;
+      if (!kept.on) {
+        pair = null;
+        for (const screen of [...guests.keys()]) { guests.delete(screen); io.close(screen); }
+      }
       keep();
       listen();
     },
@@ -116,7 +124,7 @@ export function createRemote(io, saved, { networks, tell, send, admit }) {
     has: (screen) => guests.has(screen),
     opened(screen, now) {
       time = now;
-      if ([...guests.values()].filter((g) => !g.device).length >= WAITING) return io.close(screen);
+      if (!kept.on || [...guests.values()].filter((g) => !g.device).length >= WAITING) return io.close(screen);
       guests.set(screen, { device: null, since: now });
     },
     closed(screen) {
@@ -132,10 +140,11 @@ export function createRemote(io, saved, { networks, tell, send, admit }) {
     // From a device that is not in yet
     knock(screen, message, now) {
       time = now;
+      const keys = message.feed === 'desk';
       if (message.type === 'hello') {
         const hash = io.hash(String(message.token));
         const device = kept.devices.find((d) => d.hash === hash);
-        if (device) enter(screen, device);
+        if (device) enter(screen, device, keys);
         else refuse(screen, 'token');
       } else if (message.type === 'pair') {
         if (!pair || now > pair.until) return refuse(screen, 'late');
@@ -155,7 +164,7 @@ export function createRemote(io, saved, { networks, tell, send, admit }) {
         kept.devices.push(device);
         pair = null;
         result = `${name} is in`;
-        enter(screen, device, token);
+        enter(screen, device, keys, token);
       } else refuse(screen, 'token');
     },
     // It wants to be forgotten

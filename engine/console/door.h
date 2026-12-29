@@ -15,7 +15,7 @@
 class Door : public QObject
 {
 public:
-    std::function<void(QWebSocket *)> arrived;
+    std::function<void(QWebSocket *, bool outside)> arrived;
     std::function<void()> quit; // without it nobody can ask
 
     Door(QObject *parent, const QByteArray &page, const QList<QByteArray> &hosts, bool outside)
@@ -23,7 +23,7 @@ public:
     {
         connect(&m_sockets, &QWebSocketServer::originAuthenticationRequired, this, [this](QWebSocketCorsAuthenticator *who) {
             // A browser always says which page it is. Something else, such as Companion, has no page but needs a key.
-            who->setAllowed((m_outside && who->origin().isEmpty()) || (who->origin().startsWith("http://") && m_hosts.contains(who->origin().mid(7).toUtf8())));
+            who->setAllowed(who->origin().isEmpty() || (who->origin().startsWith("http://") && m_hosts.contains(who->origin().mid(7).toUtf8())));
         });
         connect(&m_sockets, &QWebSocketServer::newConnection, this, [this] {
             while (QWebSocket *socket = m_sockets.nextPendingConnection())
@@ -31,7 +31,7 @@ public:
                 socket->setParent(nullptr); // it outlives the door for a moment, see below
                 m_inside.removeAll(nullptr);
                 m_inside << socket;
-                arrived(socket);
+                arrived(socket, m_outside || socket->origin().isEmpty());
             }
         });
     }
