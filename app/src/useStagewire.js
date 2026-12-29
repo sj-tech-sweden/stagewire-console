@@ -75,7 +75,7 @@ watch(fromStagewire, (message) => {
     say(`${message.name} is in StageWire. Every job can use it from its fixture library.`);
     return askShared();
   } else if (message.type === 'swTaken') {
-    const mine = ownFixtures.value.find((f) => f.model === message.name);
+    const mine = ownFixtures.value.find((f) => fixtureKey(f) === fixtureKey({ maker: message.maker, model: message.name }));
     const there = mine && shared.value?.find((f) => fixtureKey(f) === fixtureKey(mine));
     if (mine) confirmDo(`Replace ${mine.model} in StageWire?`, `It is there already${there?.by ? `, from ${there.by}` : ''}. Jobs that use it keep the one they have.`, 'Replace', () => sendFixture(mine, true));
   } else if (message.type === 'swProblem') {

@@ -32,6 +32,8 @@ const within = (value, min, max) => {
 export const PAGE_SIZE = 8;
 export const KEYS_ON_PAGE = 16;
 export const pagesOf = (show) => Math.ceil(show.executors.filter((e) => !isKey(e)).length / PAGE_SIZE);
+const OF_A_CUE = ['editCue', 'cueTime', 'trimCue', 'blockCue', 'removeCue', 'changeCue'];
+const TURN = 1.5; // seconds without turning, and the next turn is a step of its own
 const UNDO_STEPS = 40;
 // What a colour means for these when it says nothing about them
 const BESIDE = { uv: 0, wheel: AUTO };
@@ -451,6 +453,16 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     state.kept.future = 0;
     countSteps();
   }
+  // Turning a value is one step for as long as the same hand goes on with the same fixtures
+  let turned = null; // { what, step, at }
+  function rememberTurn(attr) {
+    const what = `${attr} ${state.blind} ${state.selection}`;
+    if (turned?.what !== what || turned.step !== state.past.at(-1)?.id || now() - turned.at > TURN) {
+      remember();
+      turned = { what, step: state.stepNo };
+    }
+    turned.at = now();
+  }
   const picture = () => clone({ show: state.show, selection: state.selection, via: state.via, programmer: state.programmer, blind: state.blind, aside: state.aside, preview: state.preview });
   function countSteps() {
     state.canUndo = state.past.length > state.kept.past;
@@ -642,7 +654,11 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     }
   }
 
+  // A deleted preset can still be in the timeline, so its number is not used again while it is
+  const nextPreset = () => Math.max(nextId(state.show.presets), ...state.show.timecode.events.filter((e) => ['preset', 'hold'].includes(e.do)).map((e) => (e.of ?? 0) + 1));
   const nextId = (list) => Math.max(0, ...list.map((item) => item.id)) + 1;
+
+  const gone = (found) => `The fixtures of "${found.name}" are not in the patch any more. Use Edit to give it others`;
 
   const commands = {
     ...patchCommands({ state, remember, takeRig, now, regroup }),
@@ -779,8 +795,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     },
 
     set({ attr, value, quiet }) {
+      const v = within(value, ATTRS[attr].min, ATTRS[attr].max);
       if (!quiet) remember();
-      const entry = () => ({ [attr]: { v: within(value, ATTRS[attr].min, ATTRS[attr].max) } });
+      else if (able(attr, true).length) rememberTurn(attr);
+      const entry = () => ({ [attr]: { v } });
       putAll(fromGroups(Object.fromEntries(able(attr, quiet).map((f) => [f.id, entry()]))));
       followColour(attr);
     },
@@ -791,6 +809,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const { min, max, snap } = ATTRS[attr];
       const base = baseValues();
       const row = able(attr, true);
+      if (!row.length) return;
+      within(by, -Infinity, Infinity); // before there is a step
+      rememberTurn(attr);
       const shares = fan && row.length > 1 ? sharesOf(row.length, fan) : null;
       if (shares && snap && shares.some((share) => share !== 1)) { // these have no values in between, so they go in a straight line
         const at = (i) => base[row[i].id][attr];
@@ -841,7 +862,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (how === 'select') {
         if (!down) return;
         const ids = fixturesOf(found) ?? state.selection;
-        if (!ids.length) return 'Select fixtures or a group first';
+        if (!ids.length) return found.fixtures ? gone(found) : 'Select fixtures or a group first';
         const links = linksTo(found, ids);
         const pairs = Object.entries(links).flatMap(([fid, entries]) => Object.keys(entries).map((attr) => [fid, attr]));
         if (!pairs.length) return `These fixtures can't do "${found.name}"`;
@@ -860,7 +881,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (how === 'hold' ? !down : on && down) return toggle(found, false);
       if (!down || on) return;
       const ids = fixturesOf(found) ?? state.selection;
-      if (!ids.length) return `Select fixtures first, or give "${found.name}" fixtures of its own`;
+      if (!ids.length) return found.fixtures ? gone(found) : `Select fixtures first, or give "${found.name}" fixtures of its own`;
       if (!Object.keys(linksTo(found, ids)).length) return `These fixtures can't do "${found.name}"`;
       toggle(found, true, ids, fixturesOf(found) ? {} : state.via);
     },
@@ -924,15 +945,15 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
 
     newEffect({ shape, name }) {
       remember();
-      state.show.presets.push({ id: nextId(state.show.presets), type: 'effect', name: name || FX[shape].name, values: {}, any: { [FX[shape].attr]: newEffect(shape) } });
+      state.show.presets.push({ id: nextPreset(), type: 'effect', name: name || FX[shape].name, values: {}, any: { [FX[shape].attr]: newEffect(shape) } });
     },
     newTime({ name, time }) {
       remember();
-      state.show.presets.push({ id: nextId(state.show.presets), type: 'time', name, time: clone(time), values: {} });
+      state.show.presets.push({ id: nextPreset(), type: 'time', name, time: clone(time), values: {} });
     },
     copyPreset({ id }) {
       remember();
-      state.show.presets.push({ ...clone(preset(id)), id: nextId(state.show.presets), name: `${preset(id).name} copy` });
+      state.show.presets.push({ ...clone(preset(id)), id: nextPreset(), name: `${preset(id).name} copy` });
     },
     // Changes an effect everywhere it is used. The shape stays of the same kind, so cues keep working.
     setEffect({ id, quiet, ...changes }) {
@@ -1180,7 +1201,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       withoutLooks(values);
       remember();
       if (found) found.values = values;
-      else state.show.presets.push({ id: nextId(state.show.presets), type: 'look', name: name || 'New look', values });
+      else state.show.presets.push({ id: nextPreset(), type: 'look', name: name || 'New look', values });
     },
 
     // Puts what a look holds in the programmer, with its fixtures selected, so it can be changed there.
@@ -1234,11 +1255,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const same = type !== 'position' && all.every((v) => Object.entries(v).every(([attr, value]) => !plain(attr, value) && JSON.stringify(value) === JSON.stringify(any[attr])));
       const found = preset(id);
       if (found) {
-        if (same) Object.assign(found, { any: { ...found.any, ...any }, values: {} });
+        // The others keep a value of their own
+        if (same && !Object.keys(found.values).some((fid) => !values[fid])) Object.assign(found, { any: { ...found.any, ...any }, values: {} });
         else for (const [fid, entries] of Object.entries(values)) found.values[fid] = { ...found.values[fid], ...entries };
         return;
       }
-      state.show.presets.push({ id: nextId(state.show.presets), type, name: name || 'New preset', values: same ? {} : values, ...(same ? { any } : {}), ...(include ? { fixtures: Object.keys(values).map(Number) } : {}) });
+      state.show.presets.push({ id: nextPreset(), type, name: name || 'New preset', values: same ? {} : values, ...(same ? { any } : {}), ...(include ? { fixtures: Object.keys(values).map(Number) } : {}) });
     },
 
     // how: 'new' adds a cue at the end, or in between with a number (`no`), 'merge' adds to the current cue,
@@ -1406,7 +1428,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
           if (entry?.p !== id) continue;
           const { id: gone, ...fx } = attr in FX_ATTRS ? read(entry, +fid, attr) ?? {} : {};
           const value = attr in FX_ATTRS ? (fx.shape ? clone(fx) : null) : clone(read(entry, +fid, attr) ?? null);
-          entries[attr] = value === null ? null : attr in FX_ATTRS ? { fx: value } : { v: value };
+          entries[attr] = value === null ? null : withGroup(attr in FX_ATTRS ? { fx: value } : { v: value }, entry.g);
         }
       }
     }
@@ -1427,11 +1449,11 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     executor,
     tracked,
     // Everything another engine needs to go on from here
-    snapshot: () => clone({ state: raw, order, beat, clocks, moves }),
+    snapshot: () => clone({ state: raw, order, beat, clocks, moves, turned }),
     restore(from) {
       for (const [key, value] of Object.entries(from.state)) state[key] = value;
       undo.length = redo.length = 0; // those are at the other end
-      ({ order, beat } = from);
+      ({ order, beat, turned = null } = from);
       for (const [mine, theirs] of [[clocks, from.clocks], [moves, from.moves]]) {
         for (const key of Object.keys(mine)) delete mine[key];
         Object.assign(mine, theirs);
@@ -1449,6 +1471,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (!commands[command]) throw new Error(`unknown command ${command}`);
       const no = raw.stepNo;
       try {
+        // Another screen can have deleted it a moment ago
+        if (OF_A_CUE.includes(command) && !executor(args.exec)?.cues[args.cue]) return 'That cue is not there any more';
         return refusal(raw, command, args) ?? commands[command](args);
       } finally {
         if (raw.stepNo > no) for (const one of state.past) if (!one.text) one.text = stepText(command, args, undo.at(-1), raw);

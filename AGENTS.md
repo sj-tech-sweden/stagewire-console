@@ -58,7 +58,7 @@
   A sort there never leaves two equal, and a random order gets its `seed` from the screen, so every engine comes to the same one.
 - **When the rules fail** in a frame, `frame()` in `host.js` gives null and the lights stay as they are. A saved show that can't be read makes place for
   `show.before.json`, the one of the last good start. `canPlay` in `show.js` tries a file before it is opened, on an engine of its own.
-- **Undo:** a command that calls `remember()` needs a name in `app/src/engine/history.js`. Screens know only the names; the steps are in the engine.
+- **Undo:** a command that calls `remember()` needs a name in `app/src/engine/history.js`. Turning a knob goes through `rememberTurn`, which makes one step for as long as the hand goes on. Screens know only the names; the steps are in the engine.
 - **Park** (`app/src/engine/park.js`) is `show.parked`, put on at the end of `output()`. `base` doesn't have it, so what is set or stored never does.
 - **The lock** (`app/src/engine/lock.js`) refuses every command that is not on its list. A new command that plays or sets values goes there.
 - **MIDI** lives in the engine only (`app/src/engine/midi.js`). It runs commands and reads the state, so the show

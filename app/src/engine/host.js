@@ -5,7 +5,7 @@
 // To a screen:   snapshot { at, mine, state }, command { at, command, args }, ack { n }, sync { at, digest, beat }, lights { ... },
 //                midi { devices }, moved { name, key, share }, layout { no, window }, say { text }, stagewire { step, ... }, timecode { ... }, swChanged,
 //                swJobs { search, jobs }, swRig { job, graph, types, own }, swFixtures { fixtures }, swSent { name },
-//                swTaken { name } and swProblem { text }, for the one that asked
+//                swTaken { name, maker } and swProblem { text }, for the one that asked
 // From a screen: command { n, command, args }, again {} (asks for a snapshot), lights { set }, midi { set },
 //                timecode { do: 'source', 'arm', 'record', 'play', 'pause', 'to', 'test' or 'look', ... },
 //                stagewire { do: 'connect', 'cancel', 'signOut', 'jobs', 'rig', 'fixtures' or 'send', ... },
@@ -23,6 +23,7 @@ import { digestOf } from './digest.js';
 import { commandOf, createFeed, KEYS } from './feed.js';
 import { createFixtures } from './fixtures.js';
 import { createMidi } from './midi.js';
+import { UNIVERSE } from './patch.js';
 import { createRemote, PLAYBACK, SILENT } from './remote.js';
 import { createStagewire } from './stagewire.js';
 import { createTimecode } from './timecode.js';
@@ -33,6 +34,7 @@ const SYNC_AFTER = 0.5;
 const ONLY = 'This device can only play back';
 const LET_GO = 2.5; // seconds without a word from a screen that holds a button
 const TELL_AGAIN = 5; // seconds, while something keeps going wrong
+const DARK = 2; // seconds of zeros for a universe that nothing is patched in any more
 const HOLDS = ['press', 'flash', 'pressPreset']; // the commands with a button that can be held
 // What one that shows keys gets to hear (feed.js), and a device that only plays back
 const FOR_KEYS = ['desk', 'ack', 'say'];
@@ -64,6 +66,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
   const outsiders = new Map(); // screens on other devices -> 'full', 'playback', or null while they are not in
   const heard = new Map(); // screen -> when it said something last
   const held = new Map(); // screen -> the buttons it holds down, as commands
+  const last = new Map(); // universe -> when it was in a frame last
   let changed = 0; // when the last command came
   let toSave = false;
   let savedAt = at;
@@ -295,6 +298,12 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
         feed.frame(now);
       } catch (e) {
         wentWrong(e, 'Something goes wrong with a controller or StageWire. The lights go on');
+      }
+      for (const universe of levels.keys()) last.set(universe, now);
+      // Lights hold what they heard last, so they are told to go dark before it is quiet
+      for (const [universe, at] of last) {
+        if (now - at > DARK) last.delete(universe);
+        else if (!levels.has(universe)) levels.set(universe, new Uint8Array(UNIVERSE));
       }
       return [...levels].flatMap(([universe, levels]) => [universe, levels.buffer]);
     },

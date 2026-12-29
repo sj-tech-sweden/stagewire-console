@@ -719,3 +719,72 @@ test('Clear in blind leaves what the timeline holds on the lights', () => {
   run('clear');
   assert.deepEqual(state.played, {});
 });
+
+test('a deleted preset that is in the timeline does not give its number to a new one', () => {
+  const { run, state } = setup();
+  run('newEffect', { shape: 'chase', name: 'Old' });
+  const { id } = state.show.presets.at(-1);
+  run('storeEvent', { at: 5, do: 'preset', of: id, on: true, ids: [1] });
+  run('remove', { kind: 'presets', id });
+  run('newEffect', { shape: 'rainbow', name: 'New' });
+  assert.ok(state.show.presets.at(-1).id > id);
+});
+
+test('a preset that is updated on some fixtures leaves the others alone', () => {
+  const { run, state } = setup();
+  const ids = state.show.fixtures.filter((f) => f.attrs.includes('r')).slice(0, 6).map((f) => f.id);
+  ids.forEach((id, i) => { run('select', { ids: [id], mode: 'only' }); run('set', { attr: 'r', value: i * 40 }); });
+  run('storePreset', { type: 'colour', name: 'Six' });
+  const six = () => state.show.presets.find((p) => p.name === 'Six');
+  const update = (which, value) => {
+    run('clearAll');
+    run('select', { ids: which, mode: 'only' });
+    run('set', { attr: 'r', value });
+    run('storePreset', { id: six().id, type: 'colour' });
+  };
+  update(ids.slice(0, 2), 10);
+  assert.deepEqual(ids.map((id) => six().values[id].r), [10, 10, 80, 120, 160, 200]);
+  assert.equal(six().any, undefined);
+  update(ids, 33); // all of them the same: any fixture can use it
+  assert.deepEqual([six().values, six().any.r], [{}, 33]);
+});
+
+test('a cue still follows its group when the preset in it is deleted', () => {
+  const { run, state } = setup();
+  const group = () => state.show.groups[0];
+  const all = [...group().fixtures];
+  run('setGroup', { id: group().id, fixtures: all.slice(0, -1) });
+  run('select', { ids: group().fixtures, mode: 'only', group: group().id });
+  const { id } = state.show.presets.find((p) => p.type === 'colour' && p.any);
+  run('pressPreset', { id });
+  run('storeCue', { exec: 12, name: 'x' });
+  run('remove', { kind: 'presets', id });
+  run('setGroup', { id: group().id, fixtures: all });
+  const { values } = state.show.executors.find((x) => x.id === 12).cues[0];
+  assert.deepEqual(values[all.at(-1)], values[all[0]]);
+});
+
+test('a preset whose own fixtures are deleted does not go to others', () => {
+  const { run, state } = setup();
+  run('select', { ids: [1], mode: 'only' });
+  run('set', { attr: 'dim', value: 70 });
+  run('storePreset', { type: 'dimmer', name: 'Mine', include: true });
+  const { id } = state.show.presets.at(-1);
+  run('patchRemove', { ids: [1] });
+  run('clearAll');
+  run('select', { ids: [2], mode: 'only' });
+  for (const button of ['select', 'toggle']) {
+    run('setPreset', { id, button });
+    assert.match(run('pressPreset', { id }), /not in the patch any more/);
+  }
+  assert.deepEqual([state.programmer, state.toggles], [{}, {}]);
+  run('setPreset', { id, button: 'select', fixtures: [2] });
+  assert.equal(run('pressPreset', { id }), undefined);
+});
+
+test('a change to a cue that is gone says so and changes nothing', () => {
+  const { run, state } = setup();
+  const steps = state.past.length;
+  for (const [command, args] of [['editCue', { name: 'x' }], ['cueTime', { what: 'delay', time: 1 }], ['trimCue', { ids: [1] }], ['blockCue', {}], ['removeCue', {}], ['changeCue', {}]]) assert.match(run(command, { exec: 1, cue: 99, ...args }), /not there any more/, command);
+  assert.equal(state.past.length, steps);
+});

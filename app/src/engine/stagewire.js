@@ -239,9 +239,9 @@ export function createStagewire(io, saved, { engine, tell, send }) {
     },
     // One of ours to StageWire. When it has one of that name, the person has to say that it may be replaced.
     send({ fixture }, screen) {
-      const { name } = fixture;
+      const { name, manufacturer: maker = '' } = fixture;
       api('/lighting/own-fixtures', (bad, _, status) => {
-        if (status === 409) send(screen, JSON.stringify({ type: 'swTaken', name }));
+        if (status === 409) send(screen, JSON.stringify({ type: 'swTaken', name, maker }));
         else if ([404, 405].includes(status)) send(screen, JSON.stringify({ type: 'swProblem', text: 'This StageWire is too old to keep fixtures. Update StageWire first.' }));
         else if (status === 422) send(screen, JSON.stringify({ type: 'swProblem', text: `StageWire did not accept ${name}. Look at its modes: each needs a name of its own.` }));
         else send(screen, JSON.stringify(bad ? { type: 'swProblem', text: bad } : { type: 'swSent', name }));

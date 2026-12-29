@@ -153,3 +153,15 @@ test('a show is tried before it is opened', () => {
   delete show.executors[0].cues[0].values;
   assert.equal(canPlay(show), false);
 });
+
+test('a universe with nothing in it any more goes dark before it is quiet', () => {
+  const { host, say } = setup();
+  host.opened(1);
+  const universes = (at) => { const list = host.frame(at); return Object.fromEntries(list.flatMap((u, i) => (i % 2 ? [] : [[u, new Uint8Array(list[i + 1])]]))); };
+  const before = Object.keys(universes(11));
+  const ids = host.engine.state.show.fixtures.filter((f) => f.universe === 1).map((f) => f.id);
+  say(1, { type: 'command', n: 1, command: 'patchRemove', args: { ids } }, 12);
+  assert.deepEqual(Object.keys(universes(12)), before);
+  assert.ok(universes(12.5)[1].every((v) => v === 0));
+  assert.deepEqual(Object.keys(universes(15)), before.filter((u) => u !== '1'));
+});
