@@ -257,9 +257,19 @@ const choose = async (page, field, option) => {
     stall = 0;
     const from = performance.now();
     const sent = times.length;
-    const came = new Promise((done) => { watch = [1, 1, value, done]; });
+    let late;
+    const came = new Promise((done, fail) => {
+      watch = [1, 1, value, done];
+      late = setTimeout(() => fail(new Error(`press ${i}: channel 1 did not become ${value}`)), 5000);
+    });
+    came.catch(() => {}); // it is waited for below
     await page.locator('#command-line').press('Enter');
-    await came;
+    try { await came; } catch (e) {
+      // Did the lights stop, or did the command not come through?
+      const [typed, said] = [await page.locator('#command-line').inputValue(), await page.locator('.command__message').innerText()];
+      throw new Error(`${e.message}. It is ${channel(1, 1)}, ${times.length - sent} packets came since, the line has "${typed}" and the console said "${said}"`);
+    }
+    clearTimeout(late);
     const at = performance.now();
     lag.push(at - from);
     engine.push(performance.timeOrigin + at - await page.evaluate(() => window.sentAt));
