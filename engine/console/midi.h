@@ -6,6 +6,8 @@
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <functional>
 #include <iostream>
@@ -18,6 +20,11 @@
 #include <vector>
 
 #include "RtMidi.h"
+
+#ifdef __APPLE__
+#include <CoreMIDI/CoreMIDI.h>
+void RtMidi_setCoreMidiClientSingleton(MIDIClientRef client); // in RtMidi, for a program that has its own
+#endif
 
 class Midi
 {
@@ -34,16 +41,7 @@ public:
         if (pretend)
             std::thread([shared = m_shared] { listen(shared); }).detach();
         else
-            try
-            {
-                m_in = std::make_unique<RtMidiIn>(RtMidi::UNSPECIFIED, "StageWire Console");
-                m_out = std::make_unique<RtMidiOut>(RtMidi::UNSPECIFIED, "StageWire Console");
-            }
-            catch (const RtMidiError &e)
-            {
-                m_in.reset();
-                fprintf(stderr, "no MIDI on this computer: %s\n", e.what());
-            }
+            begin();
     }
     ~Midi()
     {
@@ -59,6 +57,8 @@ public:
             std::lock_guard<std::mutex> lock(m_shared->mutex);
             return m_shared->ports;
         }
+        if (!m_in && m_tries > 0 && std::chrono::steady_clock::now() > m_again)
+            begin();
         return m_in ? names(*m_in) : QStringList();
     }
 
@@ -68,6 +68,8 @@ public:
         m_open.erase(name);
         if (!on || m_shared->pretend)
             return true;
+        if (!m_in)
+            return false;
         Device device;
         try
         {
@@ -125,6 +127,41 @@ public:
     }
 
 private:
+    /** The lights matter more than MIDI, so without it the program goes on, and tries again a few times. */
+    void begin()
+    {
+        const auto from = std::chrono::steady_clock::now();
+        m_tries--;
+        try
+        {
+#ifdef __APPLE__
+            // When the MIDI of the Mac doesn't answer, RtMidi throws where nobody can catch it and the program
+            // stops. So the connection is made here, and RtMidi gets it when it is there.
+            static MIDIClientRef client = 0;
+            if (!client)
+            {
+                const OSStatus result = MIDIClientCreate(CFSTR("StageWire Console"), nullptr, nullptr, &client);
+                if (result != noErr)
+                {
+                    client = 0;
+                    throw RtMidiError("the Mac answers " + std::to_string(result), RtMidiError::DRIVER_ERROR);
+                }
+                RtMidi_setCoreMidiClientSingleton(client);
+            }
+#endif
+            auto in = std::make_unique<RtMidiIn>(RtMidi::UNSPECIFIED, "StageWire Console");
+            m_out = std::make_unique<RtMidiOut>(RtMidi::UNSPECIFIED, "StageWire Console");
+            m_in = std::move(in);
+        }
+        catch (const RtMidiError &e)
+        {
+            fprintf(stderr, "no MIDI on this computer: %s\n", e.what());
+        }
+        // A try that takes long holds up the lights, so there is a longer time before the next one
+        const auto now = std::chrono::steady_clock::now();
+        m_again = now + std::max<std::chrono::steady_clock::duration>(std::chrono::seconds(5), (now - from) * 100);
+    }
+
     struct Shared
     {
         std::mutex mutex;
@@ -209,7 +246,9 @@ private:
     }
 
     std::shared_ptr<Shared> m_shared;
-    std::unique_ptr<RtMidiIn> m_in;
+    std::unique_ptr<RtMidiIn> m_in; // only when m_out is there too
     std::unique_ptr<RtMidiOut> m_out;
+    int m_tries = 10;
+    std::chrono::steady_clock::time_point m_again;
     std::map<QString, Device> m_open;
 };
