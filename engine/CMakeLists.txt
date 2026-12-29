@@ -99,5 +99,5 @@ add_dependencies(fader_test fakefader)
 if(WIN32) # timeBeginPeriod
     target_link_libraries(output_test PRIVATE winmm)
     target_link_libraries(fader_test PRIVATE winmm)
-    target_link_libraries(console PRIVATE winmm)
+    target_link_libraries(console PRIVATE winmm dbghelp)
 endif()
