@@ -14,6 +14,7 @@ import { holdLight, holdValues, parkCommands, parkedIn } from './park.js';
 import { patchCommands } from './patch.js';
 import { takeRig } from './sync.js';
 import { forgetCue, moveCues, timecodeCommands } from './timecode.js';
+import { CUE_KINDS, goodTime, hasTimes, OFF_TIME, progressOf, timingOf } from './cuetimes.js';
 import { cueNumber, keepAfter, repeatsIn, tracked } from './tracking.js';
 
 const NONE = []; // the channels of a fixture without a type
@@ -158,9 +159,13 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const regroup = (change) => followGroups(state, change, linksTo);
 
   // ── Output ──
+  // Without a preset all that it is has to be the same
+  const plainEffect = ({ amount, speed, by, ...fx }) => JSON.stringify(fx);
+  const sameEffect = (a, b) => !!a && a.id === b.id && a.shape === b.shape && (!!a.id || plainEffect(a) === plainEffect(b));
   function mix(attr, from, to, t, snaps = false) {
     if (attr in FX_ATTRS) {
-      if (to) return { ...to, amount: (to.amount ?? 1) * t };
+      // one that was there already goes on, a new one grows
+      if (to) return { ...to, amount: (sameEffect(from, to) ? (from.amount ?? 1) * (1 - t) : 0) + (to.amount ?? 1) * t };
       return from && t < 1 ? { ...from, amount: (from.amount ?? 1) * (1 - t) } : undefined;
     }
     if (snaps || ATTRS[attr].snap) return to;
@@ -205,8 +210,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const progress = (run, at) => (run.fade > 0 ? clamp((at - run.start) / run.fade, 0, 1) : 1);
 
   // settled: with the programmer's fades at their end. toggles: false leaves out the pool buttons.
+  // catching: { key, values }, the executor `key` puts in `values` where it is on its way, see standing().
   // live: what goes to the lights. Without it, in blind, it is what the screen shows: with the programmer.
-  function output(at = now(), { settled = false, toggles = true, live = !raw.blind } = {}) {
+  function output(at = now(), { settled = false, toggles = true, live = !raw.blind, catching = null } = {}) {
     if (!live) output(at, { live: true }); // the effects on the lights keep counting
     const preview = live ? null : raw.preview;
     const out = {};
@@ -234,11 +240,11 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         raise();
         swapped = true;
       }
-      const t = progress(run, at);
-      const scale = (attr, value) => {
-        if (value === undefined) return value;
+      // `still` is a value as it was on the lights, and `part` how much there was of an effect
+      const scale = (attr, value, entry) => {
+        if (value === undefined || entry.still) return value;
         if (attr === 'dim') return value * level;
-        return attr in FX_ATTRS ? { ...value, amount: level * size, speed, by: speed === 1 ? '' : key } : value;
+        return attr in FX_ATTRS ? { ...value, amount: level * size * (entry.part ?? 1), speed, by: speed === 1 ? '' : key } : value;
       };
       for (const f of raw.show.fixtures) {
         const a = before[f.id] ?? {};
@@ -247,9 +253,15 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
           if (!has(f, attr)) continue;
           const own = brightest && attr === 'dim';
           const under = own ? 0 : out[f.id][attr];
-          const to = scale(attr, read(b[attr], f.id, attr)) ?? under;
-          const from = scale(attr, read(a[attr], f.id, attr)) ?? under;
-          const value = mix(attr, from, to, t, jumps(f.id, attr));
+          const [first, then] = [read(a[attr], f.id, attr), read(b[attr], f.id, attr)];
+          const to = scale(attr, then, b[attr]) ?? under;
+          const from = scale(attr, first, a[attr]) ?? under;
+          const { t, waiting } = progressOf(run, attr, at, attr === 'dim' && to < from);
+          const value = waiting ? from : mix(attr, from, to, t, jumps(f.id, attr));
+          if (catching?.key === key) {
+            const entry = caught(attr, a[attr], b[attr], { first, then, value, t, waiting, whole: level * size, snaps: ATTRS[attr]?.snap || jumps(f.id, attr) });
+            if (entry) (catching.values[f.id] ??= {})[attr] = entry;
+          }
           if (brightest && attr === 'fxDim') moving.add(f.id);
           if (own) least[f.id] = Math.max(least[f.id] ?? 0, value);
           else out[f.id][attr] = value;
@@ -260,6 +272,13 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     }
 
     if (!swapped) raise();
+    // One that is not in its own place any more starts from what is seen
+    if (catching?.seen) {
+      for (const [id, entries] of Object.entries(catching.values)) {
+        for (const attr of Object.keys(entries)) if (!(attr in FX_ATTRS) && !(attr === 'dim' && catching.brightest)) entries[attr] = { v: out[id][attr], still: true };
+      }
+    }
+    if (catching) return null;
 
     // The programmer goes over everything. In blind there are two: the one on the lights and the one that is not
     const before = preview ? tracked(executor(preview.exec), preview.cue - 1) : raw.aside;
@@ -298,6 +317,32 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       if (parked[f.id]) holdLight(out[f.id], parked[f.id]);
     }
     return { out, source };
+  }
+
+  // Where a value of an executor is on its way from entry `a` to entry `b`, as an entry to go on from. Nothing
+  // when that is what runs underneath.
+  function caught(attr, a, b, { first, then, value, t, waiting, whole, snaps }) {
+    const [from, to] = [first === undefined ? undefined : a, then === undefined ? undefined : b];
+    if (waiting) return from;
+    if (attr in FX_ATTRS) {
+      if (t >= 1) return to;
+      return to ? { ...to, part: whole ? value.amount / whole : 1 } : from && { ...from, part: (from.part ?? 1) * (1 - t) };
+    }
+    if (t >= 1 || snaps) return to;
+    if (t <= 0) return from;
+    return from && to && !from.still ? { v: first + (then - first) * t } : { v: value, still: true };
+  }
+
+  // What an executor gives right now, to start the next cue from: also when it is still on its way.
+  function standing(id) {
+    const run = raw.running[id];
+    if (!run) return null;
+    const exec = executor(id);
+    const at = now();
+    if (progress(run, at) >= 1) return run.off ? null : tracked(exec, run.cue);
+    const catching = { key: `x${id}`, values: {}, seen: run.off, brightest: exec.brightest };
+    output(at, { live: true, catching });
+    return catching.values;
   }
 
   function highlight(o, f, kind) {
@@ -434,11 +479,13 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     const exec = executor(id);
     if (!exec?.cues.length) return;
     const run = state.running[id];
+    const prev = standing(id);
     state.running[id] = {
       cue,
-      prev: run && !run.off ? tracked(exec, run.cue) : null,
+      prev,
       start: now(),
-      fade: fade ?? seconds(exec.cues[cue].fade, state.bpm),
+      // the whole of it, and `times` when a kind of value has its own. A fade that is asked for is for everything
+      ...(fade === undefined ? timingOf(exec.cues[cue], [prev, tracked(exec, cue)], state.bpm) : { fade }),
       // a running list keeps its place, one that starts goes on top
       order: run && !run.off ? run.order : ++order,
       off: false,
@@ -446,11 +493,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     };
   }
 
-  function stop(id, fade = 1) {
+  function stop(id, fade) {
     const run = state.running[id];
     const exec = executor(id);
     if (!run || run.off || !exec) return;
-    state.running[id] = { ...run, prev: tracked(exec, run.cue), start: now(), fade, off: true, flash: false };
+    const { times, ...rest } = run;
+    state.running[id] = { ...rest, prev: standing(id), start: now(), fade: fade ?? seconds(exec.offTime ?? OFF_TIME, state.bpm), off: true, flash: false };
   }
 
   // The effects that were only in blind start again, as they do in an engine that never showed them.
@@ -915,7 +963,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
           if (down && !on) {
             start(exec, 0);
             if (state.running[exec]) state.running[exec].borrowed = true;
-          } else if (!down && run?.borrowed) stop(exec, seconds(x.cues[run.cue].fade, state.bpm));
+          } else if (!down && run?.borrowed) stop(exec, seconds(x.offTime ?? x.cues[run.cue].fade, state.bpm));
         },
         beats: () => commands.setFade({ of: x.of, time: inOther(state.show.fades[fade], state.bpm) }),
         snap: () => commands.setFade({ of: x.of, time: typeof state.show.fades[fade] === 'number' ? 0 : { beats: 0 } }),
@@ -933,12 +981,13 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       else if (x.fader === 'speed' || x.fader === 'size') x[x.fader] = within(value, 0, 100);
       else commands.level({ exec, value, still });
     },
-    // { kind, of, fader, buttons, name, stays, yields, priority, brightest, locked }
+    // { kind, of, fader, buttons, name, stays, yields, priority, brightest, locked, offTime }
     setExec({ exec, ...changes }) {
       const x = executor(exec);
       if (changes.kind && changes.kind !== 'cues' && x.cues.length) return `"${x.name}" has cues. Use an empty executor for this, or delete it first`;
       if (changes.buttons && !(changes.buttons.length >= 1 && changes.buttons.length <= (isKey(x) ? 1 : MOST_BUTTONS))) return `An executor has 1 to ${MOST_BUTTONS} buttons`;
       if (changes.priority && !Object.hasOwn(PRIORITIES, changes.priority)) return 'There is no such priority';
+      if ('offTime' in changes && goodTime(changes.offTime) === null) return 'That is not a time';
       if (changes.kind && changes.kind !== 'cues' && isKey(x)) return 'This one has no fader';
       remember();
       if (changes.kind && changes.kind !== kindOfExec(x)) for (const key of ['buttons', 'of', 'fader']) delete x[key];
@@ -954,7 +1003,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     goto({ exec, cue, fade }) { start(exec, cue, fade); },
     off({ exec, fade }) { stop(exec, fade); },
     allOff() {
-      for (const id of Object.keys(state.running)) stop(+id, 1);
+      for (const id of Object.keys(state.running)) stop(+id);
       commands.togglesOff();
       commands.hold({ list: [], anew: true });
     },
@@ -1131,6 +1180,23 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       list.cues.splice(place, 0, found);
       const from = (a, b) => (i) => (i === a ? b : i > a && i <= b ? i - 1 : i < a && i >= b ? i + 1 : i);
       moved(list, from(cue, place), from(place, cue));
+    },
+    // One of the times of a cue. For the whole cue that is its `delay`. For a kind of value `fade`, `delay`, and
+    // `down` for dimmers that go down. Without a `time` it is as for the whole cue again.
+    cueTime({ exec, cue, kind, what, time = null }) {
+      const found = executor(exec).cues[cue];
+      if (kind ? !CUE_KINDS.includes(kind) || !['fade', 'delay', ...(kind === 'dimmer' ? ['down'] : [])].includes(what) : what !== 'delay') return 'A cue has no such time';
+      const value = time === null ? null : goodTime(time);
+      if (time !== null && value === null) return 'That is not a time';
+      remember();
+      const { times = {} } = found;
+      const place = kind ? times[kind] ??= {} : found;
+      if (value === null) delete place[what];
+      else place[what] = value;
+      if (kind && !Object.keys(place).length) delete times[kind];
+      if (Object.keys(times).length) found.times = times;
+      else delete found.times;
+      if (!hasTimes(found)) delete found.delay;
     },
     // Takes fixtures out of a cue, or one kind of value of them. What comes from the cues before shows again.
     trimCue({ exec, cue, ids, type, keepNext }) {

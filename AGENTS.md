@@ -18,6 +18,8 @@
   every fixture. `stepsFor` in `engine.js` reads them for one fixture. Whoever goes through all stored values takes `stepsIn(show)` too.
 - **Tracking** (`app/src/engine/tracking.js`): a change to a cue that must leave the later ones alone goes through `keepAfter`. When
   cues take other places in a list, `moved` in `engine.js` lets what plays, the timeline and undo follow.
+- **Cue times** (`app/src/engine/cuetimes.js`): `run.fade` is the whole of a cue, for the progress and for what waits until it is done.
+  How far one value is comes from `progressOf`. What was on its way when the next cue starts becomes `run.prev`, through `standing`.
 - **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).
 - **Channels with ranges** (`app/src/engine/channels.js`): colour wheel, prism, focus and everything without a role have
   `{ rest, ranges }` as their `how`. `about(channels)` says which channel each value of the console turns. Values that are
