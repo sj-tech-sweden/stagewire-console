@@ -406,14 +406,14 @@ const choose = async (page, field, option) => {
   await choose(again, 'What happens', 'Blackout');
   await until(() => setup.locator('tbody').innerText().then((t) => /01:00:02:00\s+Blackout on/.test(t)), true);
   await setup.getByRole('button', { name: 'Source and setup' }).click();
+  const before = performance.now(); // the sound starts while the menu closes, which takes a while on a slow computer
   await choose(again, 'Source', 'Sound timecode');
-  const played = performance.now();
   await setup.getByText('Following', { exact: true }).waitFor();
   assert.match(await setup.locator('.tc__time').innerText(), /^01:00:0/);
   assert.equal(levels.artnet[1][1], 255);
   await until(() => levels.artnet[1][1], 0);
-  const passed = (performance.now() - played) / 1000;
-  assert.ok(passed > 1.5 && passed < 4, `the blackout came after ${passed} seconds instead of 2`);
+  const passed = (performance.now() - before) / 1000;
+  assert.ok(passed > 1.9 && passed < 6, `the blackout came after ${passed} seconds instead of 2`);
   if (shots) await again.screenshot({ path: `${shots}/console-timecode.png` });
   await setup.getByText('Lost', { exact: true }).waitFor();
   assert.equal(levels.artnet[1][1], 0, 'the lights stay as they are');
