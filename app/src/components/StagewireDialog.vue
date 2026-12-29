@@ -27,7 +27,8 @@
 
     <div v-else class="form">
       <ec-select
-        outlined dense label="Job" :model-value="job?.id ?? null" :options="options" :loading="asking === 'jobs'" empty-label="No job has that name"
+        outlined dense label="Job" :model-value="job?.id ?? null" :options="options" :loading="searching" :empty-label="searching ? 'Searching…' : 'No job fits that'"
+        remote hint="Search by title, venue or Stockwire id" @search="askJobs"
         @update:model-value="choose"
       />
       <p v-if="trouble" class="problem" role="alert">{{ trouble }}</p>
@@ -65,7 +66,7 @@ import { computed, ref, watch } from 'vue';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
 import EcSelect from '@sj-tech-sweden/ui/vue/EcSelect.vue';
 import { askStagewire, hosted, link, stagewire } from '../link.js';
-import { asking, askJobs, askRig, blank, connected, first, job, jobs, news, plan, rig, trouble } from '../useStagewire.js';
+import { askJobs, askRig, blank, connected, first, job, jobs, news, plan, rig, searched, searching, trouble } from '../useStagewire.js';
 import { confirmDelete, run, say, stagewireOpen } from '../useConsole.js';
 
 const address = ref('');
@@ -77,12 +78,13 @@ watch([stagewireOpen, connected], ([open, on]) => {
   askJobs();
   askRig();
 }, { immediate: true });
+watch(() => job.value?.id, () => stagewireOpen.value && askJobs()); // the whole list again, with this one in it
 
 const day = (text) => (text ? new Date(text).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const options = computed(() => {
-  const list = (jobs.value ?? []).map((j) => ({ value: j.id, label: j.title, caption: [day(j.start_date ?? j.event_date), j.venue_name].filter(Boolean).join(', ') }));
-  // the job of this show, also when it is an old one that isn't in the list
-  if (job.value && !list.some((o) => o.value === job.value.id)) list.unshift({ value: job.value.id, label: job.value.title });
+  const list = (jobs.value ?? []).map((j) => ({ value: j.id, label: j.title, caption: [day(j.start_date ?? j.event_date), j.venue_name, j.stockwire_job_id && `Stockwire ${j.stockwire_job_id}`].filter(Boolean).join(', ') }));
+  // the job of this show, also when it is an old one: the field shows its name
+  if (!searched.value && job.value && !list.some((o) => o.value === job.value.id)) list.unshift({ value: job.value.id, label: job.value.title });
   return list;
 });
 function choose(id) {

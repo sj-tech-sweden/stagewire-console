@@ -218,6 +218,11 @@ test('it is allowed in the browser, and no screen sees the key', () => {
   s.ask('jobs');
   assert.equal(s.answer('/jobs?', 200, [{ id: 'job1', title: 'Gala' }]).headers.authorization, 'Bearer short1');
   assert.equal(s.got.at(-1).jobs[0].title, 'Gala');
+  // StageWire does the searching, and the answer says what it was for
+  s.ask('jobs', { search: ' Malmö & co ' });
+  const search = new URL(s.answer('/jobs?', 200, []).url).searchParams;
+  assert.deepEqual([search.get('search'), search.get('newest_first')], ['Malmö & co', 'true']);
+  assert.deepEqual(s.got.at(-1), { type: 'swJobs', search: 'Malmö & co', jobs: [] });
   // the key ran out: a new one, and the same question again
   s.ask('rig', { job: 'job1' });
   s.answer('/jobs/job1/graph', 401, {});
