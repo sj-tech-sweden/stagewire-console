@@ -212,7 +212,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       for (const [attr, entry] of Object.entries(entries)) {
         const value = read(entry, +id, attr);
         if (!out[id]) continue;
-        if (['dim', 'fxDim'].includes(attr)) delete least[id];
+        if (value !== undefined && ['dim', 'fxDim'].includes(attr)) delete least[id];
         source[id][attr] = 'programmer';
         const move = settled ? null : moves[`${id} ${attr}`];
         if (value !== undefined) out[id][attr] = move ? mix(attr, move.from, value, progress(move, at), jumps(id, attr)) : value;
@@ -584,6 +584,28 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       }
     },
 
+    // Takes values out of the programmer: one attribute, one kind or all, of the selected fixtures, or of
+    // every fixture when none is selected.
+    letGo({ attr, type } = {}) {
+      const ids = (state.selection.length ? state.selection : Object.keys(state.programmer)).map(String);
+      const gone = ids.flatMap((id) => Object.keys(state.programmer[id] ?? {}).filter((a) => (attr ? a === attr : !type || typeOf(a) === type)).map((a) => [id, a]));
+      if (!gone.length) return 'There is nothing to let go of';
+      remember();
+      for (const [id, a] of gone) {
+        delete state.programmer[id][a];
+        delete moves[`${id} ${a}`];
+        if (!Object.keys(state.programmer[id]).length) delete state.programmer[id];
+      }
+    },
+    // Sets "nothing from here on" for the selected fixtures. In a cue it gives the light back to what runs underneath.
+    giveBack({ type } = {}) {
+      if (!state.selection.length) return 'Select fixtures first';
+      const all = selected().flatMap((f) => [...Object.keys(ATTRS), ...Object.keys(FX_ATTRS)].filter((a) => (!type || typeOf(a) === type) && has(f, a)).map((a) => [f.id, a]));
+      if (!all.length) return "These fixtures don't have that";
+      remember();
+      for (const [id, a] of all) put(id, a, null);
+    },
+
     clearAll() {
       remember();
       state.selection = [];
@@ -759,7 +781,10 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const picked = held(type);
       const values = {};
       const base = baseValues();
-      for (const [fid, entries] of Object.entries(picked)) {
+      for (const [fid, found] of Object.entries(picked)) {
+        // what is given back has no value to keep
+        const entries = Object.fromEntries(Object.entries(found).filter(([, entry]) => entry));
+        if (!Object.keys(entries).length) continue;
         // colour and position are stored whole, also when only one part was turned
         const whole = ['colour', 'position'].includes(type) ? Object.keys(ATTRS).filter((a) => ATTRS[a].type === type) : Object.keys(entries);
         for (const attr of whole) {

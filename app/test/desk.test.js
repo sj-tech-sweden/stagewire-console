@@ -532,3 +532,56 @@ test('the brightest wins on the dimmers of an executor that is set to it', () =>
   run('set', { attr: 'dim', value: 0 });
   assert.equal(look(1).level, 0);
 });
+
+test('one kind of value can be let go of, on the selected fixtures or on all', () => {
+  const { run, state, wait, look } = setup();
+  run('go', { exec: 2 });
+  wait(3);
+  const was = look(1).b;
+  run('select', { ids: [1, 2], mode: 'only' });
+  run('set', { attr: 'dim', value: 30 });
+  for (const attr of ['r', 'g', 'b']) run('set', { attr, value: 0 });
+  run('select', { ids: [1], mode: 'only' });
+  run('letGo', { type: 'colour' });
+  assert.deepEqual([look(1).b, look(1).dim, look(2).b], [was, 30, 0]);
+  run('undo');
+  assert.equal(look(1).b, 0, 'one step to undo');
+  run('letGo', { attr: 'b' });
+  assert.deepEqual([look(1).b, look(1).r], [was, 0]);
+  run('letGo');
+  assert.deepEqual(Object.keys(state.programmer), ['2']);
+  assert.match(run('letGo'), /nothing/);
+  run('clear');
+  run('letGo', { type: 'dimmer' });
+  assert.deepEqual(Object.keys(state.programmer[2]).sort(), ['b', 'g', 'r']);
+  run('letGo', { type: 'colour' });
+  assert.deepEqual(state.programmer, {});
+});
+
+test('a cue can give a kind of value back to what runs underneath', () => {
+  const { run, state, exec, look, wait } = setup();
+  run('go', { exec: 2 });
+  wait(3);
+  const under = look(1).b;
+  run('select', { ids: [1], mode: 'only' });
+  for (const [attr, value] of [['r', 255], ['g', 0], ['b', 0], ['dim', 40]]) run('set', { attr, value });
+  run('storeCue', { exec: 12, name: 'Red' });
+  run('clearAll');
+  run('select', { ids: [1], mode: 'only' });
+  run('giveBack', { type: 'colour' });
+  assert.equal(state.programmer[1].r, null);
+  assert.ok(!('dim' in state.programmer[1]));
+  assert.match(run('storePreset', { type: 'colour', name: 'Nothing' }), /Change something/);
+  run('storeCue', { exec: 12 });
+  run('clearAll');
+  run('go', { exec: 12 });
+  wait(3);
+  assert.deepEqual([look(1).r, look(1).b, look(1).dim], [255, 0, 40]);
+  run('go', { exec: 12 });
+  wait(3);
+  assert.deepEqual([look(1).b, look(1).dim], [under, 40], 'the dimmer still tracks');
+  assert.equal(exec(12).cues.length, 2);
+  assert.match(contentsOf(state.show, exec(12).cues[1].values)[0].parts[0].text, /let go/);
+  run('select', { ids: [], mode: 'only' });
+  assert.match(run('giveBack', { type: 'colour' }), /Select/);
+});
