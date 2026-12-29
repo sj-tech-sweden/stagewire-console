@@ -28,7 +28,8 @@
         :model-value="one.pos[i]" @update:model-value="(value) => change('patchMove', { id: one.id, [axis.id]: value })"
       />
     </div>
-    <q-checkbox v-if="fixtures.some((f) => f.pixels > 1)" label="Turned around: the first pixel is to the right" :model-value="fixtures.every((f) => f.flip)" @update:model-value="(flip) => change('patchHang', { ids, flip })" />
+    <q-checkbox v-if="fixtures.some((f) => f.pixels > 1)" label="Turned around, so left and right change places" :model-value="fixtures.every((f) => f.flip)" @update:model-value="(flip) => change('patchHang', { ids, flip })" />
+    <q-checkbox v-if="fixtures.some((f) => f.grid?.rows > 1)" label="Upside down, so top and bottom change places" :model-value="fixtures.every((f) => f.flipY)" @update:model-value="(flipY) => change('patchHang', { ids, flipY })" />
     <template v-if="fixtures.some((f) => f.attrs.includes('pan'))">
       <q-select outlined dense emit-value map-options label="Pan zero points" :options="TURNS" :model-value="shared('turn') ?? 0" @update:model-value="(turn) => change('patchHang', { ids, turn })" />
       <div class="form__row">
@@ -47,6 +48,7 @@
     </template>
     <div v-else class="form__buttons form__buttons--start">
       <q-btn no-caps outline color="primary" @click="changing = true">Change type</q-btn>
+      <q-btn v-if="sameType" no-caps outline color="primary" @click="editType(sameType, { fixture: one?.id ?? ids[0] })">Edit type</q-btn>
       <q-btn no-caps outline color="negative" icon="delete_outline" @click="remove" label="Delete" />
     </div>
 
@@ -67,6 +69,7 @@ import EcNumberField from '@sj-tech-sweden/ui/vue/EcNumberField.vue';
 import TypePicker from './TypePicker.vue';
 import { freeAddress, LIMITS, MAX_UNIVERSE, placesIn, sizeOf, typeIn, typeName } from '../engine/patch.js';
 import { NUMBER, confirmDelete, engine, refresh, state } from '../useConsole.js';
+import { editType } from '../useTypes.js';
 
 const props = defineProps({ ids: { type: Array, required: true } });
 const emit = defineEmits(['arrange', 'renumbered']);
@@ -83,8 +86,9 @@ const shared = (key) => (fixtures.value.every((f) => f[key] === fixtures.value[0
 const channels = computed(() => (one.value && typeIn(state.show, one.value)?.channels) || []);
 const typeText = computed(() => {
   const found = typeIn(state.show, one.value);
-  return found ? `${typeName(found)}${found.mode ? `, ${found.mode}` : ''}${one.value.pixels > 1 ? `, ${one.value.pixels} pixels` : ''}` : 'No type';
+  return found ? `${typeName(found)}${found.mode ? `, ${found.mode}` : ''}${one.value.pixels > 1 ? `, ${one.value.pixels} cells${found.grid?.rows > 1 ? ` (${found.grid.cols} by ${found.grid.rows})` : ''}` : ''}` : 'No type';
 });
+const sameType = computed(() => (shared('type') ? typeIn(state.show, fixtures.value[0]) : null));
 const driven = (role) => role && !['wheel', 'focus', 'prism'].includes(role);
 
 const universe = ref(1);

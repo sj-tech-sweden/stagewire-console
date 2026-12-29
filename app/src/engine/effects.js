@@ -1,10 +1,12 @@
 // Effects move a value around what is underneath. An effect is
-//   { shape, size, time, spread, width, dir, block, mirror, colour, over }
+//   { shape, size, time, spread, width, dir, block, mirror, colour, over, along }
 // time: how long one round takes. spread: how far apart the fixtures are, 1 is a whole round over all
 // of them. width: the lit part of a round, in percent. block: how many neighbours move as one.
-// over: what it does on a fixture with pixels, see OVER.
+// over: what it does on a fixture with pixels, see OVER. along: how it goes over a matrix, see ALONG.
 // While it runs it also has i and n, the place of the fixture and how many there are. When some of
 // them have pixels it has at and of, the same in pixels, and px, how many this one had then.
+
+import { gridOf, spotOf } from './cells.js';
 
 export const FX = {
   chase: { name: 'Chase', attr: 'fxDim', icon: 'linear_scale', width: true },
@@ -23,11 +25,12 @@ export const FX = {
 export const FX_KINDS = { fxDim: 'Brightness', fxPos: 'Movement', fxCol: 'Colour' };
 export const DIRECTIONS = { forward: 'Forwards', back: 'Backwards', bounce: 'Back and forth' };
 export const OVER = { line: 'One long line of all the pixels', each: 'The same on every fixture', whole: 'Each fixture as one light' };
+export const ALONG = { columns: 'From side to side', rows: 'From top to bottom', pixels: 'Pixel by pixel, row by row' };
 
 export function newEffect(shape) {
   return {
     shape, size: FX[shape].attr === 'fxPos' ? 25 : 100, time: { beats: 4 }, spread: 1, width: shape === 'chase' ? 0 : 50,
-    dir: 'forward', block: 1, mirror: false, over: 'line', colour: [255, 255, 255],
+    dir: 'forward', block: 1, mirror: false, over: 'line', along: 'columns', colour: [255, 255, 255],
   };
 }
 
@@ -46,9 +49,21 @@ export function placesOf(fixtures) {
   });
 }
 
-// The place in the row of pixel k of a fixture that has px of them.
-function placeOf(fx, k, px) {
+// The place in the row of pixel k of a fixture that has px of them. On a matrix whole columns or rows
+// move as one. A column counts as one step, also next to fixtures that are not a matrix.
+function placeOf(fx, k, px, fixture) {
   if (fx.over === 'whole') return fx;
+  const { cols, rows } = gridOf(fixture);
+  if (px > 1) {
+    const [col, row] = spotOf(fixture, k);
+    if (cols > 1 && rows > 1 && fx.along !== 'pixels') {
+      if (fx.along === 'rows') return { ...fx, i: row, n: rows };
+      if (fx.over === 'each') return { ...fx, i: col, n: cols };
+      if (fx.of && fx.px === px) return { ...fx, i: fx.at / rows + col, n: fx.of / rows };
+      return { ...fx, i: fx.i * cols + col, n: fx.n * cols };
+    }
+    k = row * cols + col;
+  }
   if (fx.over === 'each') return px > 1 ? { ...fx, i: k, n: px } : fx;
   if (fx.of && fx.px === px) return { ...fx, i: fx.at + k, n: fx.of };
   return { ...fx, i: fx.i * px + k, n: fx.n * px };
@@ -56,9 +71,8 @@ function placeOf(fx, k, px) {
 
 // Where a fixture is in its round. `rounds` counts up for as long as the effect runs.
 function phase(fx, rounds) {
-  let i = Math.floor(fx.i / fx.block);
-  let n = Math.ceil(fx.n / fx.block);
-  if (fx.mirror) [i, n] = [Math.min(i, n - 1 - i), Math.ceil(n / 2)];
+  let [i, n] = fx.block > 1 ? [Math.floor(fx.i / fx.block), Math.ceil(fx.n / fx.block)] : [fx.i, fx.n];
+  if (fx.mirror) [i, n] = [Math.min(i, n - 1 - i), n > 1 ? Math.ceil(n / 2) : n];
   const away = (i / n) * fx.spread;
   if (fx.dir === 'bounce') {
     const there = 1 - Math.abs(1 - part(rounds) * 2);
@@ -98,7 +112,8 @@ function colour(o, fx, rounds) {
 
 // Changes the values `o` of one fixture. `roundsOf` tells how far an effect has come. A fixture with
 // pixels gets o.pixels, each with its own dim, r, g and b; its own values are then their average.
-export function applyEffects(o, roundsOf, { pixels = 1, flip = false } = {}) {
+export function applyEffects(o, roundsOf, fixture = {}) {
+  const { pixels = 1 } = fixture;
   if (o.fxPos) {
     const fx = o.fxPos;
     const a = phase(fx, roundsOf(fx)).p * 2 * Math.PI;
@@ -111,9 +126,8 @@ export function applyEffects(o, roundsOf, { pixels = 1, flip = false } = {}) {
   const [dims, colours] = [o.fxDim && roundsOf(o.fxDim), o.fxCol && roundsOf(o.fxCol)];
   const parts = Array.from({ length: pixels }, (_, k) => {
     const part = { dim: o.dim, r: o.r, g: o.g, b: o.b };
-    const at = flip ? pixels - 1 - k : k;
-    if (o.fxDim) dim(part, placeOf(o.fxDim, at, pixels), dims);
-    if (o.fxCol) colour(part, placeOf(o.fxCol, at, pixels), colours);
+    if (o.fxDim) dim(part, placeOf(o.fxDim, k, pixels, fixture), dims);
+    if (o.fxCol) colour(part, placeOf(o.fxCol, k, pixels, fixture), colours);
     return part;
   });
   if (pixels > 1) o.pixels = parts;

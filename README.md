@@ -47,7 +47,8 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
 - An **effect** is a preset too, so changing it changes every cue that uses it. A pool button can set
   values, be a toggle, or be on while it is held.
 - **Pixels:** on an LED bar an effect can run through all the pixels of all the bars, do the same on
-  every bar, or treat a bar as one light. Picking single pixels by hand is not possible yet.
+  every bar, or treat a bar as one light. On a matrix it goes from side to side, from top to bottom or
+  pixel by pixel. Picking single pixels by hand is not possible yet.
 - **Fade times** are kept per kind of value, in seconds or in beats that follow the tempo. They can be
   set from presets or from a fader.
 - Each **executor** has a fader and one to four buttons that can be set up (`app/src/engine/desk.js`). Executors
@@ -142,7 +143,20 @@ QLC+ turns multicast loopback off, so on one computer the output test uses unica
 
 The console patches a rig by itself; a StageWire job is one way to fill it, not a condition. The show
 holds the fixtures and the types they use, so a show file is complete. The library to pick from,
-`app/src/library.json`, is made from QLC+'s fixture definitions by `python3 engine/make_library.py`.
+`app/src/library.json`, is made from QLC+'s fixture definitions by `node engine/make-library.js`.
+
+A fixture that is not there can be made in the patch, and one that is wrong can be changed:
+
+- Give it cells in columns and rows, say where number 1 is and how the others follow, and fill in their
+  channels in one go. The picture shows the order. A light that hangs turned around or upside down is set in the patch.
+- Or paste the channel list from the manual: `1 Dimmer`, `3-26 RGB`, `8 x RGBW`. Lines such as `0-10 Open` tell
+  what the channel above them does.
+- Choose several channels at once to say what they do, which cell they belong to and what their values mean.
+- **Try it** sends what you see to one real fixture, cell by cell or a channel at a time. It stops when the
+  editor closes, in a blackout, and when the screen is lost.
+- QLC+ fixture files (`.qxf`) can be opened and saved, with all their modes. The console says what it left out.
+
+Pan, tilt and dimmers can have a fine channel. Colour wheels, prisms, focus and macros are patched and stay on one value.
 
 RtMidi, by Gary P. Scavone, has a licence like MIT's. miniaudio, by David Reid, is in the public domain. Both are
 downloaded at a fixed commit, too.

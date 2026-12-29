@@ -9,6 +9,7 @@
     <label v-if="kind.width" class="slide"><span>How much is on at once<b>{{ fx.width ? `${fx.width} %` : 'One at a time' }}</b></span>
       <q-slider :model-value="fx.width" :min="0" :max="100" :step="5" aria-label="How much is on at once" @update:model-value="(width) => slide({ width })" @change="end" /></label>
     <q-select v-if="bars" outlined dense emit-value map-options label="On LED bars and other pixels" :model-value="fx.over ?? 'line'" :options="options(OVER)" @update:model-value="(over) => set({ over })" />
+    <q-select v-if="bars && matrixes" outlined dense emit-value map-options label="On matrixes" :model-value="fx.along ?? 'columns'" :options="options(ALONG)" @update:model-value="(along) => set({ along })" />
     <template v-if="fx.shape !== 'random'">
       <q-select outlined dense emit-value map-options label="Over the fixtures" :model-value="fx.spread" :options="SPREADS" @update:model-value="(spread) => set({ spread })" />
       <q-select outlined dense emit-value map-options label="Direction" :model-value="fx.dir" :options="options(DIRECTIONS)" @update:model-value="(dir) => set({ dir })" />
@@ -22,7 +23,7 @@
 import { computed } from 'vue';
 import EcColorField from '@sj-tech-sweden/ui/vue/EcColorField.vue';
 import TimeField from './TimeField.vue';
-import { applyEffects, DIRECTIONS, FX, OVER, placesOf } from '../engine/effects.js';
+import { ALONG, applyEffects, DIRECTIONS, FX, OVER, placesOf } from '../engine/effects.js';
 import { seconds } from '../engine/time.js';
 import { frame, rgb, run, state } from '../useConsole.js';
 
@@ -35,6 +36,7 @@ const SPREADS = [{ value: 0, label: 'All at the same time' }, { value: 0.5, labe
 const options = (names) => Object.entries(names).map(([value, label]) => ({ value, label }));
 // Choices about pixels only show when the rig has some
 const bars = computed(() => attr.value !== 'fxPos' && state.show.fixtures.some((f) => f.pixels > 1));
+const matrixes = computed(() => fx.value.over !== 'whole' && state.show.fixtures.some((f) => f.grid?.rows > 1 && f.grid.cols > 1));
 const BLOCKS = computed(() => {
   const one = bars.value && fx.value.over !== 'whole' ? 'pixel' : 'fixture';
   return [1, 2, 3, 4, 8].map((value) => ({ value, label: value === 1 ? `Each ${one} by itself` : `${value} ${one}s` }));

@@ -1,6 +1,7 @@
 // From the values an operator reads to the DMX levels of a fixture. A channel is [name, role, how];
-// `how` says what its values mean, see how() in engine/make_library.py.
+// `how` says what its values mean, see ../qxf.js.
 
+import { cellsOf } from './cells.js';
 import { ATTRS } from './rig.js';
 import { pixelsOf, UNIVERSE } from './patch.js';
 
@@ -25,16 +26,17 @@ const known = new WeakMap();
 function about(type) {
   if (known.has(type)) return known.get(type);
   const seen = {};
-  const list = type.channels.map(([, role, how]) => {
+  const pixels = pixelsOf(type);
+  const cells = cellsOf(type, pixels);
+  const list = type.channels.map(([, role, how], i) => {
     const nth = seen[role] ?? 0;
     seen[role] = nth + 1;
-    return { role, how, nth };
+    return { role, how, nth, cell: cells[i] };
   });
-  const pixels = pixelsOf(type);
   const count = (role) => seen[role] ?? 0;
   const mixes = ['r', 'g', 'b'].every(count) || ['c', 'm', 'y'].every(count);
-  // One dimmer for each pixel, sometimes with one for all of them in front
-  const own = pixels > 1 && count('dim') >= pixels ? count('dim') - pixels : -1;
+  // Which pixels have a dimmer of their own, sometimes with one for all of them besides
+  const own = new Set(list.flatMap(({ role, cell }) => (role === 'dim' && cell !== null ? [cell] : [])));
   const found = { list, pixels, mixes, own, count };
   known.set(type, found);
   return found;
@@ -54,36 +56,38 @@ export function levelsOf(type, fixture, o) {
   const brightest = pixels > 1 && o.pixels ? Math.max(...parts.map((p) => p.level)) : o.level;
   const [pan, tilt, zoomFrom, zoomTo] = type.range ?? [0, 0, 0, 0];
   const whole = (v) => clamp(Math.round(v), 0, 255);
-  // Which pixel a channel belongs to. Channels past the last pixel are for the fixture as a whole.
-  const partOf = (nth, role) => (count(role) >= pixels ? parts[nth] ?? { ...o, level: brightest } : { ...o, level: brightest });
+  // What a channel has to show: one pixel, or the fixture as a whole
+  const all = { ...o, level: brightest };
+  const partOf = (cell) => (cell === null ? all : parts[cell] ?? all);
   // What a colour channel has to do itself, because no dimmer does it
-  const left = (part) => {
-    if (own >= 0) return 1;
-    if (!count('dim')) return part.level / 100;
+  const left = (cell) => {
+    const part = partOf(cell);
+    if (own.has(cell) || (cell === null && own.size)) return 1;
+    if (own.size || !count('dim')) return part.level / 100;
     return brightest > 0 ? part.level / brightest : 1; // a dark fixture has its colour ready
   };
-  const dimmer = (nth) => {
-    if (own < 0) return brightest / 100;
-    return nth < own ? 1 : parts[nth - own].level / 100;
+  const dimmer = (cell) => {
+    if (!own.size) return brightest / 100;
+    return cell === null ? 1 : partOf(cell).level / 100;
   };
   const half = (value, fine) => {
     const steps = Math.round(value * 65535);
     return fine ? steps & 255 : steps >> 8;
   };
 
-  return list.map(({ role, how, nth }) => {
+  return list.map(({ role, how, nth, cell }) => {
     if (role === 'dim') {
       const [low, high] = how ?? [0, 255];
-      const level = dimmer(nth);
+      const level = dimmer(cell);
       if (count('dimFine') && !how) return half(level, false);
       return level > 0 ? whole(low + (high - low) * level) : 0;
     }
-    if (role === 'dimFine') return half(dimmer(nth), true);
+    if (role === 'dimFine') return half(dimmer(cell), true);
     if (LEDS.includes(role)) {
-      const part = partOf(nth, role);
-      return whole((mixes ? EXTRA[role]?.(part) ?? part[role] : 255) * left(part));
+      const part = partOf(cell);
+      return whole((mixes ? EXTRA[role]?.(part) ?? part[role] : 255) * left(cell));
     }
-    if (role in INK) return whole(255 - (o[INK[role]] ?? 255));
+    if (role in INK) return whole(255 - (partOf(cell)[INK[role]] ?? 255));
     if (role === 'pan' || role === 'panFine') return half(movement(o.pan ?? 0, pan || PAN, fixture.panInvert, fixture.turn), role === 'panFine');
     if (role === 'tilt' || role === 'tiltFine') return half(movement(o.tilt ?? 0, tilt || TILT, fixture.tiltInvert), role === 'tiltFine');
     if (role === 'strobe') {
@@ -101,8 +105,9 @@ export function levelsOf(type, fixture, o) {
 }
 
 // Universe number -> its 512 levels, for everything that is patched. Where two fixtures share a
-// channel the highest one wins, so two that are meant to do the same can.
-export function dmxOf(show, out) {
+// channel the highest one wins, so two that are meant to do the same can. `test` is what the fixture
+// editor tries on one of them: { id, levels }, where null leaves a channel as it is.
+export function dmxOf(show, out, test) {
   const universes = new Map();
   const types = new Map(show.types.map((t) => [t.id, t]));
   for (const f of show.fixtures) {
@@ -113,6 +118,13 @@ export function dmxOf(show, out) {
     levelsOf(type, f, out[f.id]).forEach((level, i) => {
       const at = f.address - 1 + i;
       if (at < UNIVERSE) levels[at] = Math.max(levels[at], level);
+    });
+  }
+  const tried = test && show.fixtures.find((f) => f.id === test.id);
+  if (tried?.address) {
+    if (!universes.has(tried.universe)) universes.set(tried.universe, new Uint8Array(UNIVERSE));
+    test.levels.forEach((level, i) => {
+      if (level !== null && tried.address + i <= UNIVERSE) universes.get(tried.universe)[tried.address - 1 + i] = level;
     });
   }
   return universes;

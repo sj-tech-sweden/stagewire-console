@@ -57,6 +57,7 @@
 
     <input ref="file" type="file" accept=".json,application/json" hidden aria-label="Show file" @change="chosen">
     <patch-dialog />
+    <type-dialog v-if="draft" />
     <stage-setup />
     <lights-dialog />
     <midi-dialog />
@@ -90,6 +91,8 @@ import LayoutBar from './components/LayoutBar.vue';
 import LayoutNode from './components/LayoutNode.vue';
 import LayoutTabs from './components/LayoutTabs.vue';
 import PatchDialog from './components/PatchDialog.vue';
+import TypeDialog from './components/TypeDialog.vue';
+import { draft } from './useTypes.js';
 import LightsDialog from './components/LightsDialog.vue';
 import MidiDialog from './components/MidiDialog.vue';
 import StagewireDialog from './components/StagewireDialog.vue';

@@ -204,6 +204,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       else clock.rounds += (clock.beats ? beats / clock.beats : passed / Math.max(0.1, clock.seconds)) * clock.speed * speedAt(raw.speed);
       clock.used = false;
     }
+    if (raw.test && at >= raw.test.until) state.test = null;
     for (const [key, move] of Object.entries(moves)) if (at >= move.start + move.fade) delete moves[key];
     for (const [id, run] of Object.entries(state.toggles)) if (run.off && at >= run.start + run.fade) delete state.toggles[id];
     for (const [id, run] of Object.entries(state.running)) {
@@ -294,7 +295,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const nextId = (list) => Math.max(0, ...list.map((item) => item.id)) + 1;
 
   const commands = {
-    ...patchCommands({ state, remember, takeRig }),
+    ...patchCommands({ state, remember, takeRig, now }),
     ...timecodeCommands({ state, remember }),
 
     // Another show takes over: a new one, or one from a file. Undo brings the old one back.

@@ -23,13 +23,15 @@ const round = (value) => Math.round(value * 10) / 10;
 function channelsOf(size, visual) {
   const channels = Array.from({ length: size }, (_, i) => [`Channel ${i + 1}`, '']);
   const cells = visual?.cells ?? [];
+  const where = channels.map(() => null); // the cell of every channel
   const set = ({ offset, attribute }, cell) => {
     const role = ROLE_OF[attribute];
     if (role && offset <= size) channels[offset - 1] = [`${ROLES[role]}${cell === undefined ? '' : ` ${cell + 1}`}`, role];
+    if (role && offset <= size && cell !== undefined) where[offset - 1] = cell;
   };
   (visual?.channels ?? []).forEach((c) => set(c));
   cells.forEach((cell, i) => cell.forEach((c) => set(c, i)));
-  return { channels, pixels: Math.max(1, cells.length) };
+  return { channels, pixels: Math.max(1, cells.length), ...(cells.length > 1 ? { cells: where } : {}) };
 }
 
 // The same type and mode in the console's own library, which knows more about it: strobe speeds,
@@ -60,10 +62,10 @@ function typeOf(attributes, types) {
   const model = (type?.name || attributes.fixture_type || 'Fixture').trim();
   const modeName = (mode?.name || attributes.channel_mode || '').trim();
   const size = Math.min(512, number(mode?.footprint) || number(attributes.footprint) || number(attributes.footprint_channels) || 1);
-  const { channels, pixels } = channelsOf(size, mode?.visual);
+  const { channels, pixels, cells } = channelsOf(size, mode?.visual);
   const found = inLibrary(maker, model, modeName, size, channels);
   const { pan_deg: pan, tilt_deg: tilt, beam_deg: from, beam_full_deg: to } = mode?.visual ?? {};
-  const own = { maker, model, mode: modeName, channels, pixels, ...(pan || tilt || (from && to) ? { range: [pan ?? 0, tilt ?? 0, to && from ? Math.min(from, to) : 0, to && from ? Math.max(from, to) : 0] } : {}) };
+  const own = { maker, model, mode: modeName, channels, pixels, ...(cells ? { cells } : {}), ...(pan || tilt || (from && to) ? { range: [pan ?? 0, tilt ?? 0, to && from ? Math.min(from, to) : 0, to && from ? Math.max(from, to) : 0] } : {}) };
   // The layout is part of it, so a layout that is filled in later in StageWire comes here too
   return { type: found ?? own, key: [maker, model, modeName, size, found ? '' : channels.map(([, role]) => role).join()].join('|') };
 }
