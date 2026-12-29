@@ -17,6 +17,7 @@
       </div>
       <div v-if="!isKey(exec) && buttons.length < MOST_BUTTONS" class="form__buttons form__buttons--start"><q-btn no-caps flat color="primary" icon="add" @click="set({ buttons: [...buttons, 'none'] })" label="Add a button" /></div>
       <q-checkbox v-if="kind === 'cues'" :model-value="!!exec.stays" label="Its fixtures stay lit when another executor swaps" @update:model-value="(stays) => set({ stays })" />
+      <q-checkbox v-if="kind === 'cues' && exec.cues.length" :model-value="yieldsOf(exec)" label="Goes off when others have taken over all it does" @update:model-value="(yields) => set({ yields })" />
     </div>
     <template #actions>
       <q-btn flat no-caps color="negative" @click="clear">Empty it</q-btn>
@@ -28,7 +29,7 @@
 <script setup>
 import { computed } from 'vue';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
-import { BUTTONS, buttonsOf, EXEC_KINDS, execName, FADERS, FADES, isKey, kindOfExec, MOST_BUTTONS } from '../engine/desk.js';
+import { BUTTONS, buttonsOf, EXEC_KINDS, execName, FADERS, FADES, isKey, kindOfExec, MOST_BUTTONS, yieldsOf } from '../engine/desk.js';
 import { TYPES } from '../engine/rig.js';
 import { confirmDelete, cuesOf, holding, run, setupOf, state, storeInto } from '../useConsole.js';
 

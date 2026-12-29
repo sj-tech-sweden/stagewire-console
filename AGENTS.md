@@ -36,6 +36,8 @@
 - **Layouts** are split trees (`app/src/layout.js`): windows can't overlap or leave holes. They are kept
   per computer, apart from the show.
 - **Executors** 1 to 16 have a fader; from 101 on they are one button (`isKey` in `desk.js`).
+- **Covered executors** go off in `tick()` (`dropCovered`), not in a command. What is held (flash, swap, on while held) never
+  covers anything, and pool buttons don't either.
 - **MIDI** lives in the engine only (`app/src/engine/midi.js`). It runs commands and reads the state, so the show
   never knows about a controller. A new device with its own quirks goes in `KNOWN` in `controls.js`.
 - **QLC+, RtMidi and miniaudio stay unmodified** and pinned to one commit in `engine/test.py`. Renovate moves them.

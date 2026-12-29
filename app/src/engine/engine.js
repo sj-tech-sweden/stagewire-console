@@ -6,7 +6,7 @@
 import { ATTRS, FX_ATTRS, has, typeOf } from './rig.js';
 import { about, AUTO, onlyChosen, wheelAt } from './channels.js';
 import { applyEffects, FX, newEffect, placesOf } from './effects.js';
-import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, speedAt } from './desk.js';
+import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, speedAt, yieldsOf } from './desk.js';
 import { inOther, seconds, timeAt } from './time.js';
 import { patchCommands } from './patch.js';
 import { takeRig } from './sync.js';
@@ -228,6 +228,26 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     return Object.assign(clocks[key], { beats, seconds: beats ? 0 : fx.time, speed: fx.speed ?? 1, used: true }).rounds;
   }
 
+  // An executor goes off when later ones have taken over everything it does and have faded in, so it
+  // doesn't come back by surprise when they go. What is only held for a moment takes nothing over.
+  function dropCovered(at) {
+    const on = Object.entries(raw.running)
+      .filter(([, run]) => !run.off && !run.flash && !run.borrowed)
+      .map(([id, run]) => ({ id: +id, run, exec: raw.show.executors.find((e) => e.id === +id) }))
+      .filter(({ exec }) => exec)
+      .sort((a, b) => a.run.order - b.run.order);
+    const holds = on.map(({ exec, run }) => tracked(exec, run.cue));
+    const does = (i, f, attr) => !!holds[i][f.id]?.[attr] && has(f, attr);
+    const covered = on.filter(({ exec }, i) => {
+      if (!yieldsOf(exec)) return false;
+      const over = on.flatMap(({ run }, k) => (k > i && progress(run, at) >= 1 ? [k] : []));
+      if (!over.length) return false;
+      const mine = raw.show.fixtures.flatMap((f) => Object.keys(holds[i][f.id] ?? {}).filter((attr) => does(i, f, attr)).map((attr) => [f, attr]));
+      return mine.length > 0 && mine.every(([f, attr]) => over.some((k) => does(k, f, attr)));
+    });
+    for (const { id } of covered) delete state.running[id];
+  }
+
   // Moves the effect clock on and drops executors that have finished fading out.
   function tick(at = now()) {
     const passed = Math.min(at - last, 0.5);
@@ -245,6 +265,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     for (const [id, run] of Object.entries(state.running)) {
       if (run.off && at >= run.start + run.fade) delete state.running[id];
     }
+    if (Object.keys(raw.running).length > 1) dropCovered(at);
   }
 
   // ── Change things ──
@@ -549,7 +570,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       else if (x.fader === 'speed' || x.fader === 'size') x[x.fader] = clamp(value, 0, 100);
       else commands.level({ exec, value });
     },
-    // { kind, of, fader, buttons, name, stays }
+    // { kind, of, fader, buttons, name, stays, yields }
     setExec({ exec, ...changes }) {
       const x = executor(exec);
       if (changes.kind && changes.kind !== 'cues' && x.cues.length) return `"${x.name}" has cues. Use an empty executor for this, or delete it first`;
