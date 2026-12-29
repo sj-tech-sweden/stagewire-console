@@ -15,7 +15,7 @@ QLC_REPO = "https://github.com/mcallegari/qlcplus"
 QLC_COMMIT = "0f5f612ac4554ba28796cd5d00d43af1b0288d2d"
 RTMIDI_REPO = "https://github.com/thestk/rtmidi"
 MINIAUDIO_REPO = "https://github.com/mackron/miniaudio"
-MINIAUDIO_COMMIT = "9634bedb5b5a2ca38c1ee7108a9358a4e233f14d"  # 0.11.26
+MINIAUDIO_COMMIT = "877ea4a7c2601c7b0f2a44e83dfac42e6470fea6"  # 0.11.26
 RTMIDI_COMMIT = "7e31b5bfcc9350058fbaf81d62a8eb39dd29c5f7"  # 6.1.0
 
 here = pathlib.Path(__file__).resolve().parent
