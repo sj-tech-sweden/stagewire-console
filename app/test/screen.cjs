@@ -184,6 +184,20 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.equal(await page.locator('.cues li').count(), 4);
     await page.waitForTimeout(400);
     await shot('6-cues');
+    // times of a cue
+    await press(page.getByRole('button', { name: 'Times of cue 2' }));
+    const colourFade = page.getByLabel('Fade of colour, in seconds');
+    assert.equal(await colourFade.getAttribute('placeholder'), '2');
+    await colourFade.fill('0,5');
+    await colourFade.press('Enter');
+    await press(page.getByRole('button', { name: 'Fade of colour in seconds, change' }));
+    assert.equal(await page.getByLabel('Fade of colour, in beats', { exact: true }).inputValue(), '1');
+    await page.getByLabel('Delay of the whole cue, in seconds').fill('1');
+    await page.getByLabel('Delay of the whole cue, in seconds').press('Enter');
+    assert.equal(await page.locator('.cues__times.is-used').count(), 1);
+    await page.waitForTimeout(200);
+    await shot('6-cue-times');
+    await press(page.getByRole('button', { name: 'Times of cue 2, has its own' }));
     // what a cue sets itself, and what comes from the ones before it
     await press(page.getByRole('button', { name: 'What is in cue 3' }));
     const cue = page.locator('.cue');

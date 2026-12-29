@@ -13,6 +13,7 @@
       <q-select v-if="kind === 'fade'" outlined dense emit-value map-options label="Fade time of" :model-value="exec.of" :options="[...FADES.map((value) => ({ value, label: TYPES.find((t) => t.id === value).name })), { value: 'all', label: 'Everything' }]" @update:model-value="(of) => set({ of })" />
       <q-select v-if="kind === 'cues' && !isKey(exec)" outlined dense emit-value map-options label="The fader is" :model-value="exec.fader ?? 'level'" :options="Object.entries(FADERS).map(([value, label]) => ({ value, label }))" @update:model-value="(fader) => set({ fader })" />
       <q-select v-if="kind === 'cues'" outlined dense emit-value map-options label="Priority" :model-value="exec.priority ?? 'normal'" :options="Object.entries(PRIORITIES).map(([value, p]) => ({ value, label: p.name }))" @update:model-value="(priority) => set({ priority })" />
+      <time-field v-if="kind === 'cues'" label="It goes off in" :model-value="exec.offTime ?? OFF_TIME" @update:model-value="(offTime) => set({ offTime })" />
       <h3>{{ isKey(exec) ? 'Button' : 'Buttons' }}</h3>
       <div v-for="(b, i) in buttons" :key="i" class="exec-button">
         <q-select outlined dense emit-value map-options :label="isKey(exec) ? 'What it does' : `Button ${i + 1}`" :model-value="b" :options="choices" @update:model-value="(to) => set({ buttons: buttons.map((old, at) => (at === i ? to : old)) })" />
@@ -34,6 +35,8 @@
 <script setup>
 import { computed } from 'vue';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
+import TimeField from './TimeField.vue';
+import { OFF_TIME } from '../engine/cuetimes.js';
 import { BUTTONS, buttonsOf, EXEC_KINDS, execName, FADERS, FADES, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, yieldsOf } from '../engine/desk.js';
 import { TYPES } from '../engine/rig.js';
 import { confirmDelete, cuesOf, holding, run, setupOf, state, storeInto } from '../useConsole.js';

@@ -62,6 +62,9 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
 - **Cues track:** a value stays until a later cue changes it. The arrow at a cue in the list shows what it sets itself and
   which earlier cue the rest comes from. **Block** stores all of that in the cue, so changes before it stop there. Taking values
   out, deleting, storing and changing a cue can all leave the cues after it as they are. A cue can get a number in between, such as 1.5.
+- A cue has a fade for everything. The clock next to it opens **times of their own**: a delay, and a fade and a delay for each kind of
+  value, with dimmers going down apart from up. Each executor has its own time to go off. A cue that starts in the middle of
+  another one goes on from where the light is.
 - An executor with one cue **goes off by itself** when later ones have taken over everything it does. This can be
   switched off, for example for front light that has to come back after a blinder. A list of cues stays on, unless it is set to go off.
 - An executor has a **priority**. The latest one is on top of the others with the same priority, high ones are over them and low
