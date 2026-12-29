@@ -1,6 +1,6 @@
 // The console as a program on this computer. It runs the console's rules (app/dist/host.js) and sends
 // the DMX they come up with through QLC+'s output plugins. The screen is a web page that it serves to
-// this computer only. When the screen freezes or closes, the lights go on.
+// this computer, and to other devices when someone switches that on. When the screen freezes or closes, the lights go on.
 //
 //   console [--port 7790] [--app <folder with index.html, host.js and plugins>] [--data <folder>]
 //
@@ -13,6 +13,7 @@
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QJSEngine>
@@ -22,6 +23,7 @@
 #include <QMap>
 #include <QMutex>
 #include <QNetworkInterface>
+#include <QRandomGenerator>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QSysInfo>
@@ -29,8 +31,6 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <QWebSocket>
-#include <QWebSocketCorsAuthenticator>
-#include <QWebSocketServer>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -57,6 +57,7 @@
 #endif
 
 #include "doc.h"
+#include "door.h"
 #include "ioplugincache.h"
 #include "ltc.h"
 #include "midi.h"
@@ -410,6 +411,13 @@ private:
     std::thread m_thread;
 };
 
+// How long a message from this screen can be
+static void limit(QWebSocket *socket, quint64 bytes)
+{
+    socket->setMaxAllowedIncomingFrameSize(bytes);
+    socket->setMaxAllowedIncomingMessageSize(bytes);
+}
+
 // What the rules can reach outside themselves
 class Outside : public QObject
 {
@@ -485,6 +493,41 @@ public:
         return QSysInfo::machineHostName().section('.', 0, 0);
     }
 
+    // Other devices
+    std::function<QString(const QString &)> open;
+    Q_INVOKABLE QString listen(const QString &address)
+    {
+        return open(address);
+    }
+    Q_INVOKABLE void close(int screen)
+    {
+        // Not at once: we may be in the middle of a message from it
+        if (QWebSocket *socket = screens.value(screen))
+            QMetaObject::invokeMethod(socket, [socket] {
+                socket->close(); // what was said is still sent
+                QTimer::singleShot(1000, socket, &QWebSocket::abort); // a device that is gone never answers
+            }, Qt::QueuedConnection);
+    }
+    Q_INVOKABLE void trust(int screen)
+    {
+        if (QWebSocket *socket = screens.value(screen))
+            limit(socket, 64 << 20);
+    }
+    Q_INVOKABLE QString random()
+    {
+        quint32 words[8];
+        QRandomGenerator::system()->fillRange(words);
+        return QByteArray(reinterpret_cast<const char *>(words), sizeof words).toHex();
+    }
+    Q_INVOKABLE QString hash(const QString &text)
+    {
+        return QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex();
+    }
+    Q_INVOKABLE void saveRemote(const QString &settings)
+    {
+        m_saver->save(m_data.filePath("remote.json"), settings.toUtf8(), true);
+    }
+
 private:
     Lights *m_lights;
     Midi *m_midi;
@@ -532,7 +575,9 @@ int main(int argc, char **argv)
     const QByteArray rules = readFile(files.filePath("host.js"));
     if (page.isEmpty() || rules.isEmpty() || !data.mkpath("."))
         return fprintf(stderr, "index.html or host.js is missing in %s, or %s can't be made\n", qPrintable(files.path()), qPrintable(data.path())), 1;
-    page.replace("<head>", "<head><meta name=\"console-engine\" content=\"1\">"); // tells the page that we are here
+    QByteArray guestPage = page;
+    page.replace("<head>", "<head><meta name=\"console-engine\" content=\"here\">"); // tells the page that we are here
+    guestPage.replace("<head>", "<head><meta name=\"console-engine\" content=\"outside\">"); // and that it is on another device
 
     Doc doc(&app);
     doc.ioPluginCache()->load(QDir(files.filePath("plugins")));
@@ -562,7 +607,8 @@ int main(int argc, char **argv)
         writeFile(data.filePath("show.before.json"), saved);
     QJSValue host = js.globalObject().property("ConsoleHost").property("createHost")
                         .call({js.newQObject(&outside), QString::fromUtf8(saved), seconds(), QString::fromUtf8(readFile(data.filePath("midi.json"))),
-                               QString::fromUtf8(readFile(data.filePath("stagewire.json"))), QString::fromUtf8(readFile(data.filePath("timecode.json")))});
+                               QString::fromUtf8(readFile(data.filePath("stagewire.json"))), QString::fromUtf8(readFile(data.filePath("timecode.json"))),
+                               QString::fromUtf8(readFile(data.filePath("remote.json")))});
     if (!check(host, "start"))
         return 1;
     auto call = [&](const char *name, const QJSValueList &args) {
@@ -598,76 +644,45 @@ int main(int argc, char **argv)
     web.answered = [&](int id, int status, const QString &text, const QString &url) { call("web", {id, status, text, url, seconds()}); };
     web.heard = [&](const QString &what, const QString &text) { call("socket", {what, text, seconds()}); };
 
-    // The screen: one page and one socket, for this computer only. Another web page that is open in the
-    // browser could try to reach us too, so what it says it is has to be right.
-    const QList<QByteArray> hosts = {QByteArray("127.0.0.1:") + options.value("port").toUtf8(), QByteArray("localhost:") + options.value("port").toUtf8()};
-    QWebSocketServer sockets("StageWire Console", QWebSocketServer::NonSecureMode);
-    QObject::connect(&sockets, &QWebSocketServer::originAuthenticationRequired, &app, [&](QWebSocketCorsAuthenticator *who) {
-        who->setAllowed(who->origin().startsWith("http://") && hosts.contains(who->origin().mid(7).toUtf8()));
-    });
+    // The screen: one page and one socket. Another web page that is open in the browser could try to reach us too,
+    // so what it says it is has to be right.
+    const QByteArray port = options.value("port").toUtf8();
     int last = 0;
-    QObject::connect(&sockets, &QWebSocketServer::newConnection, &app, [&] {
-        while (QWebSocket *socket = sockets.nextPendingConnection())
-        {
-            const int id = ++last;
-            outside.screens[id] = socket;
-            QObject::connect(socket, &QWebSocket::textMessageReceived, &app, [&, id](const QString &text) {
-                call("message", {id, text, seconds()});
-                lights.show(call("frame", {seconds()})); // at once, so a hand on a fader does not wait
-            });
-            QObject::connect(socket, &QWebSocket::disconnected, &app, [&, id, socket] {
-                outside.screens.remove(id);
-                call("closed", {id});
-                socket->deleteLater();
-            });
-            call("opened", {id});
-        }
-    });
-    QObject::connect(&server, &QTcpServer::newConnection, &app, [&] {
-        while (QTcpSocket *socket = server.nextPendingConnection())
-        {
-            QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-            auto read = std::make_shared<QMetaObject::Connection>();
-            *read = QObject::connect(socket, &QTcpSocket::readyRead, &app, [&, socket, read] {
-                if (!socket->isOpen())
-                    return;
-                const QByteArray request = socket->peek(16384);
-                if (!request.contains("\r\n\r\n"))
-                    return request.size() < 16384 ? void() : socket->abort();
-                QObject::disconnect(*read);
-                QByteArray host;
-                bool upgrade = false, ours = false;
-                for (const QByteArray &line : request.split('\n'))
-                {
-                    if (line.toLower().startsWith("host:"))
-                        host = line.mid(5).trimmed();
-                    if (line.toLower().startsWith("upgrade:"))
-                        upgrade = line.toLower().contains("websocket");
-                    if (line.toLower().startsWith("x-console:"))
-                        ours = true; // a web page can't send this header to us
-                }
-                if (upgrade && hosts.contains(host))
-                {
-                    sockets.handleConnection(socket);
-                    emit socket->readyRead();
-                    return;
-                }
-                if (ours && hosts.contains(host) && request.startsWith("POST /quit "))
-                {
-                    socket->write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
-                    socket->disconnectFromHost();
-                    QTimer::singleShot(100, &app, &QCoreApplication::quit);
-                    return;
-                }
-                const bool found = hosts.contains(host) && (request.startsWith("GET / ") || request.startsWith("GET /?"));
-                socket->write(found ? "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" : "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n");
-                const QByteArray body = found ? page : QByteArray("Not here");
-                socket->write("X-Frame-Options: DENY\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n");
-                socket->write(body);
-                socket->disconnectFromHost();
-            });
-        }
-    });
+    Door here(&app, page, {"127.0.0.1:" + port, "localhost:" + port}, false);
+    std::unique_ptr<Door> outdoors; // for other devices, when someone switched that on. The rules decide who gets in.
+    auto arrive = [&](QWebSocket *socket, bool outside_) {
+        const int id = ++last;
+        outside.screens[id] = socket;
+        if (outside_) // until we know who it is it has nothing long to say
+            limit(socket, 4096);
+        QObject::connect(socket, &QWebSocket::textMessageReceived, &app, [&, id](const QString &text) {
+            call("message", {id, text, seconds()});
+            lights.show(call("frame", {seconds()})); // at once, so a hand on a fader does not wait
+        });
+        QObject::connect(socket, &QWebSocket::disconnected, &app, [&, id, socket] {
+            outside.screens.remove(id);
+            call("closed", {id, seconds()});
+            socket->deleteLater();
+        });
+        call("opened", {id, seconds(), outside_});
+    };
+    here.arrived = [&](QWebSocket *socket) { arrive(socket, false); };
+    here.quit = [&] { QTimer::singleShot(100, &app, &QCoreApplication::quit); };
+    here.listen(&server);
+
+    outside.open = [&](const QString &address) -> QString {
+        outdoors.reset();
+        if (address.isEmpty())
+            return {};
+        auto door = std::make_unique<Door>(&app, guestPage, QList<QByteArray>{address.toUtf8() + ":" + port}, true);
+        door->arrived = [&](QWebSocket *socket) { arrive(socket, true); };
+        QTcpServer *out = new QTcpServer(door.get());
+        if (!out->listen(QHostAddress(address), port.toUShort()))
+            return QString("Other devices can't get in on %1: %2").arg(address, out->errorString());
+        door->listen(out);
+        outdoors = std::move(door);
+        return {};
+    };
 
     keepTime();
     stayAwake();

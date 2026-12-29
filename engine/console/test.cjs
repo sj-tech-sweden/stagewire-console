@@ -149,7 +149,10 @@ const choose = async (page, field, option) => {
 (async () => {
   await Promise.all([new Promise((done) => sacn.bind(5568, done)), new Promise((done) => artnet.bind(6454, done))]);
   await start();
-  const browser = await chromium.launch();
+  // A real address of this computer, where another device would find it. A proxy has nothing to do with that.
+  const lan = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
+  const direct = [process.env.no_proxy ?? process.env.NO_PROXY, lan].filter(Boolean).join();
+  const browser = await chromium.launch({ env: { ...process.env, no_proxy: direct, NO_PROXY: direct } });
   const problems = [];
   const open = async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -465,6 +468,72 @@ const choose = async (page, field, option) => {
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(data, 'stagewire.json')).mode & 0o777, 0o600, 'only this user may read the key');
   await until(() => fs.readFileSync(path.join(data, 'show.json'), 'utf8').includes('Rig par 1'), true); // saved when it is quiet for a moment
   console.log('PASS  StageWire: signing in, the rig of a job, and light for its 3D view');
+
+  // Another device: it can't get in, is let in with a code, and loses its connection while it holds a flash
+  assert.ok(lan, 'this computer has no network to try it on');
+  const outside = `http://${lan}:${PORT}/`;
+  const answer = (address, headers = {}) => new Promise((done) => http.get(address, { headers, agent: false }, (r) => { r.resume(); done(r.statusCode); }).on('error', () => done('refused')));
+  assert.equal(await answer(outside), 'refused', 'nothing listens until it is switched on');
+  await again.getByRole('button', { name: 'More' }).click();
+  await again.locator('.q-menu .q-item', { hasText: 'Other devices' }).click();
+  const devices = again.locator('.q-dialog');
+  await devices.locator('.q-toggle').click();
+  await choose(again, 'On this network', lan);
+  await until(() => answer(outside), 200);
+  assert.equal(await answer(outside, { host: `evil.example:${PORT}` }), 404);
+  assert.equal(await new Promise((done) => http.request(`${outside}quit`, { method: 'POST', headers: { 'x-console': '1' }, agent: false }, (r) => done(r.statusCode)).end()), 404, 'a device can not stop it');
+  await devices.getByRole('button', { name: 'Playback only' }).click();
+  await devices.getByRole('button', { name: 'Add a device' }).click();
+  const code = (await devices.locator('.pairing__code').innerText()).replace(/\s/g, '');
+  if (shots) await again.screenshot({ path: `${shots}/console-devices.png` });
+  const hand = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  let phone = await hand.newPage();
+  phone.setDefaultTimeout(8000);
+  phone.on('pageerror', (e) => problems.push(e.message));
+  await phone.goto(outside);
+  await phone.getByLabel('Code').fill(code === '123456' ? '654321' : '123456');
+  await phone.getByRole('button', { name: 'Connect' }).click();
+  await phone.getByText('That is not the code').waitFor();
+  await phone.goto('about:blank');
+  await phone.goto(`${outside}#pair=${code}`); // what the camera reads
+  await phone.locator('.executors').waitFor();
+  assert.equal(new URL(phone.url()).hash, '', 'the code does not stay in the address');
+  assert.equal(await phone.getByText('Groups').count(), 0, 'it only plays back');
+  await devices.getByText('Connected').waitFor();
+  await devices.getByRole('button', { name: 'Close' }).click();
+  await devices.waitFor({ state: 'detached' });
+  // executor 102 is a flash: hold it, and the phone is gone
+  const flashing = () => again.locator('.keys .cell', { hasText: 'White hit' }).evaluate((e) => e.classList.contains('is-running'));
+  await again.locator('.layouts__list button', { hasText: 'Playback' }).first().click();
+  const hit = await phone.locator('.keys .cell', { hasText: 'White hit' }).boundingBox();
+  const press = async () => { await phone.mouse.move(hit.x + hit.width / 2, hit.y + hit.height / 2); await phone.mouse.down(); await until(flashing, true); };
+  await press();
+  await phone.close();
+  await until(flashing, false);
+  // It comes back without a code, and says so when the console does not answer
+  phone = await hand.newPage();
+  phone.setDefaultTimeout(8000);
+  await phone.goto(outside);
+  await phone.locator('.executors').waitFor();
+  await hand.setOffline(true);
+  await again.getByRole('button', { name: 'More' }).click();
+  await again.locator('.q-menu .q-item', { hasText: 'Other devices' }).click();
+  await devices.locator('.q-toggle').click();
+  await phone.getByText('No connection to the console').waitFor();
+  if (shots) await phone.screenshot({ path: `${shots}/console-phone.png` });
+  assert.equal(await answer(outside), 'refused');
+  await hand.setOffline(false);
+  await devices.locator('.q-toggle').click();
+  await phone.getByText('No connection to the console').waitFor({ state: 'detached' });
+  await devices.getByRole('button', { name: /^Remove/ }).click();
+  await again.locator('.q-dialog').last().getByRole('button', { name: /Delete|Remove/ }).last().click();
+  await phone.getByText('taken off the list').waitFor();
+  await hand.close();
+  await devices.locator('.q-toggle').click();
+  await until(() => answer(outside), 'refused');
+  await devices.getByRole('button', { name: 'Close' }).click();
+  await devices.waitFor({ state: 'detached' });
+  console.log('PASS  another device needs a code, only plays back, and lets go when it is gone');
 
   // The screen says so when the engine is gone
   program.removeAllListeners('exit');

@@ -13,7 +13,8 @@
           <span class="exec__next">{{ x.next }}</span>
           <i class="exec__progress" :style="{ width: `${x.progress}%` }" />
         </button>
-        <button v-if="!x.used" type="button" class="exec__empty" :aria-label="`Set up executor ${x.id}`" @click="setupOf = x.id"><q-icon name="tune" size="20px" />Set up</button>
+        <span v-if="!x.used && only" class="exec__empty" />
+        <button v-else-if="!x.used" type="button" class="exec__empty" :aria-label="`Set up executor ${x.id}`" @click="setupOf = x.id"><q-icon name="tune" size="20px" />Set up</button>
         <div v-else class="exec__body">
           <v-fader :model-value="x.fader.value" :label="`${x.does} of ${x.name || `executor ${x.id}`}`" @update:model-value="(value) => run('fader', { exec: x.id, value })" />
           <div class="exec__keys" :class="{ 'is-double': x.buttons.length > 3 }">
@@ -28,7 +29,7 @@
         </div>
         <div v-if="x.used" class="exec__level">
           <span>{{ x.fader.text }}</span>
-          <button type="button" :aria-label="`Set up ${x.name || `executor ${x.id}`}`" title="Fader and buttons" @click="setupOf = x.id"><q-icon name="tune" size="16px" /></button>
+          <button v-if="!only" type="button" :aria-label="`Set up ${x.name || `executor ${x.id}`}`" title="Fader and buttons" @click="setupOf = x.id"><q-icon name="tune" size="16px" /></button>
         </div>
       </article>
     </div>
@@ -46,7 +47,7 @@
 </template>
 
 <script setup>
-import { now } from '../link.js';
+import { level, now } from '../link.js';
 import { computed } from 'vue';
 import VFader from './VFader.vue';
 import { PAGE_SIZE, pagesOf } from '../engine/engine.js';
@@ -79,7 +80,8 @@ const strips = computed(() => {
   });
 });
 
-const tapHead = (x) => tapExec(state.show.executors.find((e) => e.id === x.id));
+const only = computed(() => level.value === 'playback');
+const tapHead = (x) => only.value || tapExec(state.show.executors.find((e) => e.id === x.id));
 
 // Buttons that work for as long as they are pressed
 let held = null;

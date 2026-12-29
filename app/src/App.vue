@@ -1,5 +1,6 @@
 <template>
-  <q-layout view="hHh lpr fFf" class="console" :class="{ 'is-armed': armed, 'is-deleting': armed === 'delete' }">
+  <pair-screen v-if="door.step !== 'in'" />
+  <q-layout v-else view="hHh lpr fFf" class="console" :class="{ 'is-armed': armed, 'is-deleting': armed === 'delete', 'is-cut-off': cutOff }">
     <ec-header title="Console" :logo="logo">
       <template #title>
         <ec-status-chip class="chip-show" :label="state.show.name" tone="info" />
@@ -7,8 +8,8 @@
       </template>
       <button v-if="news && !first" type="button" class="chip-lights" aria-haspopup="dialog" @click="stagewireOpen = true"><ec-status-chip label="Rig changed in StageWire" tone="warning" /></button>
       <button v-if="isUsed" type="button" class="chip-lights chip-time" aria-haspopup="dialog" :title="condition.text" @click="timecodeOpen = true"><ec-status-chip :label="timecode.armed ? label : `${label} disarmed`" :tone="condition.tone" /></button>
-      <layout-tabs v-if="wide" />
-      <q-btn v-if="wide" flat dense no-caps class="patch-button" icon="cable" label="Patch" @click="patching = true" />
+      <layout-tabs v-if="wide && !only" />
+      <q-btn v-if="wide && !only" flat dense no-caps class="patch-button" icon="cable" label="Patch" @click="patching = true" />
       <q-btn flat dense no-caps class="bpm" aria-label="Tap tempo" @click="run('tap')">
         <q-icon name="touch_app" size="20px" /><b>{{ state.bpm }}</b><span class="gt-xs">BPM</span>
       </q-btn>
@@ -16,25 +17,37 @@
         <q-menu>
           <q-list style="min-width: 220px">
             <ec-theme-options :model-value="theme" :labels="{ light: 'Light', dark: 'Dark', auto: 'Auto' }" @update:model-value="setTheme" />
+            <template v-if="outside">
+              <q-separator />
+              <q-item v-close-popup clickable @click="disconnect"><q-item-section>Disconnect this device<q-item-label caption>{{ door.name }}, {{ only ? 'playback only' : 'full control' }}</q-item-label></q-item-section></q-item>
+            </template>
+            <template v-if="!only">
             <q-separator />
             <q-item v-close-popup clickable @click="patching = true"><q-item-section>Patch</q-item-section></q-item>
             <q-item v-close-popup clickable @click="staging = true"><q-item-section>Stage and trusses</q-item-section></q-item>
             <q-item v-close-popup clickable @click="stagewireOpen = true"><q-item-section>StageWire</q-item-section></q-item>
             <q-item v-close-popup clickable @click="timecodeOpen = true"><q-item-section>Timecode</q-item-section></q-item>
             <q-item v-close-popup clickable @click="midiOpen = true"><q-item-section>MIDI controllers</q-item-section></q-item>
+            <q-item v-if="!outside" v-close-popup clickable @click="devicesOpen = true"><q-item-section>Other devices</q-item-section></q-item>
             <q-separator />
             <q-item v-close-popup clickable @click="newShow"><q-item-section>New show</q-item-section></q-item>
             <q-item v-close-popup clickable @click="file.click()"><q-item-section>Open a show file</q-item-section></q-item>
             <q-item v-if="canSave" v-close-popup clickable @click="saveFile"><q-item-section>Save to a file</q-item-section></q-item>
             <q-item v-close-popup clickable @click="renameShow"><q-item-section>Rename the show</q-item-section></q-item>
             <q-item v-close-popup clickable @click="resetShow"><q-item-section>Load the demo show</q-item-section></q-item>
+            </template>
           </q-list>
         </q-menu>
       </q-btn>
     </ec-header>
 
     <q-page-container>
-      <q-page v-if="wide" class="desk">
+      <p v-if="cutOff" class="cut-off" role="alert"><q-icon name="wifi_off" size="22px" /><span><b>No connection to the console.</b> The lights stay as they are. Trying again.</span></p>
+      <q-page v-if="only" class="desk desk--playback">
+        <executor-bar />
+        <key-window />
+      </q-page>
+      <q-page v-else-if="wide" class="desk">
         <layout-node :key="layout.id" :node="layout.root" class="desk__windows" />
         <layout-bar v-if="editing" />
         <command-bar v-else />
@@ -61,6 +74,7 @@
     <stage-setup />
     <lights-dialog />
     <midi-dialog />
+    <devices-dialog v-if="!outside" />
     <stagewire-dialog />
     <timecode-dialog />
     <store-dialog />
@@ -95,6 +109,8 @@ import TypeDialog from './components/TypeDialog.vue';
 import { draft } from './useTypes.js';
 import LightsDialog from './components/LightsDialog.vue';
 import MidiDialog from './components/MidiDialog.vue';
+import DevicesDialog from './components/DevicesDialog.vue';
+import PairScreen from './components/PairScreen.vue';
 import StagewireDialog from './components/StagewireDialog.vue';
 import TimecodeDialog from './components/TimecodeDialog.vue';
 import StoreDialog from './components/StoreDialog.vue';
@@ -104,10 +120,10 @@ import NewPresetDialog from './components/NewPresetDialog.vue';
 import PresetPanel from './components/PresetPanel.vue';
 import CueListDialog from './components/CueListDialog.vue';
 import { cancel, editing, layout } from './useLayouts.js';
-import { lights, link } from './link.js';
+import { door, forget, level, lights, link, outside } from './link.js';
 import { first, news } from './useStagewire.js';
 import { condition, isUsed, label, timecode, timecodeOpen } from './useTimecode.js';
-import { arm, armed, arranging, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state } from './useConsole.js';
+import { arm, armed, arranging, confirmDelete, devicesOpen, lightsOpen, midiOpen, newShow, openFile, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state } from './useConsole.js';
 
 const $q = useQuasar();
 const lightsText = computed(() => {
@@ -118,6 +134,10 @@ const lightsText = computed(() => {
   const name = { sacn: 'sACN', artnet: 'Art-Net' }[protocol];
   return name ? { label: `${name}, ${universes} universe${universes === 1 ? '' : 's'}`, tone: universes ? 'success' : 'warning' } : { label: 'Lights off', tone: 'warning' };
 });
+const only = computed(() => level.value === 'playback');
+// Only on another device, where a lost connection is an ordinary thing
+const cutOff = computed(() => outside && link.value === 'lost');
+const disconnect = () => confirmDelete(door.value.name, forget, 'It needs a new code to come back.');
 const theme = ref('dark');
 function setTheme(mode) {
   theme.value = mode;

@@ -5,8 +5,11 @@
 
 import { ref } from 'vue';
 import { digestOf } from './engine/digest.js';
+import { PLAYBACK } from './engine/remote.js';
 
-export const hosted = !!globalThis.document?.querySelector('meta[name="console-engine"]');
+const engineSays = globalThis.document?.querySelector('meta[name="console-engine"]')?.content;
+export const hosted = !!engineSays;
+export const outside = engineSays === 'outside'; // this page is on another device than the engine
 export const link = ref(hosted ? 'lost' : 'none'); // 'none', 'on' or 'lost'
 export const lights = ref(null); // what the outputs do, from the engine
 export const midi = ref([]); // the MIDI controllers that the engine knows
@@ -19,7 +22,16 @@ export const fromStagewire = ref(null); // the last answer: swJobs, swRig, swPro
 export const timecode = ref(null); // the clock and where it comes from
 export const ask = (type, message) => { if (socket?.readyState === 1) socket.send(JSON.stringify({ type, ...message })); };
 
+export const remote = ref(null); // the other devices, for a screen on the engine's own computer
+// On another device: who it is. A key from an earlier time gets it in, or a code that the console shows.
+const KEY = 'stagewire-console.device.v1';
+const stored = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+const store = (key) => { try { if (key) localStorage.setItem(KEY, JSON.stringify(key)); else localStorage.removeItem(KEY); } catch { /* then it asks again next time */ } };
+export const door = ref({ step: outside ? 'knocking' : 'in', why: '', name: '' }); // 'code', 'knocking' or 'in'
+export const level = ref('full'); // or 'playback'
+
 export const GONE = 'The engine does not answer. The lights stay as they are';
+const ONLY = 'This device can only play back';
 
 let ahead = 0; // how much further the engine's clock is than this page's
 export const now = () => performance.now() / 1000 + ahead;
@@ -41,6 +53,7 @@ export function connect(engine, changed, say) {
 
   engine.run = (command, args) => {
     if (link.value !== 'on') return GONE;
+    if (level.value === 'playback' && !PLAYBACK.includes(command)) return ONLY;
     // Only the engine knows every step back, so it sends the whole show as it was
     const problem = command === 'undo' ? undefined : alone(command, args);
     if (!problem) {
@@ -74,14 +87,51 @@ export function connect(engine, changed, say) {
     say({ text }) { say(text, true); },
     stagewire({ type, ...now_ }) { stagewire.value = now_; },
     timecode(message) { timecode.value = message; },
+    remote({ type, ...now_ }) { remote.value = now_; },
+    welcome({ level: mine, name, token }) {
+      if (token) store({ token });
+      code = null;
+      level.value = mine;
+      door.value = { step: 'in', why: '', name };
+    },
+    refused({ why }) {
+      if (why === 'token' || why === 'removed') store(null);
+      // An old key and a new code: try the code
+      if (why === 'token' && code) return open();
+      code = null;
+      leave();
+      door.value = { ...door.value, step: 'code', why };
+    },
     swJobs(message) { fromStagewire.value = message; },
     swRig(message) { fromStagewire.value = message; },
     swProblem(message) { fromStagewire.value = message; },
     swChanged(message) { fromStagewire.value = { ...message }; },
   };
 
+  let code = null; // { code, name } that someone typed or scanned
+  let again;
+  // Drops the connection without waiting for the other end, which may be out of reach
+  function leave() {
+    clearTimeout(again);
+    if (socket) {
+      socket.onopen = socket.onmessage = socket.onclose = null;
+      socket.close();
+      socket = null;
+    }
+    link.value = 'lost';
+    waiting.clear();
+  }
   function open() {
+    leave();
+    if (outside && !code && !stored()) return void (door.value = { ...door.value, step: 'code' });
+    heard = performance.now();
     socket = new WebSocket(`ws://${location.host}/`);
+    if (outside) {
+      socket.onopen = () => {
+        const key = stored();
+        send(key ? { type: 'hello', token: key.token } : { type: 'pair', ...code });
+      };
+    }
     socket.onmessage = ({ data }) => {
       heard = performance.now();
       const message = JSON.parse(data);
@@ -89,12 +139,50 @@ export function connect(engine, changed, say) {
       if (message.type !== 'sync') changed();
     };
     socket.onclose = () => {
-      link.value = 'lost';
-      waiting.clear();
-      setTimeout(open, 1000);
+      leave();
+      again = setTimeout(open, 1000);
     };
   }
+  enter = (typed, name) => {
+    code = { code: typed, name };
+    door.value = { ...door.value, step: 'knocking', why: '' };
+    open();
+  };
+  forget = () => {
+    if (socket?.readyState === 1) send({ type: 'leave' });
+    setTimeout(() => {
+      store(null);
+      open();
+      door.value = { ...door.value, why: '' };
+    }, 200);
+  };
+  // The address in the picture that a camera reads has the code in it, after the #, so it is never sent as part of the address
+  const scanned = /^#pair=(\d{6})$/.exec(globalThis.location?.hash ?? '')?.[1];
+  if (scanned) history.replaceState(null, '', location.pathname);
+  if (outside && scanned) code = { code: scanned, name: thisDevice() };
   open();
-  // The engine says something every second. A long silence means that it hangs.
-  setInterval(() => { if (link.value === 'on' && performance.now() - heard > 4000) link.value = 'lost'; else if (link.value === 'lost' && socket.readyState === 1 && performance.now() - heard < 1500) send({ type: 'again' }); }, 1000);
+  // Back from sleep, or on the network again: don't wait
+  if (outside) for (const what of ['online', 'visibilitychange', 'pageshow']) (what === 'visibilitychange' ? document : window).addEventListener(what, ({ type, persisted }) => { if ((type !== 'pageshow' || persisted) && !document.hidden && link.value === 'lost' && door.value.step !== 'code') open(); });
+  // Both ends say something every second. A long silence means that the other one hangs or is out of reach.
+  setInterval(() => {
+    if (!socket) return;
+    const silent = performance.now() - heard;
+    if (link.value === 'on' && silent > 4000) link.value = 'lost';
+    if (socket.readyState === 1 && door.value.step === 'in') {
+      send({ type: 'here' });
+      if (link.value === 'lost' && silent < 1500) send({ type: 'again' });
+    }
+    if (outside && silent > 6000) open();
+  }, 1000);
+}
+
+// Gets this device in with a code, and out again for good
+export let enter = () => {};
+export let forget = () => {};
+export function thisDevice() {
+  const { userAgent = '', maxTouchPoints = 0 } = globalThis.navigator ?? {};
+  if (/iPhone/.test(userAgent)) return 'iPhone';
+  if (/iPad/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)) return 'iPad'; // it says it is a Mac
+  if (/Android/.test(userAgent)) return /Mobile/.test(userAgent) ? 'Android phone' : 'Android tablet';
+  return /Macintosh/.test(userAgent) ? 'Mac' : /Windows/.test(userAgent) ? 'Windows computer' : 'Computer';
 }

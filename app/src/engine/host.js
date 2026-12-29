@@ -7,7 +7,8 @@
 //                swJobs { jobs }, swRig { job, graph, types } and swProblem { text }, for the one that asked
 // From a screen: command { n, command, args }, again {} (asks for a snapshot), lights { set }, midi { set },
 //                timecode { do: 'source', 'arm', 'record', 'play', 'pause', 'to', 'test' or 'look', ... },
-//                stagewire { do: 'connect', 'cancel', 'signOut', 'jobs' or 'rig', ... }
+//                stagewire { do: 'connect', 'cancel', 'signOut', 'jobs' or 'rig', ... }, here {} every second
+// Other devices say who they are first, see remote.js.
 
 import './old-js.js';
 import { createEngine } from './engine.js';
@@ -16,27 +17,35 @@ import { isShow, readShow } from './show.js';
 import { dmxOf } from './dmx.js';
 import { digestOf } from './digest.js';
 import { createMidi } from './midi.js';
+import { createRemote, PLAYBACK, SILENT } from './remote.js';
 import { createStagewire } from './stagewire.js';
 import { createTimecode } from './timecode.js';
 
 const SAVE_AFTER = 1; // seconds without a change
 const SAVE_ANYWAY = 10; // seconds, for hands that never rest
 const SYNC_AFTER = 0.5;
+const LET_GO = 2.5; // seconds without a word from a screen that holds a button
+const HOLDS = ['press', 'flash', 'pressPreset']; // the commands with a button that can be held
+// What a device that only plays back gets to hear
+const FOR_PLAYBACK = ['snapshot', 'command', 'ack', 'sync', 'lights', 'timecode', 'say'];
 
 // `io` is the outside: send(screen, text), save(text), lights(json) -> what the outputs do now, and
 // what midi.js and stagewire.js need.
-export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', savedTimecode = '') {
+export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', savedTimecode = '', savedRemote = '') {
   let time = at;
   let show;
   try { show = JSON.parse(saved); } catch { /* a first start, or a damaged file */ }
   const engine = createEngine(isShow(show) ? readShow(show, demoShow) : demoShow(), { now: () => time });
   const screens = new Set();
+  const outsiders = new Map(); // screens on other devices -> 'full', 'playback', or null while they are not in
+  const heard = new Map(); // screen -> when it said something last
+  const held = new Map(); // screen -> the buttons it holds down, as commands
   let changed = 0; // when the last command came
   let toSave = false;
   let savedAt = at;
   let toSync = false;
 
-  const send = (screen, message) => io.send(screen, JSON.stringify(message));
+  const send = (screen, message) => { if (outsiders.get(screen) !== 'playback' || FOR_PLAYBACK.includes(message.type)) io.send(screen, JSON.stringify(message)); };
   const everyone = (message, but) => { for (const s of screens) if (s !== but) send(s, message); };
   const snapshot = () => ({ type: 'snapshot', at: time, ...engine.snapshot() });
   const lights = () => ({ type: 'lights', ...JSON.parse(io.lights('')) });
@@ -70,31 +79,99 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
 
   const stagewire = createStagewire(io, savedStagewire, { engine, tell: (message) => everyone(message), send: (screen, text) => { if (screens.has(screen)) io.send(screen, text); } });
 
+  const enter = (screen) => {
+    screens.add(screen);
+    for (const message of [snapshot(), lights(), midi.status(), stagewire.status(), timecode.status()]) send(screen, message);
+  };
+  const remote = createRemote(io, savedRemote, {
+    networks: () => (JSON.parse(io.lights('')).networks ?? []).filter((n) => n.address !== '127.0.0.1'),
+    // Only this computer sees the codes and lets devices in
+    tell: (message) => { for (const s of screens) if (!outsiders.has(s)) send(s, message); },
+    send: (screen, message) => io.send(screen, JSON.stringify(message)),
+    admit(screen, level) {
+      outsiders.set(screen, level);
+      enter(screen);
+    },
+  });
+
+  // Which buttons a screen holds down, so that they come up when it is gone
+  function hands(screen, command, args = {}) {
+    if (!HOLDS.includes(command)) return;
+    const { down = true, ...which } = args;
+    const mine = held.get(screen) ?? new Map();
+    if (down) mine.set(`${command} ${JSON.stringify(which)}`, () => runAloud(command, { ...which, down: false }));
+    else mine.delete(`${command} ${JSON.stringify(which)}`);
+    held.set(screen, mine);
+  }
+  function letGo(screen) {
+    for (const up of held.get(screen)?.values() ?? []) up();
+    held.delete(screen);
+  }
+  function gone(screen) {
+    letGo(screen);
+    screens.delete(screen);
+    heard.delete(screen);
+    remote.closed(screen);
+    outsiders.delete(screen);
+  }
+
   const answers = {
-    command(screen, { n, command, args }) { send(screen, { type: 'ack', n, problem: run(command, args, screen) }); },
+    here() {},
+    leave(screen) { remote.leave(screen); },
+    remote(screen, message) { remote.ask(message, time); },
+    command(screen, { n, command, args }) {
+      hands(screen, command, args);
+      send(screen, { type: 'ack', n, problem: run(command, args, screen) });
+    },
     midi(screen, { set }) { midi.set(set ?? {}, time); },
     stagewire(screen, message) { stagewire.message(screen, message, time); },
     timecode(screen, message) { timecode.ask(message, time); },
     again(screen) { send(screen, snapshot()); },
     lights(screen, { set }) { everyone({ type: 'lights', ...JSON.parse(io.lights(JSON.stringify(set))) }); },
   };
+  // What another device may ask for
+  function may(level, { type, command }) {
+    if (['here', 'again', 'leave'].includes(type)) return true;
+    if (level === 'playback') return type === 'command' && PLAYBACK.includes(command);
+    return level === 'full' && type !== 'remote';
+  }
 
   return {
     engine,
-    opened(screen) {
-      screens.add(screen);
-      send(screen, snapshot());
-      send(screen, lights());
-      send(screen, midi.status());
-      send(screen, stagewire.status());
-      send(screen, timecode.status());
+    opened(screen, now = time, outside = false) {
+      time = now;
+      heard.set(screen, now);
+      if (outside) {
+        outsiders.set(screen, null);
+        remote.opened(screen, now);
+      } else {
+        enter(screen);
+        send(screen, remote.status());
+      }
     },
-    closed(screen) { screens.delete(screen); },
+    closed(screen, now = time) {
+      time = now;
+      gone(screen);
+    },
     message(screen, text, now) {
       time = now;
       let message;
       try { message = JSON.parse(text); } catch { return; }
-      if (Object.hasOwn(answers, message?.type)) answers[message.type](screen, message);
+      heard.set(screen, now);
+      if (!message || !Object.hasOwn(answers, message.type) && !outsiders.has(screen)) return;
+      if (outsiders.has(screen)) {
+        const level = outsiders.get(screen);
+        if (level === null) {
+          if (remote.has(screen)) remote.knock(screen, message, now);
+          return;
+        }
+        if (!remote.has(screen) || !Object.hasOwn(answers, message.type)) return;
+        if (!may(level, message)) {
+          if (message.type === 'command') send(screen, { type: 'ack', n: message.n, problem: 'This device can only play back' });
+          return;
+        }
+      }
+      answers[message.type](screen, message);
     },
     // What a MIDI controller sent, as [[status, data, data], ...]
     midi(name, messages, now) {
@@ -125,6 +202,14 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       time = now;
       midi.look(now);
       stagewire.idle(now);
+      remote.idle(now);
+      for (const [screen, last] of [...heard]) {
+        if (held.get(screen)?.size && now - last > LET_GO) letGo(screen);
+        if (outsiders.has(screen) && screens.has(screen) && now - last > SILENT) {
+          gone(screen);
+          io.close(screen);
+        }
+      }
       timecode.idle(now);
       if (toSave && (now - changed > SAVE_AFTER || now - savedAt > SAVE_ANYWAY)) {
         toSave = false;

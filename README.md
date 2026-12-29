@@ -139,6 +139,21 @@ app for Mac and Windows. The downloads are under the run's artifacts.
 QLC+ turns multicast loopback off, so on one computer the output test uses unicast.
 `sudo engine/output-test/multicast_linux.sh` runs it over multicast on Linux.
 
+## Other devices
+
+A phone, an iPad or another computer on the same network can show the console and control it.
+
+1. Open the menu, choose **Other devices**, switch **Allow other devices** on and pick the network.
+2. Choose **Full control** or **Playback only** (executors, master and tempo) and press **Add a device**.
+3. Scan the code with the camera of the device, or open the address and type the six digits. They work once, for five minutes.
+
+- The device comes back by itself next time. It is in the list until you remove it, and then it is out at once.
+- Until you switch it on, nothing on the network can reach the console. Devices can't let in other devices or stop the console.
+- **What is sent is not encrypted.** Use the network of the lights, not one for guests. It is not made for the internet.
+- When a device loses the connection it says so in red and tries again. The lights stay as they are, and a flash it held lets go.
+- When the computer gets another address, the devices need a new code. A fixed address avoids that.
+- A phone turns its screen off by itself. Set that to never while you use it.
+
 ## The patch and the fixture library
 
 The console patches a rig by itself; a StageWire job is one way to fill it, not a condition. The show
