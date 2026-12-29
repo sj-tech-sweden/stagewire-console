@@ -240,6 +240,7 @@ const choose = async (page, field, option) => {
   await page.getByRole('button', { name: 'Cancel' }).click();
   await until(() => bar()[25], 0);
   await page.getByRole('button', { name: 'Close' }).click();
+  await page.locator('.q-dialog').waitFor({ state: 'detached' });
   console.log('PASS  the fixture editor tries a cell on the real light');
 
   // From a press in the browser to the network
@@ -266,8 +267,8 @@ const choose = async (page, field, option) => {
     await page.locator('#command-line').press('Enter');
     try { await came; } catch (e) {
       // Did the lights stop, or did the command not come through?
-      const [typed, said] = [await page.locator('#command-line').inputValue(), await page.locator('.command__message').innerText()];
-      throw new Error(`${e.message}. It is ${channel(1, 1)}, ${times.length - sent} packets came since, the line has "${typed}" and the console said "${said}"`);
+      const [typed, said, focus] = [await page.locator('#command-line').inputValue(), await page.locator('.command__message').innerText(), await page.evaluate(() => document.activeElement?.id || document.activeElement?.className)];
+      throw new Error(`${e.message}. It is ${channel(1, 1)}, ${times.length - sent} packets came since, the line has "${typed}" and the console said "${said}". The focus was on "${focus}"`);
     }
     clearTimeout(late);
     const at = performance.now();
