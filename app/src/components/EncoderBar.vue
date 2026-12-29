@@ -33,6 +33,7 @@
 import { computed, ref } from 'vue';
 import { AUTO, channelOf, isTouchy, middleOf, onlyChosen, rangeOf, rangesOf, wheelAt } from '../engine/channels.js';
 import { attrName, FADES } from '../engine/desk.js';
+import { FX } from '../engine/effects.js';
 import { typeIn } from '../engine/patch.js';
 import { ATTRS, has, TYPES } from '../engine/rig.js';
 import { stepTime, timeFader, timeText } from '../engine/time.js';
@@ -86,13 +87,13 @@ function ofEffect() {
   const effect = state.show.presets.find((p) => p.id === effectId.value);
   const fx = effect && Object.values(effect.any)[0];
   const limit = (value, max) => Math.min(max, Math.max(0, value));
-  const one = (id, name, text, share, sweep, step) => ({ id, name, off: !fx, text: fx ? text : '–', share: fx ? share : 0, sweep, step: (by) => run('setEffect', { id: effect.id, quiet: true, ...step(by) }) });
+  const one = (id, name, text, share, sweep, step, off = !fx) => ({ id, name, off, text: off ? '–' : text, share: off ? 0 : share, sweep, step: (by) => run('setEffect', { id: effect.id, quiet: true, ...step(by) }) });
   return [
     { id: 'which', name: 'Effect', off: true, text: effect?.name ?? 'Tap one first', share: 0 },
     one('time', 'One round', timeText(fx?.time ?? 0), timeFader(fx?.time ?? 0), 20, (by) => ({ time: stepTime(fx.time, by, 0.1) })),
     one('size', 'Size', `${fx?.size}`, fx?.size, 50, (by) => ({ size: limit(fx.size + by * 2, 100) })),
     one('spread', 'Over the fixtures', `${fx?.spread}×`, (fx?.spread ?? 0) * 25, 16, (by) => ({ spread: limit(fx.spread + by * 0.25, 4) })),
-    one('width', 'On at once', fx?.width ? `${fx.width} %` : 'One', fx?.width, 20, (by) => ({ width: limit(fx.width + by * 5, 100) })),
+    one('width', 'On at once', fx?.width ? `${fx.width} %` : 'One', fx?.width, 20, (by) => ({ width: limit(fx.width + by * 5, 100) }), !fx || !!FX[fx.shape].steps),
   ];
 }
 

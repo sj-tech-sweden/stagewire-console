@@ -12,7 +12,7 @@ import { demoShow } from './engine/demo.js';
 import { emptyShow, isShow, readShow } from './engine/show.js';
 import { newerTypes, withLibrary } from './library.js';
 import { share } from './windows.js';
-import { TYPES, typeOf } from './engine/rig.js';
+import { FX_ATTRS, TYPES, typeOf } from './engine/rig.js';
 
 const SAVED = 'stagewire-console.show.v1';
 
@@ -45,6 +45,7 @@ export const patching = ref(false); // the patch is open
 export const devicesOpen = ref(false); // the other devices
 export const staging = ref(false); // the stage and its trusses are being set up
 export const lookOf = ref(null); // the look that was taken into the programmer to be changed
+export const steppingOf = ref(null); // the effect that gets its steps from the stage
 export const arranging = ref(false); // dragging moves fixtures instead of picking them
 export const fixturesOpen = ref(false); // My fixtures
 export const parkOpen = ref(false);
@@ -162,7 +163,7 @@ export function shut() {
 }
 
 // What was open to change something closes when the show is locked, on this screen or another
-const panels = [presetOf, groupOf, setupOf, storeTo, staging, patching, arranging, choosing, naming, fixturesOpen, stagewireOpen];
+const panels = [presetOf, groupOf, setupOf, storeTo, staging, patching, arranging, choosing, naming, fixturesOpen, stagewireOpen, steppingOf];
 watch([() => state.locked, ...panels], ([locked, ...open]) => {
   if (!locked) return;
   if (armed.value) arm(armed.value);
@@ -239,6 +240,22 @@ export function lookDone(keep) {
   lookOf.value = null;
   run('clearAll');
   if (keep && look) say(`Look "${look.name}" is changed`);
+}
+
+// The steps of an effect are made with the whole screen: the panel closes, and comes back at the end
+export function makeSteps(effect) {
+  if (shut()) return;
+  if (armed.value) arm(armed.value);
+  presetOf.value = null;
+  steppingOf.value = effect.id;
+  type.value = FX_ATTRS[Object.keys(effect.any)[0]];
+}
+export function addStep() {
+  if (run('storeStep', { id: steppingOf.value })) say('Added what is set now. Set the next step');
+}
+export function stepsDone() {
+  presetOf.value = steppingOf.value;
+  steppingOf.value = null;
 }
 
 // Blind: values are set without the lights. With something in it, leaving asks what to do with that.

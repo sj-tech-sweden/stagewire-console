@@ -1,7 +1,7 @@
 // What the buttons and faders of an executor, and the buttons in the pools, can do.
 
 import { channelOf, rangeOf, rgbOf } from './channels.js';
-import { ATTRS, FX_ATTRS, TYPES, typeOf } from './rig.js';
+import { ATTRS, FX_ATTRS, FX_ON, TYPES, typeOf } from './rig.js';
 import { FX } from './effects.js';
 import { timeFader, timeText } from './time.js';
 
@@ -154,6 +154,20 @@ function partsOf(show, entries, id) {
     if (texts.length) parts.push({ type, text: texts.join(', '), ...(colour ? { colour: { r: colour.r, g: colour.g, b: colour.b } } : {}) });
   }
   return parts;
+}
+// What a step of an effect holds, in a few words: the presets it links to, or its values
+export function stepText(show, attr, { any, values }) {
+  const [main, second] = FX_ON[attr];
+  const from = any ? [[0, any]] : Object.entries(values);
+  const texts = from.map(([id, entries]) => {
+    const { p, v } = entries[main] ?? {};
+    if (p) return show.presets.find((one) => one.id === p)?.name ?? 'Deleted preset';
+    if (attr === 'fxCol') return 'Own colour';
+    if (attr === 'fxPos') return [v, entries[second]?.v ?? 0].map((one) => `${Math.round(one)}°`).join(' and ');
+    return attr === 'fxGobo' ? `Gobo ${v}` : valueText(show, id, main, v).replace(/%$/, ' %');
+  });
+  const all = [...new Set(texts)];
+  return all.length > 3 ? `${all.length} different` : all.join(', ') || 'Nothing';
 }
 // 1, 2, 3, 7 as "1–3, 7"
 export function numbersText(ids) {

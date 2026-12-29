@@ -1,10 +1,11 @@
 <template>
   <div class="form">
-    <svg class="preview" viewBox="0 0 320 64" role="img" :aria-label="bars ? 'How the effect moves over three LED bars' : 'How the effect moves over eight fixtures'"><circle v-for="(d, i) in dots" :key="i" :cx="d.x" :cy="d.y" :r="bars ? 5 : 12" :fill="d.fill" /></svg>
+    <svg class="preview" viewBox="0 0 320 64" role="img" :aria-label="bars ? 'How the effect moves over three LED bars' : 'How the effect moves over eight fixtures'"><circle v-for="(d, i) in dots" :key="i" :cx="d.x" :cy="d.y" :r="bars ? 5 : 12" :fill="d.fill" /><template v-for="(d, i) in dots" :key="`t${i}`"><text v-if="d.text" :x="d.x" :y="d.y + 5" text-anchor="middle">{{ d.text }}</text></template></svg>
     <q-select outlined dense emit-value map-options label="Shape" :model-value="fx.shape" :options="shapes" @update:model-value="(shape) => set({ shape })" />
+    <step-list v-if="kind.steps" :preset="preset" />
     <ec-color-field v-if="kind.colour" outlined dense label="Colour" :labels="COLOUR" :model-value="hex" @update:model-value="setColour" />
     <time-field label="One round takes" :model-value="fx.time" :least="0.1" @update:model-value="(time) => set({ time })" />
-    <label class="slide"><span>Size<b>{{ fx.size }}{{ fx.shape && attr === 'fxPos' ? '°' : ' %' }}</b></span>
+    <label class="slide"><span>Size<b>{{ fx.size }}{{ attr === 'fxPos' && !kind.steps ? '°' : ' %' }}</b></span>
       <q-slider :model-value="fx.size" :min="0" :max="100" aria-label="Size" @update:model-value="(size) => slide({ size })" @change="end" /></label>
     <label v-if="kind.width" class="slide"><span>How much is on at once<b>{{ fx.width ? `${fx.width} %` : 'One at a time' }}</b></span>
       <q-slider :model-value="fx.width" :min="0" :max="100" :step="5" aria-label="How much is on at once" @update:model-value="(width) => slide({ width })" @change="end" /></label>
@@ -22,10 +23,11 @@
 <script setup>
 import { computed } from 'vue';
 import EcColorField from '@sj-tech-sweden/ui/vue/EcColorField.vue';
+import StepList from './StepList.vue';
 import TimeField from './TimeField.vue';
 import { ALONG, applyEffects, DIRECTIONS, FX, OVER, placesOf } from '../engine/effects.js';
 import { seconds } from '../engine/time.js';
-import { frame, rgb, run, state } from '../useConsole.js';
+import { engine, frame, rgb, run, state } from '../useConsole.js';
 
 const props = defineProps({ preset: { type: Object, required: true } });
 const attr = computed(() => Object.keys(props.preset.any)[0]);
@@ -59,12 +61,15 @@ const dots = computed(() => {
   void frame.value;
   const rounds = ({ time }) => performance.now() / 1000 / Math.max(0.05, seconds(time, state.bpm));
   const row = bars.value ? Array(3).fill({ pixels: 8 }) : Array(8).fill({ pixels: 1 });
+  // Steps have values per fixture, so the picture shows the fixtures that are in them
+  const inSteps = kind.value.steps && [...new Set(fx.value.steps.flatMap((step) => Object.keys(step.values)))];
+  const stepsFor = (i) => (inSteps ? { steps: engine.stepsFor(fx.value, inSteps[i % inSteps.length]) } : {});
   return placesOf(row).flatMap((place, i) => {
-    const o = { dim: 100, pan: 0, tilt: 0, r: 80, g: 120, b: 255, [attr.value]: { ...fx.value, ...place } };
+    const o = { dim: 100, pan: 0, tilt: 0, r: 80, g: 120, b: 255, gobo: 0, [attr.value]: { ...fx.value, ...stepsFor(i), ...place } };
     applyEffects(o, rounds, row[i]);
     const fill = (part) => rgb(part, 0.1 + (0.9 * part.dim) / 100);
     if (o.pixels) return o.pixels.map((part, k) => ({ x: 14 + i * 106 + k * 11.5, y: 32, fill: fill(part) }));
-    return [{ x: 20 + i * 40 + o.pan * 0.14, y: 32 + o.tilt * 0.25, fill: fill(o) }];
+    return [{ x: 20 + i * 40 + o.pan * 0.14, y: 32 + o.tilt * 0.25, fill: fill(o), text: attr.value === 'fxGobo' ? `${o.gobo}` : '' }];
   });
 });
 </script>

@@ -14,6 +14,8 @@
   mixes by itself and uses QLC+ for the outputs only. One exception, chosen per executor: `brightest`, for its dimmers.
 - **Entries are links.** Cues, looks and the programmer hold `{ p }`, a link to a preset, so a changed preset
   changes them all. Effects also keep the place of the fixture in the row, in pixels too (`placesOf`).
+- **Effects with own steps** (`app/src/engine/effects.js`): a step holds entries like a cue, in `values` per fixture and in `any` for
+  every fixture. `stepsFor` in `engine.js` reads them for one fixture. Whoever goes through all stored values takes `stepsIn(show)` too.
 - **Tracking** (`app/src/engine/tracking.js`): a change to a cue that must leave the later ones alone goes through `keepAfter`. When
   cues take other places in a list, `moved` in `engine.js` lets what plays, the timeline and undo follow.
 - **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).

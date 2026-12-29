@@ -3,7 +3,8 @@
 // so a show file has everything it needs.
 
 import { countCells, LIGHT, tidyCells } from './cells.js';
-import { about, channelOf, tidyHow } from './channels.js';
+import { about, AUTO, channelOf, tidyHow } from './channels.js';
+import { stepsIn } from './effects.js';
 import { ATTRS } from './rig.js';
 
 export const UNIVERSE = 512;
@@ -215,6 +216,8 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
     delete state.show.parked?.[id]; // it can't stay the same
     for (const values of everyValues()) {
       if (!values[id]) continue;
+      // an effect that was kept when its preset was deleted has its steps in it
+      for (const step of values[id].fxCol?.fx?.steps ?? []) if (step.v.wheel >= 0) step.v.wheel = AUTO;
       const kept = Object.entries(values[id]).flatMap(([attr, entry]) => (!(attr in next) ? [[attr, entry]] : next[attr] ? [[next[attr], entry]] : []));
       if (kept.length) values[id] = Object.fromEntries(kept);
       else delete values[id];
@@ -258,7 +261,7 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
 
   // Everything that names a fixture by its number, for renumbering and deleting.
   function everyValues() {
-    return [state.programmer, state.aside, state.played, ...state.show.presets.map((p) => p.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values)),
+    return [state.programmer, state.aside, state.played, ...state.show.presets.map((p) => p.values), ...stepsIn(state.show).map((s) => s.values), ...state.show.executors.flatMap((e) => e.cues.map((c) => c.values)),
       ...Object.values(state.running).map((r) => r.prev).filter(Boolean)];
   }
 
