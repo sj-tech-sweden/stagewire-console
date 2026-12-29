@@ -3,7 +3,7 @@
 // answers at once, and the two compare notes when nothing happens. On its own, as in the version to
 // click around in, the page is its own engine and nothing goes to any lights.
 
-import { ref } from 'vue';
+import { ref, shallowRef } from 'vue';
 import { digestOf } from './engine/digest.js';
 import { PLAYBACK } from './engine/remote.js';
 
@@ -17,9 +17,10 @@ export const moved = ref(null); // the control on one of them that was used last
 
 export const stagewire = ref(null); // the connection to StageWire, as the engine sees it
 export const askStagewire = (what, more = {}) => socket?.send(JSON.stringify({ type: 'stagewire', do: what, ...more }));
-export const fromStagewire = ref(null); // the last answer: swJobs, swRig, swProblem or swChanged
+export const fromStagewire = ref(null); // the last answer: swJobs, swRig, swFixtures, swSent, swTaken, swProblem or swChanged
 
 export const timecode = ref(null); // the clock and where it comes from
+export const ownFixtures = shallowRef([]); // My fixtures, kept apart from the show
 export const ask = (type, message) => { if (socket?.readyState === 1) socket.send(JSON.stringify({ type, ...message })); };
 
 export const remote = ref(null); // the other devices, for a screen on the engine's own computer
@@ -87,6 +88,7 @@ export function connect(engine, changed, say) {
     say({ text }) { say(text, true); },
     stagewire({ type, ...now_ }) { stagewire.value = now_; },
     timecode(message) { timecode.value = message; },
+    fixtures({ list }) { ownFixtures.value = list; },
     remote({ type, ...now_ }) { remote.value = now_; },
     welcome({ level: mine, name, token }) {
       if (token) store({ token });
@@ -105,6 +107,9 @@ export function connect(engine, changed, say) {
     swJobs(message) { fromStagewire.value = message; },
     swRig(message) { fromStagewire.value = message; },
     swProblem(message) { fromStagewire.value = message; },
+    swFixtures(message) { fromStagewire.value = message; },
+    swSent(message) { fromStagewire.value = message; },
+    swTaken(message) { fromStagewire.value = message; },
     swChanged(message) { fromStagewire.value = { ...message }; },
   };
 

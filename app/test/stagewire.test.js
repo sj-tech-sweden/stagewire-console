@@ -173,6 +173,27 @@ test('the address can be typed as people do', () => {
   assert.equal(tidyAddress('  '), '');
 });
 
+test('a fixture goes to StageWire, and replaces the one there only when asked', () => {
+  const s = stage('', JSON.stringify({ address: 'https://a.se', api: 'https://a.se', refresh: 'long1', who: 'Kim', editor: true }));
+  const fixture = { name: 'Bar', manufacturer: 'Own', modes: [] };
+  s.ask('send', { fixture });
+  s.answer('/refresh', 200, TOKEN(2));
+  const sent = s.answer('/own-fixtures', 409, { detail: 'It is there' });
+  assert.deepEqual([sent.method, sent.url, sent.body], ['PUT', 'https://a.se/api/v1/lighting/own-fixtures', fixture]);
+  assert.deepEqual(s.got.at(-1), { type: 'swTaken', name: 'Bar' });
+  s.ask('send', { fixture });
+  s.answer('/own-fixtures', 401, {}); // the key ran out in between: the same again
+  s.answer('/refresh', 200, TOKEN(3));
+  assert.deepEqual(s.answer('/own-fixtures', 200, {}).body, fixture);
+  assert.equal(s.got.findLast((m) => m.type.startsWith('sw')).type, 'swSent');
+  s.ask('send', { fixture });
+  s.answer('/own-fixtures', 404, {});
+  assert.match(s.got.at(-1).text, /too old/);
+  s.ask('fixtures');
+  s.answer('/own-fixtures/console', 200, [{ id: '1' }]);
+  assert.deepEqual(s.got.at(-1).fixtures, [{ id: '1' }]);
+});
+
 test('it is allowed in the browser, and no screen sees the key', () => {
   const s = stage();
   assert.equal(s.status().step, 'off');
@@ -202,6 +223,7 @@ test('it is allowed in the browser, and no screen sees the key', () => {
   s.answer('/jobs/job1/graph', 401, {});
   s.answer('/refresh', 200, TOKEN(2));
   s.answer('/fixture-types', 200, []);
+  s.answer('/own-fixtures', 404, { detail: 'Not Found' }); // a StageWire from before it had those
   assert.equal(s.answer('/graph', 200, { devices: [] }).headers.authorization, 'Bearer short2');
   s.answer('/jobs/job1', 200, JOB);
   assert.deepEqual(rigFrom(s.got.findLast((m) => m.type === 'swRig')).fixtures, []);

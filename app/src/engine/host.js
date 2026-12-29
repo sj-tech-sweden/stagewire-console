@@ -4,10 +4,12 @@
 //
 // To a screen:   snapshot { at, mine, state }, command { at, command, args }, ack { n }, sync { at, digest, beat }, lights { ... },
 //                midi { devices }, moved { name, key, share }, say { text }, stagewire { step, ... }, timecode { ... }, swChanged,
-//                swJobs { jobs }, swRig { job, graph, types } and swProblem { text }, for the one that asked
+//                swJobs { jobs }, swRig { job, graph, types, own }, swFixtures { fixtures }, swSent { name },
+//                swTaken { name } and swProblem { text }, for the one that asked
 // From a screen: command { n, command, args }, again {} (asks for a snapshot), lights { set }, midi { set },
 //                timecode { do: 'source', 'arm', 'record', 'play', 'pause', 'to', 'test' or 'look', ... },
-//                stagewire { do: 'connect', 'cancel', 'signOut', 'jobs' or 'rig', ... }, here {} every second
+//                stagewire { do: 'connect', 'cancel', 'signOut', 'jobs', 'rig', 'fixtures' or 'send', ... },
+//                fixtures { do: 'save' or 'remove', ... } (fixtures.js), here {} every second
 // Other devices say who they are first, see remote.js.
 
 import './old-js.js';
@@ -16,6 +18,7 @@ import { demoShow } from './demo.js';
 import { isShow, readShow } from './show.js';
 import { dmxOf } from './dmx.js';
 import { digestOf } from './digest.js';
+import { createFixtures } from './fixtures.js';
 import { createMidi } from './midi.js';
 import { createRemote, PLAYBACK, SILENT } from './remote.js';
 import { createStagewire } from './stagewire.js';
@@ -31,7 +34,7 @@ const FOR_PLAYBACK = ['snapshot', 'command', 'ack', 'sync', 'lights', 'timecode'
 
 // `io` is the outside: send(screen, text), save(text), lights(json) -> what the outputs do now, and
 // what midi.js and stagewire.js need.
-export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', savedTimecode = '', savedRemote = '') {
+export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', savedTimecode = '', savedRemote = '', savedFixtures = '') {
   let time = at;
   let show;
   try { show = JSON.parse(saved); } catch { /* a first start, or a damaged file */ }
@@ -79,9 +82,11 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
 
   const stagewire = createStagewire(io, savedStagewire, { engine, tell: (message) => everyone(message), send: (screen, text) => { if (screens.has(screen)) io.send(screen, text); } });
 
+  const fixtures = createFixtures(savedFixtures, { save: (text) => io.saveFixtures(text), tell: (message) => everyone(message) });
+
   const enter = (screen) => {
     screens.add(screen);
-    for (const message of [snapshot(), lights(), midi.status(), stagewire.status(), timecode.status()]) send(screen, message);
+    for (const message of [snapshot(), lights(), midi.status(), stagewire.status(), timecode.status(), fixtures.status()]) send(screen, message);
   };
   const remote = createRemote(io, savedRemote, {
     networks: () => (JSON.parse(io.lights('')).networks ?? []).filter((n) => n.address !== '127.0.0.1'),
@@ -126,6 +131,10 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
     midi(screen, { set }) { midi.set(set ?? {}, time); },
     stagewire(screen, message) { stagewire.message(screen, message, time); },
     timecode(screen, message) { timecode.ask(message, time); },
+    fixtures(screen, message) {
+      const problem = fixtures.ask(message);
+      if (problem) send(screen, { type: 'say', text: problem });
+    },
     again(screen) { send(screen, snapshot()); },
     lights(screen, { set }) { everyone({ type: 'lights', ...JSON.parse(io.lights(JSON.stringify(set))) }); },
   };

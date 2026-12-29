@@ -68,10 +68,20 @@ export function kindOf(attrs, [, y, z]) {
 }
 
 // A type as it is kept in the show
-const readType = ({ maker = '', model, mode = '', channels, own = false, range, pixels, grid, cells }) => ({
+export const readType = ({ maker = '', model, mode = '', channels, own = false, range, pixels, grid, cells }) => ({
   maker: maker.trim(), model: model.trim(), mode: mode.trim(), own, ...(range ? { range } : {}),
   ...tidyCells({ channels, pixels: pixelsOf({ channels, pixels, cells }), grid, cells }),
 });
+
+// What is wrong with a type, or nothing
+export function badType(type) {
+  if (!type?.model?.trim()) return 'The type needs a name';
+  if (!type.channels?.length) return 'The type needs at least one channel';
+  if (type.channels.length > UNIVERSE) return `A type can have 512 channels at most, and this one has ${type.channels.length}`;
+  if (type.cells && type.cells.length !== type.channels.length) return 'The cells do not fit the channels';
+  if (type.grid && type.grid.cols * type.grid.rows !== pixelsOf(type)) return `${type.grid.cols} by ${type.grid.rows} is ${type.grid.cols * type.grid.rows} cells, but ${pixelsOf(type)} of them have light`;
+  return '';
+}
 
 export function typeName(type) {
   if (!type) return 'No type';
@@ -184,14 +194,6 @@ export function patchCommands({ state, remember, takeRig, now }) {
   const dropUnusedTypes = () => {
     state.show.types = state.show.types.filter((t) => t.own || state.show.fixtures.some((f) => f.type === t.id));
   };
-  function badType(type) {
-    if (!type?.model?.trim()) return 'The type needs a name';
-    if (!type.channels?.length) return 'The type needs at least one channel';
-    if (type.channels.length > UNIVERSE) return `A type can have 512 channels at most, and this one has ${type.channels.length}`;
-    if (type.cells && type.cells.length !== type.channels.length) return 'The cells do not fit the channels';
-    if (type.grid && type.grid.cols * type.grid.rows !== pixelsOf(type)) return `${type.grid.cols} by ${type.grid.rows} is ${type.grid.cols * type.grid.rows} cells, but ${pixelsOf(type)} of them have light`;
-    return '';
-  }
   function badAddress(universe, address, size) {
     if (!(Number.isInteger(universe) && universe >= 1 && universe <= MAX_UNIVERSE)) return `Universes go from 1 to ${MAX_UNIVERSE}`;
     if (!(Number.isInteger(address) && address >= 1 && address <= UNIVERSE)) return 'Addresses go from 1 to 512';

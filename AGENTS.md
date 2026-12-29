@@ -18,6 +18,8 @@
 - **Cells** (`app/src/engine/cells.js`): a type has `pixels`, and only when it needs them `grid` (how they sit) and `cells`
   (which channel is for which). A fixture has a copy of `pixels` and `grid`; `spotOf` says where one is as it hangs.
   `app/src/qxf.js` reads and writes QLC+'s files, and `engine/make-library.js` makes the library with the same code.
+- **My fixtures** (`app/src/engine/fixtures.js`) are kept in `fixtures.json`, apart from the show. A show copies the types it uses. `toStagewire` in
+  `app/src/stagewire.js` has to fit StageWire's `api/app/domains/lighting/own_fixtures.py`: check every type of the library against it after a change.
 - **Other devices** (`app/src/engine/remote.js`, `engine/console/door.h`): the console listens on this computer only, and on one network when
   someone switched that on. `host.js` decides per message what a device may do (`may`), and it counts as outside until its connection is gone.
   A new command for the executors goes in `PLAYBACK`. A command with a button that can be held goes in `HOLDS`.

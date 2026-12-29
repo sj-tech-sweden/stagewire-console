@@ -17,6 +17,7 @@
       <template v-if="missing.length">It can’t control {{ list(missing) }} yet.</template>
     </p>
     <button v-if="type?.id && type.own" type="button" class="link" @click="editType(type, { done: choose })">Change this type</button>
+    <button v-else-if="type?.own && ownOf(type)" type="button" class="link" @click="editOwn(ownOf(type))">Change this type</button>
   </div>
 </template>
 
@@ -26,23 +27,35 @@ import EcSelect from '@sj-tech-sweden/ui/vue/EcSelect.vue';
 import { libraryModes, libraryOptions } from '../library.js';
 import { attrsOf, notYet, pixelsOf, typeName } from '../engine/patch.js';
 import { state } from '../useConsole.js';
-import { editType, modesInShow, newType, openTypeFile } from '../useTypes.js';
+import { fixtureKey } from '../engine/fixtures.js';
+import { ownFixtures } from '../link.js';
+import { editOwn, editType, modesInShow, newType, openTypeFile, ownOf } from '../useTypes.js';
 
 const type = defineModel({ type: Object, default: null });
 
-// The types of this show come first, then the library.
+// The types of this show come first, then My fixtures, then the library. The show may have only one mode of
+// a fixture that My fixtures has more of, so those come with it.
 const nameOf = (t) => JSON.stringify([t.maker, t.model]);
+const modesOf = (t) => {
+  const own = t.own ? ownOf(t)?.types ?? [] : [];
+  const inShow = modesInShow(t);
+  return [...inShow, ...own.filter((m) => !inShow.some((s) => s.mode === m.mode))];
+};
 const mine = computed(() => [...new Map((state.show.types ?? []).map((t) => [nameOf(t), t]))].map(([value, t]) => {
-  const count = modesInShow(t).length;
+  const count = modesOf(t).length;
   return { label: typeName(t), caption: `In this show. ${count > 1 ? `${count} modes` : modeName(t)}`, value };
 }));
-const options = computed(() => [...mine.value, ...libraryOptions]);
+const kept = computed(() => ownFixtures.value.filter((f) => !(state.show.types ?? []).some((t) => t.own && fixtureKey(t) === fixtureKey(f)))
+  .map((f) => ({ label: typeName(f), caption: `My fixtures. ${f.types.length > 1 ? `${f.types.length} modes` : modeName(f.types[0])}`, value: `own ${fixtureKey(f)}` })));
+const options = computed(() => [...mine.value, ...kept.value, ...libraryOptions]);
 
 const picked = ref(null);
 const mode = ref(0);
 const modes = computed(() => {
   if (typeof picked.value === 'number') return libraryModes(picked.value);
-  return picked.value ? state.show.types.filter((t) => nameOf(t) === picked.value) : [];
+  if (picked.value?.startsWith('own ')) return ownFixtures.value.find((f) => `own ${fixtureKey(f)}` === picked.value)?.types ?? [];
+  const first = state.show.types.find((t) => nameOf(t) === picked.value);
+  return first ? modesOf(first) : [];
 });
 const modeName = (m) => [m.mode, `${m.channels.length} channel${m.channels.length > 1 ? 's' : ''}`].filter(Boolean).join(', ');
 

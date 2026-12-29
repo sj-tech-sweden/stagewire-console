@@ -6,6 +6,10 @@
           <q-input v-model="draft.maker" outlined dense label="Maker" />
           <q-input v-model="draft.model" outlined dense label="Name of the type" />
         </div>
+        <div class="form__row">
+          <ec-number-field v-model="draft.weight" outlined dense nullable live label="Weight, kg" :labels="NUMBER" :min="0" :max="2000" />
+          <ec-number-field v-model="draft.power" outlined dense nullable live label="Power, W" :labels="NUMBER" :min="0" :max="20000" />
+        </div>
         <div class="type__modes">
           <button v-for="(m, i) in draft.modes" :key="i" type="button" class="key" :aria-pressed="i === draft.at" @click="show(i)">{{ m.mode || 'Mode' }}<small>{{ m.rows.length }} ch</small></button>
           <button type="button" class="key" @click="copyMode"><q-icon name="add" size="18px" />Mode</button>
@@ -104,6 +108,8 @@
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
       <p v-else-if="said" class="type__said" role="status">{{ said }}</p>
       <q-btn flat no-caps color="primary" icon="download" label="Save as QLC+ file" @click="save" />
+      <q-checkbox v-if="draft.from === 'show'" v-model="also" label="Keep it in My fixtures too" />
+      <q-checkbox v-else-if="here.length" v-model="also" label="Change it in this show too" />
       <q-space />
       <q-btn flat no-caps color="primary" label="Cancel" @click="close" />
       <q-btn no-caps color="primary" label="Save type" @click="keep" />
@@ -117,11 +123,13 @@ import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
 import EcNumberField from '@sj-tech-sweden/ui/vue/EcNumberField.vue';
 import CellGrid from './CellGrid.vue';
 import TypeValues from './TypeValues.vue';
-import { addressText, pixelsOf, ROLES } from '../engine/patch.js';
+import { fixtureKey } from '../engine/fixtures.js';
+import { addressText, badType, pixelsOf, ROLES } from '../engine/patch.js';
+import { ownFixtures } from '../link.js';
 import { writeFixture } from '../qxf.js';
 import { addFine, CELL_KINDS, cellCount, fillCells, FINE, gridProblem, lightUp, newRow, readList, typeOfMode } from '../typeDraft.js';
 import { NUMBER, download, engine, refresh, run, state } from '../useConsole.js';
-import { draft as opened } from '../useTypes.js';
+import { draft as opened, keepOwn, ownOf } from '../useTypes.js';
 
 const CORNERS = [['', 'Top left'], ['right', 'Top right'], ['bottom', 'Bottom left'], ['right bottom', 'Bottom right']].map(([value, label]) => ({ value, label }));
 const ORDERS = [['', 'Row by row'], ['snake', 'Row by row, back and forth'], ['byColumn', 'Column by column'], ['byColumn snake', 'Column by column, back and forth']].map(([value, label]) => ({ value, label }));
@@ -171,12 +179,12 @@ function show(i) {
   clear();
 }
 function copyMode() {
-  const { id, ...rest } = JSON.parse(JSON.stringify(mode.value));
+  const { id, was, ...rest } = JSON.parse(JSON.stringify(mode.value));
   draft.modes.push({ ...rest, mode: `${rest.mode || 'Mode'} 2`.replace(/ \d+ 2$/, ` ${draft.modes.length + 1}`) });
   show(draft.modes.length - 1);
 }
 function dropMode() {
-  if (mode.value.id) draft.gone.push(mode.value.id);
+  if (mode.value.was !== undefined) draft.gone.push({ id: mode.value.id, was: mode.value.was });
   const at = draft.at;
   draft.at = Math.max(0, at - 1);
   draft.modes.splice(at, 1);
@@ -302,13 +310,31 @@ function check() {
   problem.value = 'The number of cells and the channels do not agree yet';
   return false;
 }
+// The types of this show with the name that the fixture had when it was opened from My fixtures
+const here = computed(() => (draft.was ? state.show.types.filter((t) => t.own && fixtureKey(t) === draft.was) : []));
+const also = ref(true);
 function keep() {
   if (!check()) return;
-  const { gone, done } = draft;
+  const { gone, done, from, was } = draft;
   const wanted = type.value;
-  problem.value = engine.run('typesSave', { types: allTypes(), gone }) ?? '';
+  const types = allTypes();
+  problem.value = types.map(badType).find(Boolean) ?? '';
+  if (problem.value) return;
+  if (from === 'show') problem.value = engine.run('typesSave', { types, gone: gone.map((m) => m.id).filter(Boolean) }) ?? '';
+  else if (also.value) {
+    // Only the modes that the show has
+    const changed = draft.modes.flatMap((m, i) => here.value.filter((t) => t.mode === m.was).map((t) => ({ ...types[i], id: t.id })));
+    if (changed.length) problem.value = engine.run('typesSave', { types: changed }) ?? '';
+  }
   refresh();
   if (problem.value) return;
+  if (from === 'own' || also.value) {
+    // The show can have fewer modes than My fixtures. Those stay.
+    const old = from === 'show' ? (ownFixtures.value.find((f) => fixtureKey(f) === was) ?? ownOf(draft))?.types ?? [] : [];
+    const replaced = [...draft.modes, ...gone].map((m) => m.was).filter((name) => name !== undefined);
+    const rest = old.filter((t) => !replaced.includes(t.mode) && !types.some((n) => n.mode.trim() === t.mode));
+    keepOwn({ maker: draft.maker, model: draft.model, weight: draft.weight, power: draft.power, types: [...types.map(({ id, ...t }) => t), ...rest] }, was);
+  }
   const found = state.show.types.findLast((t) => (wanted.id ? t.id === wanted.id : t.model === wanted.model && t.mode === wanted.mode && t.channels.length === wanted.channels.length && pixelsOf(t) === wanted.pixels));
   close();
   done?.(found);
@@ -316,7 +342,7 @@ function keep() {
 function save() {
   if (!check()) return;
   if (!draft.model.trim()) return void (problem.value = 'The type needs a name');
-  const { text: file, name, notes } = writeFixture(allTypes());
+  const { text: file, name, notes } = writeFixture(allTypes(), draft);
   download(name, file, 'application/xml');
   problem.value = '';
   said.value = [`Saved ${name}`, ...notes].join('. ');

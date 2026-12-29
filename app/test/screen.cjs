@@ -462,6 +462,50 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.equal(await page.locator('.mark').count(), 20);
 
     {
+      // The own type is in My fixtures now, for the demo show too, and changes there
+      await more('My fixtures');
+      const mine = page.locator('.fixtures li', { hasText: 'Old par' });
+      assert.match(await mine.innerText(), /13 ch/);
+      await shot('24-mine');
+      assert.ok(await page.evaluate(() => [...document.querySelectorAll('.fixtures')].every((e) => e.scrollWidth <= e.clientWidth + 1)), `${name}: my fixtures are too wide`);
+      await press(mine.getByRole('button', { name: /^Old par/ }));
+      await page.locator('.type').waitFor();
+      assert.equal(await page.getByLabel('Change it in this show too').count(), 0, 'this show does not have it');
+      await page.getByLabel('Name of the mode, as on the fixture').fill('Pixel');
+      await page.getByLabel('Weight, kg').fill('3.5');
+      await press(page.getByRole('button', { name: 'Save type' }));
+      await page.locator('.type').waitFor({ state: 'detached' });
+      assert.match(await mine.innerText(), /Pixel, 13 ch/);
+      await press(page.getByRole('button', { name: 'Close' }));
+      await page.locator('.q-dialog').waitFor({ state: 'detached' });
+      await more('Patch');
+      await press(page.getByRole('button', { name: 'Add fixtures' }));
+      await dialog.getByLabel('Fixture type').fill('old par');
+      await press(page.locator('.q-menu .q-item', { hasText: 'My fixtures' }));
+      await press(dialog.getByRole('button', { name: 'Add fixture', exact: true }));
+      await dialog.getByText(/Old par, Pixel, 4 cells/).waitFor();
+      // changed in the show, and kept for others
+      await press(dialog.getByRole('button', { name: 'Edit type' }));
+      assert.equal(await page.getByLabel('Weight, kg').inputValue(), '3.5');
+      await page.getByLabel('Name of the mode, as on the fixture').fill('Pixels');
+      await press(page.getByRole('button', { name: 'Save type' }));
+      await page.locator('.type').waitFor({ state: 'detached' });
+      await press(page.getByRole('button', { name: 'Close' }));
+      await page.locator('.q-dialog').waitFor({ state: 'detached' });
+      await more('My fixtures');
+      assert.match(await mine.innerText(), /Pixels, 13 ch/);
+      assert.doesNotMatch(await mine.innerText(), /Pixel,/);
+      await press(mine.getByRole('button', { name: /^Delete/ }));
+      await press(page.getByRole('button', { name: 'Delete', exact: true }).last());
+      await page.getByText('Only in this show').waitFor();
+      await press(page.getByRole('button', { name: 'Close' }));
+      await page.locator('.q-dialog').waitFor({ state: 'detached' });
+      await more('Load the demo show');
+      await press(page.getByRole('button', { name: 'Load demo' }));
+      await page.waitForTimeout(200);
+    }
+
+    {
       // Timecode: record a few presses with the clock of its own, and play them back
       await press(page.getByRole('button', { name: 'More' }));
       await press(page.locator('.q-menu .q-item', { hasText: 'Timecode' }));
