@@ -31,10 +31,11 @@ export function runCommand(engine, text) {
     const level = words.slice(at + 1).join('');
     const read = (word) => (word === 'full' ? 100 : word === 'zero' ? 0 : number(word));
     if (level.includes('thru')) {
-      const [from, to, back, more] = level.split('thru').map(read);
-      if ([from, to].some((v) => v === null || v === undefined || v > 100) || more !== undefined || (back !== undefined && back !== from)) return 'Type two levels to spread, such as "at 100 thru 20", or "at 20 thru 100 thru 20" for the middle';
-      // there and back again is from the middle
-      return engine.run('spread', { attr: 'dim', ...(back === undefined ? { from, to } : { from: to, to: from, middle: true }) }) ?? '';
+      const levels = level.split('thru').map(read);
+      const [from, to] = levels;
+      const back = levels.length === 3; // there and back again is from the middle
+      if (levels.length > 3 || levels.some((v) => v === null || v > 100) || (back && levels[2] !== from)) return 'Type two levels to spread, such as "at 100 thru 20", or "at 20 thru 100 thru 20" for the middle';
+      return engine.run('spread', { attr: 'dim', ...(back ? { from: to, to: from, middle: true } : { from, to }) }) ?? '';
     }
     const value = read(level);
     const step = /^([+-])(\d+)$/.exec(level);
