@@ -41,6 +41,13 @@ closes, the lights go on.
 
 The app is not signed with a certificate, so Mac and Windows warn the first time.
 
+## More screens
+
+**Open another window** under ⋮ (Ctrl+N or Cmd+N in the app) gives a second window with a layout of its own, from the same list of layouts.
+The app opens the same windows in the same places next time. One that was on a screen that is gone comes to the first screen. Closing a window
+closes only that one, and the last one asks to quit. Store, Edit and Delete can be pressed in one window and used in another, and a button on a MIDI
+controller can choose the layout of a window.
+
 ## Presets, effects and buttons
 
 - A **preset** goes to the selected fixtures, or to fixtures of its own. A **look** holds different

@@ -118,7 +118,8 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
     if (action.do === 'group') {
       const group = state.show.groups.find((g) => g.id === action.no);
       if (group) run('select', { ids: group.fixtures, group: group.id });
-    } else if (action.do === 'pageBack' || action.do === 'pageNext') run('page', { to: state.page + (action.do === 'pageNext' ? 1 : -1) });
+    } else if (action.do === 'layout') tell({ type: 'layout', no: action.no, window: action.window });
+    else if (action.do === 'pageBack' || action.do === 'pageNext') run('page', { to: state.page + (action.do === 'pageNext' ? 1 : -1) });
     else if (action.do in STEPS) run('step', { by: STEPS[action.do] });
     else run(action.do, {});
     return undefined;

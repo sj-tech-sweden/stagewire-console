@@ -56,6 +56,7 @@
 #include <pthread/qos.h>
 #endif
 
+#include "crash.h"
 #include "doc.h"
 #include "door.h"
 #include "ioplugincache.h"
@@ -362,6 +363,7 @@ private:
             m_patches[universe] = std::move(patch);
         }
         m_sent.clear();
+        fprintf(stderr, "sending %s on %s to %s: %d universes\n", qPrintable(protocol), qPrintable(network), target.isEmpty() ? "everyone" : qPrintable(target), int(m_patches.size()));
     }
 
     void loop()
@@ -543,13 +545,26 @@ private:
 
 int main(int argc, char **argv)
 {
+    sayWhenItBreaks();
+    // Qt 6.8 and later clean up JavaScript's memory in small steps, and with 6.10.2 that breaks after a few hundred
+    // commands: something still in use is thrown away. In one go it works. Before the first QJSEngine is made.
+    qputenv("QV4_GC_TIMELIMIT", "0");
     QCoreApplication app(argc, argv);
     app.setApplicationName("StageWire Console");
 #ifdef Q_OS_MACOS
     app.addLibraryPath(app.applicationDirPath() + "/../PlugIns"); // where Qt finds its secure connections (package.py)
 #endif
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &, const QString &text) {
-        if (type >= QtWarningMsg && !text.contains("contain an I/O plugin"))
+        // QLC+ only mentions a packet that could not be sent. The same reason once is enough.
+        static QMutex mutex;
+        static QString last;
+        if (type == QtDebugMsg && text.startsWith("Errmsg:"))
+        {
+            QMutexLocker locker(&mutex);
+            if (text != std::exchange(last, text))
+                fprintf(stderr, "a packet to the lights was not sent. %s\n", qPrintable(text));
+        }
+        else if (type >= QtWarningMsg && !text.contains("contain an I/O plugin"))
             fprintf(stderr, "%s\n", qPrintable(text));
     });
 #ifdef Q_OS_WIN
