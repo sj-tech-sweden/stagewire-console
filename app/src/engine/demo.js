@@ -105,6 +105,7 @@ export function demoShow() {
   ];
   const executors = noExecutors();
   filled.forEach(([name, level, cues], i) => Object.assign(executors[i], { name, level, cues }));
+  executors[0].yields = false; // the front light is there again when a blinder goes
   // The first ones on page 2 show what else a fader can be
   Object.assign(executors[8], { kind: 'fade', of: 'colour' });
   Object.assign(executors[9], { kind: 'speed' });

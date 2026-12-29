@@ -323,3 +323,71 @@ test('a show from before the stage and the buttons gets both', () => {
   assert.equal(show.executors.length, 48);
   assert.equal(pagesOf(show), 2);
 });
+
+test('an executor goes off when later ones have taken over everything it does', () => {
+  const { run, state, exec, look, wait } = setup();
+  const colour = (r, g, b) => ({ r: { v: r }, g: { v: g }, b: { v: b } });
+  const fill = (id, ...cues) => Object.assign(exec(id), { name: `Test ${id}`, level: 100, cues: cues.map((values, i) => ({ no: i + 1, name: `Cue ${i + 1}`, fade: 0, values })) });
+  const on = (id) => !!state.running[id] && !state.running[id].off;
+  fill(12, { 1: colour(255, 0, 0), 2: colour(255, 0, 0) });
+  fill(13, { 1: colour(0, 0, 255) });
+  fill(14, { 2: { ...colour(0, 255, 0), dim: { v: 50 } } });
+
+  // a part is not enough, and two together are
+  run('go', { exec: 12 });
+  run('go', { exec: 13 });
+  wait(1);
+  assert.ok(on(12));
+  exec(14).cues[0].fade = 2;
+  run('go', { exec: 14 });
+  wait(1);
+  assert.ok(on(12), 'the last one is still fading in');
+  wait(1.5);
+  assert.equal(state.running[12], undefined);
+  assert.ok(on(13) && on(14));
+  run('off', { exec: 13, fade: 0 });
+  wait(0.1);
+  assert.equal(look(1).b, look(1).r, 'the red one does not come back');
+
+  // what is held takes nothing over
+  run('allOff');
+  wait(2);
+  fill(15, { 1: colour(0, 0, 255), 2: colour(0, 0, 255) });
+  run('go', { exec: 12 });
+  for (const button of ['flash', 'swap', 'temp']) {
+    run('setExec', { exec: 15, buttons: [button] });
+    run('press', { exec: 15, button: 0 });
+    wait(1);
+    assert.ok(on(12), button);
+    assert.equal(look(1).b, 255);
+    run('press', { exec: 15, button: 0, down: false });
+    wait(1);
+    assert.equal(look(1).r, 255);
+  }
+
+  // it can be told to stay, and one that lets go of a value has not taken it over
+  run('setExec', { exec: 12, yields: false });
+  run('go', { exec: 15 });
+  wait(1);
+  assert.ok(on(12));
+  run('setExec', { exec: 12, yields: true });
+  exec(15).cues[0].values[2].g = null;
+  wait(0.1);
+  assert.ok(on(12));
+  exec(15).cues[0].values[2].g = { v: 0 };
+  wait(0.1);
+  assert.equal(on(12), false);
+
+  // a list keeps its place, unless it is told to go
+  run('allOff');
+  wait(2);
+  fill(12, { 1: colour(255, 0, 0) }, { 1: colour(255, 255, 0) });
+  run('setExec', { exec: 12, yields: null });
+  run('go', { exec: 12 });
+  run('go', { exec: 13 });
+  wait(1);
+  assert.ok(on(12));
+  run('setExec', { exec: 12, yields: true });
+  wait(0.1);
+  assert.equal(on(12), false);
+});

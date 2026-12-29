@@ -49,6 +49,9 @@ export const FIRST_KEY = 101;
 export const isKey = (exec) => exec.id >= FIRST_KEY;
 export const MOST_BUTTONS = 4;
 export const buttonsOf = (exec) => exec.buttons ?? (isKey(exec) ? ['toggle'] : EXEC_KINDS[kindOfExec(exec)].buttons);
+// Whether it goes off by itself when others have taken over everything it does. A list of cues doesn't,
+// unless someone says so, because it would lose its place.
+export const yieldsOf = (exec) => exec.yields ?? exec.cues.length === 1;
 export const execName = (exec) => exec.name || { fade: () => fadeName(exec.of), speed: () => 'Effect speed', size: () => 'Effect size' }[exec.kind]?.() || '';
 
 // A speed fader is normal in the middle, a quarter at the bottom and four times at the top.

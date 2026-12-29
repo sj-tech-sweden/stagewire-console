@@ -55,6 +55,8 @@ The app is not signed with a certificate, so Mac and Windows warn the first time
   from 101 on are only a button, in a window of their own.
 - **Swap** starts an executor for as long as its button is held, and takes the light off every fixture that is not
   in it. An executor can be set up to stay lit.
+- An executor with one cue **goes off by itself** when later ones have taken over everything it does. This can be
+  switched off, for example for front light that has to come back after a blinder. A list of cues stays on, unless it is set to go off.
 - A **look** shows what is in it under Edit. Its values can be taken to the stage, changed there and saved again.
 - **The stage** has its own trusses and towers, kept in the show. Fixtures move along with what they hang on.
 
