@@ -144,11 +144,16 @@ export function timecodeCommands({ state, remember }) {
     },
   };
 }
-// A cue or a whole executor went away. Later cues move up one place.
+// A cue or a whole executor went away. moveCues does the ones that are left.
 export function forgetCue(show, exec, cue = null) {
   show.timecode.events = show.timecode.events.filter((e) => e.exec !== exec || (cue !== null && (e.do !== 'cue' || e.cue !== cue)));
-  if (cue !== null) for (const e of show.timecode.events) if (e.exec === exec && e.do === 'cue' && e.cue > cue) e.cue--;
 }
+// The cue at i of this executor is at to(i) now
+export function moveCues(show, exec, to) {
+  for (const e of show.timecode.events) if (e.exec === exec && e.do === 'cue') e.cue = to(e.cue);
+}
+// These give cues other places in the list, which is not the same as going to one
+const REORDER = ['storeCue', 'editCue', 'removeCue', 'undo'];
 
 // ── As a file: one line per event ──
 const COLUMNS = ['time', 'action', 'number', 'value', 'on', 'name'];
@@ -532,7 +537,7 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
       const [a, b] = [was.running[id], is.running[id]];
       const exec = Number(id);
       if (!!a?.flash !== !!b?.flash) found.push({ do: 'flash', exec, down: !!b?.flash, ...(b?.swap ? { swap: true } : {}) });
-      else if (isOn(b) && (!isOn(a) || a.cue !== b.cue || a.start !== b.start)) found.push({ do: 'cue', exec, cue: b.cue, ...(isOn(a) ? {} : levelOf(exec)), ...byFader });
+      else if (isOn(b) && (!isOn(a) || (a.cue !== b.cue && !REORDER.includes(command)) || a.start !== b.start)) found.push({ do: 'cue', exec, cue: b.cue, ...(isOn(a) ? {} : levelOf(exec)), ...byFader });
       else if (isOn(a) && !isOn(b)) found.push({ do: 'off', exec, ...byFader });
     }
     for (const id of new Set([...Object.keys(was.toggles), ...Object.keys(is.toggles)])) {

@@ -66,6 +66,9 @@ controller can choose the layout of a window.
   from 101 on are only a button, in a window of their own.
 - **Swap** starts an executor for as long as its button is held, and takes the light off every fixture that is not
   in it. An executor can be set up to stay lit.
+- **Cues track:** a value stays until a later cue changes it. The arrow at a cue in the list shows what it sets itself and
+  which earlier cue the rest comes from. **Block** stores all of that in the cue, so changes before it stop there. Taking values
+  out, deleting, storing and changing a cue can all leave the cues after it as they are. A cue can get a number in between, such as 1.5.
 - An executor with one cue **goes off by itself** when later ones have taken over everything it does. This can be
   switched off, for example for front light that has to come back after a blinder. A list of cues stays on, unless it is set to go off.
 - An executor has a **priority**. The latest one is on top of the others with the same priority, high ones are over them and low
@@ -76,7 +79,7 @@ controller can choose the layout of a window.
   underneath decides about that kind of value.
 - In **Blind** you set values without the lights, for the next song. What you had set before stays on the lights, and executors keep
   working. Pool buttons only set values then. Store as usual. When you leave, what is left is thrown away or fades to the lights.
-  The pen in a cue list opens a cue in Blind, by itself, to change and save it. A changed preset or look changes the lights if it is in use.
+  **Change it**, under the arrow at a cue, opens the cue in Blind, by itself, to change and save it. A changed preset or look changes the lights if it is in use.
 - The **lock** at the top is for a show that runs. Executors, values, tempo and Blind work, and storing, changing, deleting, the patch and
   opening shows don't, on any screen or device. Tap it to lock, and hold it for a second to unlock. An executor can also be locked by itself.
 - **Highlight** makes the selected fixtures bright and white, without effects on their light. Then go through them one by one to point
@@ -87,6 +90,9 @@ controller can choose the layout of a window.
   order, such as from left to right, from the middle out or random. A group keeps the order it was stored with, and effects follow it.
 - **Spread** a value over the selection: `1 thru 8 at 100 thru 20` in the command line, `at 20 thru 100 thru 20` from the middle, or switch on
   Spread in the selection tools and turn a value. Knobs on a controller do the same then.
+- **Park** (the pin over the stage) holds the selected fixtures as they are now, whole or one kind of value: a work light, a hazer or a
+  broken moving head. Cues, effects, highlight, the master and blackout don't change them until you unpark them. It is kept in the show, also after a
+  new start, and the top of the screen says how many are parked. On the command line: `park`, `park 3 + 4`, `unpark 3` and `unpark all`.
 - A **look** shows what is in it under Edit. Its values can be taken to the stage, changed there and saved again.
 - **The stage** has its own trusses and towers, kept in the show. Fixtures move along with what they hang on.
 

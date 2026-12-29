@@ -15,10 +15,11 @@
         <button type="button" class="key key--small" :disabled="!state.selection.length" @click="run('select', { ids: allIds, mode: 'invert' })">Invert</button>
         <button type="button" class="key key--small" :aria-pressed="tools" aria-label="Selection tools" title="Every other one, order and spreading" @click="tools = !tools"><q-icon name="filter_list" size="18px" /></button>
         <button type="button" class="key key--small key--highlight" :aria-pressed="state.highlight" aria-label="Highlight" title="Highlight the selected fixtures" @click="run('highlight')"><q-icon name="flashlight_on" size="18px" /></button>
+        <button type="button" class="key key--small" :aria-pressed="parked > 0" :aria-label="parked ? `Park, ${parked} parked` : 'Park'" title="Hold fixtures as they are" @click="parkOpen = true"><q-icon name="push_pin" size="18px" /><span v-if="parked">{{ parked }}</span></button>
         <button type="button" class="key key--small" :aria-pressed="sheet" aria-label="Sheet" @click="sheet = !sheet">
           <q-icon name="table_rows" size="18px" /><span class="stage__word">Sheet</span>
         </button>
-        <button type="button" class="key key--small" aria-label="Set up the stage" title="Set up the stage" @click="staging = true"><q-icon name="construction" size="18px" /></button>
+        <button type="button" class="key key--small key--setup" aria-label="Set up the stage" title="Set up the stage" @click="staging = true"><q-icon name="construction" size="18px" /></button>
       </template>
     </header>
     <div v-if="(tools || part || state.fan) && !arranging" class="stage__steps stage__tools" role="group" aria-label="Selection tools">
@@ -58,8 +59,9 @@ import EcEmptyState from '@sj-tech-sweden/ui/vue/EcEmptyState.vue';
 import FixtureSheet from './FixtureSheet.vue';
 import StageView from './StageView.vue';
 import { stepOf } from '../engine/desk.js';
+import { countParked } from '../engine/park.js';
 import { FANS, ORDERS, partOf } from '../engine/selection.js';
-import { arranging, patching, run, staging, state } from '../useConsole.js';
+import { arranging, parkOpen, patching, run, staging, state } from '../useConsole.js';
 
 const props = defineProps({ asSheet: Boolean });
 const sheet = ref(props.asSheet);
@@ -67,6 +69,7 @@ const tools = ref(false);
 const PARTS = [{ name: 'Every other', split: 2, block: false }, { name: 'Every third', split: 3, block: false }, { name: 'Half', split: 2, block: true }];
 const part = computed(() => partOf(state));
 const isPart = (p) => part.value?.split === p.split && part.value.block === p.block;
+const parked = computed(() => countParked(state.show));
 const step = computed(() => stepOf(state));
 const canStep = computed(() => !!step.value || state.selection.length > 1);
 const where = computed(() => {

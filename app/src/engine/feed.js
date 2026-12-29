@@ -8,6 +8,7 @@
 
 import { BUTTONS, buttonsOf, execName, FADES, faderOf, howOf, isKey, kindOfExec, numbersText, stepOf, swatchOf } from './desk.js';
 import { KEYS_ON_PAGE, PAGE_SIZE, pagesOf } from './engine.js';
+import { countParked } from './park.js';
 import { timeText } from './time.js';
 
 export const FEED_VERSION = 1;
@@ -55,7 +56,7 @@ export function deskOf(state, pad, timecode) {
   return {
     state: {
       version: FEED_VERSION, show: show.name, master: Math.round(state.master * 10) / 10, blackout: state.blackout, bpm: state.bpm, speed: state.speed, size: state.size,
-      page: state.page + 1, pages: pagesOf(show), faders: PAGE_SIZE, keys: KEYS_ON_PAGE, locked: state.locked, blind: state.blind, highlight: state.highlight, lowlight: state.lowlight,
+      page: state.page + 1, pages: pagesOf(show), faders: PAGE_SIZE, keys: KEYS_ON_PAGE, locked: state.locked, blind: state.blind, highlight: state.highlight, lowlight: state.lowlight, parked: countParked(show),
       stepping: !!stepOf(state), selected: state.selection.length, selection: numbersText(state.selection), values: Object.keys(state.programmer).length > 0, undo: state.canUndo,
     },
     pad: { screen: false, armed: '', line: '', text: '', bad: false, asks: '', ...pad },

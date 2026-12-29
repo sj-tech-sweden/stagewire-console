@@ -29,6 +29,9 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: page is wider than the screen`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), `${name}: page is higher than the screen`);
 
+    const cutOff = () => page.locator('.stage .panel__head').evaluate((e) => e.scrollWidth > e.clientWidth);
+    assert.equal(await cutOff(), false, `${name}: keys over the stage are cut off`);
+
     // a group, a colour, a value
     await part('Groups');
     await press(page.locator('.groups .cell', { hasText: 'Spots odd' }));
@@ -100,6 +103,7 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.notEqual(await mark(1).locator('.mark__level').textContent(), '35');
     // a cue is changed there too
     await press(page.locator('.exec').nth(1).locator('.exec__head'));
+    await press(page.getByRole('button', { name: 'What is in cue 2' }));
     await press(page.getByRole('button', { name: 'Change what is in cue 2' }));
     await page.waitForTimeout(500);
     await shot('4-blind-cue');
@@ -203,6 +207,30 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await press(clear);
     await press(clear);
 
+    // park: it stays on in a blackout, and everything says so
+    await page.locator('#command-line').fill('1 + 2 at 60');
+    await page.locator('#command-line').press('Enter');
+    await press(page.getByRole('button', { name: 'Park', exact: true }));
+    await press(page.getByRole('button', { name: 'Everything', exact: true }));
+    assert.equal(await page.locator('.park__list li').count(), 2);
+    await shot('4-park');
+    await press(page.locator('.q-dialog').getByRole('button', { name: 'Close' }));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+    await press(page.getByRole('button', { name: 'Blackout', exact: false }));
+    await page.waitForTimeout(120);
+    assert.equal(await page.locator('.mark__parked').count(), 2);
+    assert.equal(await mark(1).locator('.mark__level').textContent(), '60');
+    assert.match(await page.locator('.exec--master .exec__cue').textContent(), /2 stay on/);
+    await shot('4-parked');
+    await press(page.getByRole('button', { name: /^Blackout/ }));
+    await press(page.getByRole('button', { name: 'Park, 2 parked' }));
+    await press(page.getByRole('button', { name: 'Unpark all' }));
+    assert.equal(await page.locator('.park__list').count(), 0);
+    await press(page.locator('.q-dialog').getByRole('button', { name: 'Close' }));
+    await page.locator('.q-dialog').waitFor({ state: 'detached' });
+    await press(clear);
+    await press(clear);
+
     // command line, number keys, cue list, undo
     await page.locator('#command-line').fill('1 thru 4 at 35');
     await page.locator('#command-line').press('Enter');
@@ -226,6 +254,24 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     assert.equal(await page.locator('.cues li').count(), 4);
     await page.waitForTimeout(400);
     await shot('6-cues');
+    // what a cue sets itself, and what comes from the ones before it
+    await press(page.getByRole('button', { name: 'What is in cue 3' }));
+    const cue = page.locator('.cue');
+    assert.match(await cue.innerText(), /Set in this cue[\s\S]*Comes from cue 1, Fan, cyan/);
+    await page.waitForTimeout(200);
+    await shot('6-cue-details');
+    await press(cue.getByRole('button', { name: /^Block/ }));
+    assert.match(await cue.innerText(), /Nothing comes from the cues before it/);
+    await press(cue.getByRole('button', { name: /^Take out what is the same/ }));
+    assert.match(await cue.innerText(), /Comes from cue 1/);
+    await cue.getByLabel('Number').fill('1,5');
+    await cue.getByLabel('Number').press('Enter');
+    assert.deepEqual(await page.locator('.cues__no').allInnerTexts(), ['1', '1.5', '2', '4']);
+    await press(cue.getByRole('button', { name: 'Delete cue 1.5' }));
+    await page.getByText('The cues after it stay as they are').waitFor();
+    await press(page.locator('.q-dialog').last().getByRole('button', { name: 'Delete', exact: true }));
+    await page.waitForFunction(() => document.querySelectorAll('.cues > li').length === 3);
+    await page.waitForTimeout(400);
     await press(page.getByRole('button', { name: 'Close' }));
     await page.waitForTimeout(400);
     await press(page.getByRole('button', { name: 'Sheet' }));
@@ -288,6 +334,7 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
         await shot(`9-${label.toLowerCase()}`);
         const cut = await page.$$eval('.window', (all) => all.filter((w) => w.offsetWidth < 60 || w.offsetHeight < 40).length);
         assert.equal(cut, 0, `${name} ${label}: a window is too small`);
+        if (label === 'Pools') assert.equal(await cutOff(), false, `${name} ${label}: keys over the stage are cut off`);
       }
       // make a copy, change it, and get it back after a restart
       await layout('Playback').click();
@@ -512,7 +559,10 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await closed();
     if (!small) await page.locator('.layouts__list button', { hasText: 'Busk' }).click();
     // the trusses
-    await press(page.getByRole('button', { name: 'Set up the stage' }));
+    if (name === 'phone') {
+      await press(page.getByRole('button', { name: 'More', exact: true }));
+      await press(page.locator('.q-menu .q-item', { hasText: 'Stage and trusses' }));
+    } else await press(page.getByRole('button', { name: 'Set up the stage' }));
     await page.waitForTimeout(300);
     const trusses = page.locator('.stage-view [data-truss]');
     assert.equal(await trusses.count(), 4);

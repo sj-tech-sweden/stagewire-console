@@ -14,6 +14,8 @@
   mixes by itself and uses QLC+ for the outputs only. One exception, chosen per executor: `brightest`, for its dimmers.
 - **Entries are links.** Cues, looks and the programmer hold `{ p }`, a link to a preset, so a changed preset
   changes them all. Effects also keep the place of the fixture in the row, in pixels too (`placesOf`).
+- **Tracking** (`app/src/engine/tracking.js`): a change to a cue that must leave the later ones alone goes through `keepAfter`. When
+  cues take other places in a list, `moved` in `engine.js` lets what plays, the timeline and undo follow.
 - **Times** are seconds, or `{ beats }` that follow the tempo (`app/src/engine/time.js`).
 - **Channels with ranges** (`app/src/engine/channels.js`): colour wheel, prism, focus and everything without a role have
   `{ rest, ranges }` as their `how`. `about(channels)` says which channel each value of the console turns. Values that are
@@ -50,6 +52,7 @@
   the last one. In blind `state.programmer` is what is being made and `state.aside` what stays on the lights.
 - **The selection is a row** (`app/src/engine/selection.js`): its order is what `order`, `spread`, `nudge` with `fan`, effects and groups go by.
   A sort there never leaves two equal, and a random order gets its `seed` from the screen, so every engine comes to the same one.
+- **Park** (`app/src/engine/park.js`) is `show.parked`, put on at the end of `output()`. `base` doesn't have it, so what is set or stored never does.
 - **The lock** (`app/src/engine/lock.js`) refuses every command that is not on its list. A new command that plays or sets values goes there.
 - **MIDI** lives in the engine only (`app/src/engine/midi.js`). It runs commands and reads the state, so the show
   never knows about a controller. A new device with its own quirks goes in `KNOWN` in `controls.js`.
