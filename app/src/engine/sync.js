@@ -28,6 +28,10 @@ function sumOf(text) {
   return sum >>> 0;
 }
 
+// Something of it that StageWire's 3D view can show
+const LIT = ['dim', 'r', 'g', 'b', 'w', 'a', 'lime', 'uv', 'c', 'm', 'y', 'wheel'];
+const isLit = (type) => !!type && type.channels.some(([, role]) => LIT.includes(role));
+
 // How a fixture is here, to see later whether it was changed. The library learns more about a type by
 // itself, so what its channels do only counts for a type that somebody made.
 export function fixtureMine(show, f) {
@@ -48,7 +52,8 @@ function agrees(show, kind, one, from, field) {
   if (field === 'address') return addressOf(one) === addressOf(from);
   if (field === 'type') {
     const type = typeIn(show, one);
-    return !!type && plain(type.maker + type.model) === plain(from.type.maker + from.type.model) && plain(type.mode) === plain(from.type.mode) && type.channels.length === from.type.channels.length;
+    // what StageWire doesn't know about a channel is no difference
+    return !!type && type.channels.every(([, role], i) => !from.type.channels[i]?.[1] || from.type.channels[i][1] === role) && plain(type.maker + type.model) === plain(from.type.maker + from.type.model) && plain(type.mode) === plain(from.type.mode) && type.channels.length === from.type.channels.length;
   }
   if (kind === 'trusses') return near([one.x, one.y, one.z, one.length], [from.x, from.y, from.z, from.length]);
   const truss = show.stage.trusses.find((t) => t.name === one.place)?.sw?.id;
@@ -74,6 +79,7 @@ const changedHere = (show, kind, one) => (one.sw.mine ? changedIn(mineOf(show, k
 // What is different. Nothing is changed.
 //   add, change { id, from, what }   comes from StageWire
 //   send { add: ids, change { id, sw, from, what }, gone { sw, from } }   goes there
+//   send.layout { id, sw, from }   StageWire doesn't know what the channels of its type do, and here it is known
 //   ask { key, kind, id, sw, from, field }   changed in both places. `field` 'gone' was deleted there
 //                                  and 'deleted' was deleted here, while the other place still has it
 //   same { id, from, what }        changed in both places to the same
@@ -87,7 +93,7 @@ export function planRig(show, rig) {
     const there = new Set(theirs.map((f) => f.sw));
     const linked = new Map(list.filter((f) => f.sw).map((f) => [f.sw.id, f]));
     const deleted = new Map((show.stagewire?.id === rig.job.id ? show.stagewire.gone ?? [] : []).filter((g) => g.kind === kind).map((g) => [g.id, g]));
-    const out = { add: [], change: [], extra: [], send: { add: [], change: [], gone: [] }, ask: [], same: [], local: [] };
+    const out = { add: [], change: [], extra: [], send: { add: [], change: [], gone: [], layout: [] }, ask: [], same: [], local: [] };
     const kept = new Set();
     // `there` is in the key, so an answer is only good for what was asked
     const ask = (one) => out.ask.push({ key: `${kind}:${one.sw}:${one.field}:${sumOf(JSON.stringify(one.from ? wasOf(kind, one.from) : ''))}`, kind, ...one });
@@ -102,13 +108,17 @@ export function planRig(show, rig) {
       if (mine) {
         kept.add(mine.id);
         const here = changedHere(show, kind, mine);
-        const news = changedIn(wasOf(kind, f), mine.sw.was);
+        const all = changedIn(wasOf(kind, f), mine.sw.was);
+        // The layout of its type was taken away there. What the channels do is known here, so nothing is lost
+        const emptied = f.bare && all.includes('type') && agrees(show, kind, mine, f, 'type');
+        const news = all.filter((field) => field !== 'type' || !emptied);
         const twice = news.filter((field) => here.includes(field));
-        const same = twice.filter((field) => agrees(show, kind, mine, f, field));
+        const same = [...twice.filter((field) => agrees(show, kind, mine, f, field)), ...(emptied && !here.includes('type') ? ['type'] : [])];
         const take = news.filter((field) => !here.includes(field));
         const send = here.filter((field) => !news.includes(field));
         if (take.length) out.change.push({ id: mine.id, from: f, what: take });
         if (send.length) out.send.change.push({ id: mine.id, sw: f.sw, from: f, what: send });
+        if (f.bare && !here.includes('type') && !news.includes('type') && isLit(typeIn(show, mine))) out.send.layout.push({ id: mine.id, sw: f.sw, from: f });
         if (same.length) out.same.push({ id: mine.id, from: f, what: same });
         for (const field of twice) if (!same.includes(field)) ask({ id: mine.id, sw: f.sw, from: f, field });
         continue;
@@ -137,7 +147,7 @@ const some = (lists) => lists.some((list) => list.length);
 // Nothing to take from StageWire, and nothing to ask
 export const isEmpty = (plan) => !both(plan).some((p) => some([p.add, p.change, p.ask]));
 // Something that StageWire has was changed here
-export const hasChanges = (plan) => both(plan).some((p) => some([p.send.change, p.send.gone]));
+export const hasChanges = (plan) => both(plan).some((p) => some([p.send.change, p.send.gone, p.send.layout]));
 export const questions = (plan) => [...plan.trusses.ask, ...plan.ask];
 
 // What to do about it. `answers` has 'here' or 'there' for the key of every question, `send` says whether
@@ -157,6 +167,7 @@ export function settle(show, plan, { answers = {}, send = true, others = 'keep',
   if (send) {
     for (const [kind, part] of [['trusses', plan.trusses], ['fixtures', plan]]) {
       for (const one of part.send.change) add(kind, one);
+      for (const one of part.send.layout) add(kind, { ...one, what: ['type'] });
       push.gone[kind].push(...part.send.gone);
     }
   }

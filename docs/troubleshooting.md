@@ -71,6 +71,7 @@ Shows that made place for another one are in the folder `earlier` there.
 | It does not connect | The address should be the one you use in the browser. Update StageWire if it is an old version |
 | My changes are not sent | Your account has to be a manager or an admin, and StageWire a version that can take them |
 | The 3D view stays dark | Turn on **Live light** there. Your account has to be a manager or an admin |
+| The 3D view says that a fixture has no 3D layout | Open **⋮ → StageWire** in the console and press **Send to StageWire** or **Sync** |
 | A fixture has no channels | Choose its type in the patch |
 
 ## Report a problem

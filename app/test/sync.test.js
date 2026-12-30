@@ -275,3 +275,42 @@ test('another job is another rig', () => {
   s.raw = { ...job(), job: { ...job().job, id: 'job2' }, graph: { devices: [] } };
   assert.deepEqual([s.asks(), s.plan().send.add], [[], [1, 2, 3]], 'nothing was deleted in this one');
 });
+
+test('StageWire gets what the channels do when it does not know, and keeps a layout that it has', () => {
+  const s = setup();
+  // Somebody chose the type in StageWire, and nobody said there what its channels do
+  const type = s.show().types.find((t) => t.id === s.get('Par 1').type);
+  s.raw.types[0].modes[0].visual = null;
+  const ours = [{ maker: 'Acme', model: 'My par', types: [{ ...type, own: true }] }];
+  assert.ok(rigFrom(s.raw, ours).fixtures.every((f) => f.bare));
+  const rig = rigFrom(s.raw, ours);
+  const plan = planRig(s.show(), rig);
+  assert.deepEqual(plan.send.layout.map((c) => c.id), s.show().fixtures.filter((f) => f.sw).map((f) => f.id));
+  assert.ok(hasChanges(plan) && isEmpty(plan), 'a layout that is gone there is no reason to forget it here');
+  assert.ok(isNothing(settle(s.show(), plan, { send: false }).push), 'only when it may be sent');
+
+  const { push, take } = settle(s.show(), plan, {});
+  const changes = changesFor(s.show(), s.raw, push);
+  assert.deepEqual(changes.fixtures.map((f) => [Object.keys(f), f.type.mode_id, f.type.own])[0], [['id', 'revision', 'type'], 'par4', false]);
+  const sent = sentOf(s.show(), push);
+  s.raw.types[0].modes[0].visual = changes.fixtures[0].type.visual;
+  const now = rigFrom(s.raw, ours);
+  s.run('takeRig', { rig: now, ...take, sent });
+  const after = planRig(s.show(), now);
+  assert.ok(isEmpty(after) && !hasChanges(after), 'settled');
+
+  // One without anything to show has nothing to send
+  s.raw.types[0].modes[0].visual = null;
+  s.run('typesSave', { types: s.show().types.map((t) => ({ ...t, channels: t.channels.map(([name]) => [name, '']) })) });
+  assert.deepEqual(planRig(s.show(), rigFrom(s.raw)).send.layout, []);
+});
+
+test('other channels in both places are a question, also under the same name', () => {
+  const s = setup();
+  const type = s.show().types.find((t) => t.id === s.get('Par 1').type);
+  s.run('typesSave', { types: [{ ...type, channels: [['Dimmer', 'dim'], ['White', 'w'], ['Green', 'g'], ['Blue', 'b']] }] });
+  s.raw.types[0].modes[0].visual = layout('dimmer', 'blue', 'green', 'red');
+  assert.deepEqual(s.asks(), [1, 2, 3, 4].map((id) => [id, 'type']));
+  s.sync({ answer: 'here' });
+  assert.deepEqual([s.changes.fixtures[0].type.own, s.changes.fixtures[0].type.mode_id], [true, 'par4']);
+});

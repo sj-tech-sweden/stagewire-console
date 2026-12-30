@@ -33,9 +33,11 @@ export const libraryModes = (row) => {
 // How the library has a type that somebody changed: the mode with the same name, or else the only one with as
 // many channels. Null when it has none, as for a fixture that somebody made.
 const tidy = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+let places; // where each fixture is in the library
 export function libraryType({ maker, model, mode, channels }) {
-  const row = rows.findIndex((r) => tidy(r[0]) === tidy(maker) && tidy(r[1]) === tidy(model));
-  if (row < 0) return null;
+  places ??= new Map(rows.map((r, i) => [`${tidy(r[0])}|${tidy(r[1])}`, i]));
+  const row = places.get(`${tidy(maker)}|${tidy(model)}`);
+  if (row === undefined) return null;
   const modes = libraryModes(row);
   const alike = modes.filter((m) => m.channels.length === channels.length);
   return modes.find((m) => tidy(m.mode) === tidy(mode)) ?? (alike.length === 1 ? alike[0] : null);

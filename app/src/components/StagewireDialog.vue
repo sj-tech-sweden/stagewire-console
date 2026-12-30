@@ -94,8 +94,9 @@
 import { computed, reactive, ref, watch } from 'vue';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
 import EcSelect from '@sj-tech-sweden/ui/vue/EcSelect.vue';
-import { addressText, typeName } from '../engine/patch.js';
+import { addressText, typeIn, typeName } from '../engine/patch.js';
 import { askStagewire, hosted, link, stagewire } from '../link.js';
+import { sameName } from '../stagewire.js';
 import { asking, askJobs, askRig, asks, blank, connected, first, job, jobs, plan, rig, searched, searching, sync, trouble } from '../useStagewire.js';
 import { confirmDelete, run, say, stagewireOpen, state } from '../useConsole.js';
 
@@ -144,7 +145,12 @@ const fixtureOf = (id) => state.show.fixtures.find((f) => f.id === id);
 const changedHere = computed(() => {
   if (first.value) return [];
   const { send: mine, trusses: { send: hung } } = plan.value;
-  const out = fieldLines(mine.change);
+  const types = (list) => [...new Set(list.map(({ id }) => typeName(typeIn(state.show, fixtureOf(id)))))];
+  // The same type with other channels takes the place of a layout that StageWire has, so that is said
+  const over = mine.change.filter((c) => c.what.includes('type') && !c.from.bare && sameName(c.from.type, typeIn(state.show, fixtureOf(c.id))));
+  const out = fieldLines(mine.change.map((c) => (over.includes(c) ? { ...c, what: c.what.filter((field) => field !== 'type') } : c)));
+  if (over.length) out.push(`The channels of ${names(types(over))}. They replace the 3D layout in StageWire`);
+  if (mine.layout.length) out.push(`What the channels do, for StageWire’s 3D view: ${names(types(mine.layout))}`);
   if (mine.gone.length) out.push(`Deleted: ${names(mine.gone.map((g) => g.from.name))}`);
   if (hung.change.length) out.push(`${some(hung.change.length, 'changed truss')}: ${names(hung.change.map((c) => trussOf(c.id).name))}`);
   if (hung.gone.length) out.push(`Deleted ${hung.gone.length === 1 ? 'truss' : 'trusses'}: ${names(hung.gone.map((g) => g.from.name))}`);
@@ -169,6 +175,7 @@ const questionsOf = computed(() => asks.value.map((q) => {
   if (q.field === 'gone') return { key: q.key, title: `${called} was deleted in StageWire`, options: pair(canSend.value ? 'Keep it, and put it back in StageWire' : 'Keep it here', 'Delete it here too') };
   if (q.field === 'deleted') return { key: q.key, title: `${called} was deleted here, and changed in StageWire`, options: pair(canSend.value ? 'Delete it in StageWire too' : 'Leave it out here', 'Bring it back') };
   const [here, there] = VALUES[q.field];
+  if (q.field === 'type' && here(one) === there(q.from)) return { key: q.key, title: `${called}: what its channels do`, options: pair('The way it is here', 'The way it is in StageWire') };
   return { key: q.key, title: `${called}: ${NAMES[q.field]}`, options: pair(`Here: ${here(one)}`, `StageWire: ${there(q.from)}`) };
 }));
 

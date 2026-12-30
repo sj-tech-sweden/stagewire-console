@@ -84,7 +84,8 @@ function typeOf(attributes, types, theirs, ours) {
   const own = { maker, model, mode: called, channels, pixels, ...(cells ? { cells } : {}), ...(pan || tilt || (from && to) ? { range: [pan ?? 0, tilt ?? 0, to && from ? Math.min(from, to) : 0, to && from ? Math.max(from, to) : 0] } : {}) };
   // The layout is part of it, so a layout that is filled in later in StageWire comes here too. What is in
   // My fixtures is not, or deleting something there would look like a change in StageWire.
-  return { type: found ?? own, key: [maker, model, called, size, shared ? JSON.stringify([shared.channels.map((c) => c.slice(1)), shared.grid ?? 0, shared.cells ?? 0]) : listed ? '' : channels.map(([, role, how]) => (how ? `${role} ${JSON.stringify(how)}` : role)).join()].join('|') };
+  const bare = !channels.some(([, role]) => role); // StageWire doesn't know what its channels do
+  return { bare, type: found ?? own, key: [maker, model, called, size, shared ? JSON.stringify([shared.channels.map((c) => c.slice(1)), shared.grid ?? 0, shared.cells ?? 0]) : listed ? '' : channels.map(([, role, how]) => (how ? `${role} ${JSON.stringify(how)}` : role)).join()].join('|') };
 }
 
 // The stage of the job, and the way from StageWire's centimetres to our metres
@@ -138,8 +139,9 @@ export function rigFrom({ job, graph, types, own = [] }, ours = []) {
   const fixtures = devices.map((d) => {
     const a = d.attributes;
     const hook = hooks.get(a.rigging_point_id);
-    const { type, key } = typeOf(a, types, theirs, ours);
+    const { type, key, bare } = typeOf(a, types, theirs, ours);
     const fixture = { sw: a.fixture_id, name: (d.name || type.model).trim(), universe: number(a.universe) || 1, address: number(a.dmx_address), type, key, place: (a.location ?? '').trim() };
+    if (bare) fixture.bare = true;
     if (hook?.sw) fixture.on = hook.sw;
     if (number(d.canvas_x_cm) !== null && number(d.canvas_y_cm) !== null) {
       const [mx, my] = middleOf(d);
@@ -207,9 +209,9 @@ function visualOf(type) {
 // StageWire sent it. New ones get a key: the answer says which id they became. Only what was changed
 // goes along, because the rest may be more exact there than it is here.
 const keyOf = (kind, id) => `${kind}${id}`;
-// The type kept its name and still counts as changed, so its channels were: reset to the library. Then they
-// replace the layout that StageWire has, as those of a type of our own do.
-const sameName = (a, b) => !!a && plain(a.maker + a.model) === plain(b.maker + b.model) && plain(modeName(a)) === plain(modeName(b)) && a.channels.length === b.channels.length;
+// The type kept its name and still counts as changed, so its channels were changed, or reset to the library.
+// Only then they replace a layout that StageWire has.
+export const sameName = (a, b) => !!a && plain(a.maker + a.model) === plain(b.maker + b.model) && plain(modeName(a)) === plain(modeName(b)) && a.channels.length === b.channels.length;
 
 export function changesFor(show, raw, push) {
   const { back, floor } = measuresOf(raw.job);
@@ -219,7 +221,7 @@ export function changesFor(show, raw, push) {
   const trusses = push.trusses.map((one) => {
     const t = show.stage.trusses.find((x) => x.id === one.id);
     const out = row('truss', one);
-    if (one.what.includes('name')) out.name = t.name;
+    if (one.what.includes('name')) out.name = t.name.slice(0, 255);
     if (one.what.includes('spot')) {
       const { from } = one;
       const drawn = nodes.get(one.sw)?.attributes.plot_shape?.points?.map(([x, y]) => [Number(x), Number(y)]) ?? [];
@@ -243,9 +245,9 @@ export function changesFor(show, raw, push) {
     const f = show.fixtures.find((x) => x.id === one.id);
     const type = typeIn(show, f);
     const out = row('fixture', one);
-    if (one.what.includes('name')) out.name = f.name;
+    if (one.what.includes('name')) out.name = (f.name.trim() || type?.model || 'Fixture').slice(0, 255);
     if (one.what.includes('address')) Object.assign(out, { universe: f.universe, dmx_address: f.address || null });
-    if (one.what.includes('type') && type) out.type = { manufacturer: type.maker, name: type.model, mode: modeName(type), footprint: type.channels.length, visual: visualOf(type), own: !!type.own || sameName(one.from?.type, type) };
+    if (one.what.includes('type') && type) out.type = { manufacturer: type.maker.slice(0, 255), name: type.model.slice(0, 255), mode: modeName(type).slice(0, 128), footprint: type.channels.length, visual: visualOf(type), own: !one.from?.bare && sameName(one.from?.type, type), ...modeOf(nodes.get(one.sw), type, one.from) };
     if (one.what.includes('spot')) {
       const node = nodes.get(one.sw);
       const truss = show.stage.trusses.find((t) => t.name === f.place);
@@ -260,6 +262,12 @@ export function changesFor(show, raw, push) {
     }
     return out;
   });
+  // The type is still the same one, so its layout goes to the mode that the fixture has, whatever that is called there
+  function modeOf(node, type, from) {
+    const { fixture_type_id: id, fixture_mode_id: mode } = node?.attributes ?? {};
+    const known = sameName(from?.type, type) && raw.types.find((t) => t.id === id)?.modes.find((m) => m.id === mode);
+    return known ? { mode_id: known.id } : {};
+  }
   const gone = (list) => list.map(({ sw }) => ({ id: sw, revision: nodes.get(sw).revision }));
   return { trusses, fixtures, gone_trusses: gone(push.gone.trusses), gone_fixtures: gone(push.gone.fixtures) };
 }

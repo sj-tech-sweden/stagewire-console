@@ -42,9 +42,18 @@ surprises you during a show.
 - **Not in StageWire yet** means that you changed something here.
 
 Tap it, or choose **⋮ → StageWire**. The window shows what is new in both places. Press **Sync**, and both are the same.
+The button says **Send to StageWire** or **Take the changes** when there is only something new on one side.
 
 Names, addresses, types with their mode, places and trusses go both ways, and so do new and deleted fixtures. Fixture numbers, groups,
 looks and cues are only in the console and stay as they are.
+
+### What the channels do
+
+StageWire's 3D view can only show a fixture when it knows which channel is the dimmer, red, pan and so on. The console knows that, so
+**Sync** sends it for every type that has no 3D layout in the job yet. Before you press it, the window names those types.
+
+A layout that is in StageWire already stays, unless you changed the channels of that type in the console or
+[reset it](fixture-types.md#back-to-the-library). The window then says that it replaces the one in StageWire.
 
 ### When both changed the same
 
