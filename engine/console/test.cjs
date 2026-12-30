@@ -971,8 +971,16 @@ const choose = async (page, field, option) => {
   await crash();
   levels.sacn = {};
   await start();
-  await until(() => Object.keys(levels.sacn), ['1']);
-  console.log('PASS  sACN goes to everyone by multicast');
+  // GitHub's Macs let no program do this ("No route to host"), so there it can't be tried
+  const cannot = await new Promise((done) => {
+    const any = dgram.createSocket('udp4');
+    any.bind(0, itsOwn, () => { any.setMulticastInterface(itsOwn); any.send('x', 5568, '239.255.0.1', (e) => { any.close(); done(e); }); });
+  });
+  if (cannot) console.log(`NOT TRIED  sACN by multicast, because this computer refuses it to every program: ${cannot.message}`);
+  else {
+    await until(() => Object.keys(levels.sacn), ['1']);
+    console.log('PASS  sACN goes to everyone by multicast');
+  }
   fs.writeFileSync(lightsFile, JSON.stringify({ protocol: 'sacn', network: '192.0.2.10', networkName: 'Gone', target: '127.0.0.1' }));
   await crash();
   await start();
