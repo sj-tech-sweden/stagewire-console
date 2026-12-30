@@ -1,6 +1,6 @@
 <template>
   <button
-    type="button" class="cell" :class="{ 'is-on': on, 'is-running': running }" :aria-pressed="on || running"
+    type="button" class="cell" :class="{ 'cell--hold': hold, 'is-on': on, 'is-running': running }" :aria-pressed="on || running"
     @click="hold || emit('tap')" @pointerdown="press" @pointerup="release" @pointercancel="release" @contextmenu="hold && $event.preventDefault()"
     @keydown.space="hold && !$event.repeat && emit('hold', true)" @keyup.space="hold && emit('hold', false)"
   >
@@ -40,16 +40,15 @@ const props = defineProps({
 });
 const emit = defineEmits(['tap', 'hold', 'edit', 'remove']);
 
-let down = false;
+const down = new Set(); // the fingers on it. The last one lets go
 function press(event) {
   if (!props.hold || event.button) return;
   event.currentTarget.setPointerCapture(event.pointerId);
-  down = true;
-  emit('hold', true);
+  down.add(event.pointerId);
+  if (down.size === 1) emit('hold', true);
 }
-function release() {
-  if (down) emit('hold', false);
-  down = false;
+function release({ pointerId }) {
+  if (down.delete(pointerId) && !down.size) emit('hold', false);
 }
-onBeforeUnmount(release); // the page was turned meanwhile
+onBeforeUnmount(() => { if (down.size) emit('hold', false); }); // the page was turned meanwhile
 </script>

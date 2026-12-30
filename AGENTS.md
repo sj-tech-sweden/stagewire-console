@@ -60,6 +60,8 @@
   A sort there never leaves two equal, and a random order gets its `seed` from the screen, so every engine comes to the same one.
 - **When the rules fail** in a frame, `frame()` in `host.js` gives null and the lights stay as they are. A saved show that can't be read makes place for
   `show.before.json`, the one of the last good start. `canPlay` in `show.js` tries a file before it is opened, on an engine of its own.
+- **Several fingers:** a browser gives no click while another finger is down. `app/src/touch.js` makes them, so `@click` works everywhere. What follows a
+  finger remembers its `pointerId`, and leaves the other ones alone. What is held down has `touch-action: none`, or a scroll lets go of it.
 - **After an accident** what played goes on (`playing.js`, `playing.json`). A new part of the state that plays or is chosen comes along by itself; what is
   only true while a key is held down has to be let go of in `goOn`. Shows that made place for another one are in `earlier/` (`earlier.js`).
 - **Undo:** a command that calls `remember()` needs a name in `app/src/engine/history.js`. Turning a knob goes through `rememberTurn`, which makes one step for as long as the hand goes on. Screens know only the names; the steps are in the engine.
@@ -71,5 +73,5 @@
 - **Commit messages** start with `feat:`, `fix:`, `docs:`, `ci:` and so on. release-please makes the version and the
   changelog from them, so they say what a person using the console notices.
 - **The guides** for users are in `docs/`. A change that a user sees goes in its guide too, and `node docs/make-screenshots.cjs` retakes the pictures.
-- After a change in `app/`: `npm test`, `npm run build`, then `node test/screen.cjs`.
+- After a change in `app/`: `npm test`, `npm run build`, then `node test/screen.cjs` and `node test/touch.cjs`.
 - After a change in `engine/`: `python3 engine/test.py`, and `engine/console/test.cjs` for the program.

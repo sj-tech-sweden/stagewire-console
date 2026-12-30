@@ -92,16 +92,18 @@ const tapHead = (x) => only.value || tapExec(state.show.executors.find((e) => e.
 
 // Buttons that work for as long as they are pressed
 const held = new Map(); // which finger holds what
+const isHeld = ({ exec, button }) => [...held.values()].some((one) => one.exec === exec && one.button === button);
 function hold(event, exec, button) {
   if (event.button) return;
   event.currentTarget.setPointerCapture(event.pointerId);
+  const more = isHeld({ exec, button });
   held.set(event.pointerId, { exec, button });
-  run('press', { exec, button });
+  if (!more) run('press', { exec, button });
 }
 function letGo({ pointerId }) {
   const what = held.get(pointerId);
   held.delete(pointerId);
-  if (what) run('press', { ...what, down: false });
+  if (what && !isHeld(what)) run('press', { ...what, down: false });
 }
 // Heard by the whole window, because the button is gone when somebody turns the page meanwhile
 const ENDS = ['pointerup', 'pointercancel'];

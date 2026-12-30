@@ -1,7 +1,7 @@
 <template>
   <svg
     ref="svg" class="stage-view" :class="{ 'is-arranging': arranging }" :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Fixtures on the stage, seen from the audience"
-    @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="picking = moving = box = null"
+    @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="stop"
   >
     <defs>
       <linearGradient v-for="b in beams" :id="`${uid}-${b.id}`" :key="b.id" gradientUnits="userSpaceOnUse" :x1="b.x" :y1="b.y" :x2="b.x2" :y2="b.y2">
@@ -214,9 +214,15 @@ const caught = computed(() => {
   const [right, down_] = [x2 < x ? -1 : 1, y2 < y ? -1 : 1];
   return marks.value.filter((f) => inside(f.x, x, x2) && inside(f.y, y, y2)).sort((a, b) => (a.x - b.x) * right || (a.y - b.y) * down_ || a.id - b.id).map((f) => f.id);
 });
-function up() {
+let finger = null; // the one that draws, drags or picks
+function stop({ pointerId }) {
+  if (finger !== pointerId) return false;
+  finger = picking.value = moving.value = box.value = null;
+  return true;
+}
+function up(event) {
   const ids = caught.value;
-  picking.value = moving.value = box.value = null;
+  if (!stop(event)) return;
   if (ids.length) run('select', { ids });
 }
 // Where the pointer is on the picture
@@ -228,6 +234,12 @@ function place(event) {
 function down(event) {
   if (event.button) return;
   const id = under(event);
+  if (finger !== null) { // another finger, which can still tap a fixture
+    event.preventDefault();
+    if (id && !arranging.value) run('select', { ids: [id], mode: pickedIds.value.has(id) ? 'remove' : 'add' });
+    return;
+  }
+  if (id || !arranging.value || event.target.closest?.('[data-truss]')) finger = event.pointerId;
   const truss = arranging.value && !id && stage.value.trusses.find((t) => t.id === Number(event.target.closest?.('[data-truss]')?.dataset.truss));
   if (truss) {
     event.preventDefault();
@@ -256,6 +268,7 @@ function down(event) {
   run('select', { ids: [id], mode: picking.value.mode });
 }
 function move(event) {
+  if (event.pointerId !== finger) return;
   if (box.value) {
     const [x2, y2] = place(event);
     Object.assign(box.value, { x2, y2 });

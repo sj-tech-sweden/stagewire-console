@@ -5,7 +5,7 @@
       <div
         v-else class="encoder" :class="[{ 'is-off': e.off, 'is-held': e.held, 'has-ranges': e.ranges?.length, 'is-fanned': e.fans }, `encoder--${e.id}`]"
         role="slider" :tabindex="e.off ? -1 : 0" :aria-label="e.fans ? `${e.name}, spread` : e.name" :aria-valuetext="e.text" :aria-valuenow="Math.round(e.share)" aria-valuemin="0" aria-valuemax="100" :aria-disabled="e.off"
-        @pointerdown="grab($event, e)" @pointermove="drag($event)" @pointerup="grip = null" @pointercancel="grip = null"
+        @pointerdown="grab($event, e)" @pointermove="drag($event)" @pointerup="grips.delete($event.pointerId)" @pointercancel="grips.delete($event.pointerId)"
         @wheel.prevent="turn(e, -Math.sign($event.deltaY))" @keydown="keyed($event, e)"
         @dblclick="letGo(e)" :title="e.held && e.attr ? 'Tap twice to let go of it' : null"
       >
@@ -30,7 +30,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { AUTO, channelOf, isTouchy, middleOf, onlyChosen, rangeOf, rangesOf, wheelAt } from '../engine/channels.js';
 import { attrName, FADES } from '../engine/desk.js';
 import { FX } from '../engine/effects.js';
@@ -114,15 +114,15 @@ function choose(e, r) {
 
 const turn = (e, steps) => { if (!e.off && !e.still && steps) e.step(steps); };
 
-// Drag sideways or upwards. A full sweep of the range is about 240 pixels.
-const grip = ref(null);
+// Drag sideways or upwards. A full sweep of the range is about 240 pixels. Every finger has its own encoder.
+const grips = new Map();
 function grab(event, e) {
-  if (e.off || event.button) return;
+  if (e.off || event.button || [...grips.values()].some((g) => g.id === e.id)) return;
   event.currentTarget.setPointerCapture(event.pointerId);
-  grip.value = { id: e.id, x: event.clientX, y: event.clientY, rest: 0 };
+  grips.set(event.pointerId, { id: e.id, x: event.clientX, y: event.clientY, rest: 0 });
 }
 function drag(event) {
-  const g = grip.value;
+  const g = grips.get(event.pointerId);
   const e = g && encoders.value.find((item) => item.id === g.id);
   if (!e) return;
   g.rest += ((event.clientX - g.x - (event.clientY - g.y)) * e.sweep) / 240;

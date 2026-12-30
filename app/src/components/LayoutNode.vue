@@ -5,13 +5,13 @@
       <div
         v-if="i < node.children.length - 1" class="split__line" :class="{ 'is-open': editing }" role="separator" :tabindex="editing ? 0 : -1"
         :aria-orientation="node.dir === 'row' ? 'vertical' : 'horizontal'" aria-label="Move this line" :aria-valuenow="Math.round(child.size)"
-        @pointerdown="grab($event, i)" @pointermove="drag" @pointerup="grip = null" @pointercancel="grip = null" @keydown="keyed($event, i)"
+        @pointerdown="grab($event, i)" @pointermove="drag" @pointerup="letGo" @pointercancel="letGo" @keydown="keyed($event, i)"
       />
     </template>
   </div>
   <div v-else class="window" :class="{ 'is-over': carried?.over === node.id && carried.id !== node.id, 'is-carried': carried?.id === node.id }" :data-window="node.id">
     <component :is="part.is" v-bind="part.props" :key="node.kind" class="window__part" :inert="editing" />
-    <div v-if="editing" class="window__edit" @pointerdown="lift" @pointermove="carry" @pointerup="drop" @pointercancel="carried = null">
+    <div v-if="editing" class="window__edit" @pointerdown="lift" @pointermove="carry" @pointerup="drop" @pointercancel="carried?.finger === $event.pointerId && (carried = null)">
       <div class="window__tools" @pointerdown.stop>
         <label><span class="sr-only">What this window shows</span>
           <select v-model="kind"><option v-for="(k, id) in KINDS" :key="id" :value="id">{{ k.name }}</option></select>
@@ -57,16 +57,17 @@ const box = ref(null);
 const grip = ref(null);
 const place = (event) => (props.node.dir === 'row' ? event.clientX : event.clientY);
 function grab(event, index) {
-  if (!editing.value || event.button) return;
+  if (!editing.value || event.button || grip.value) return;
   event.currentTarget.setPointerCapture(event.pointerId);
-  grip.value = { index, at: place(event) };
+  grip.value = { finger: event.pointerId, index, at: place(event) };
 }
 function drag(event) {
-  if (!grip.value) return;
+  if (grip.value?.finger !== event.pointerId) return;
   const room = props.node.dir === 'row' ? box.value.clientWidth : box.value.clientHeight;
   moveLine(props.node, grip.value.index, (place(event) - grip.value.at) / room);
   grip.value.at = place(event);
 }
+const letGo = ({ pointerId }) => { if (grip.value?.finger === pointerId) grip.value = null; };
 function keyed(event, index) {
   const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
   if (!by || !editing.value) return;
@@ -76,16 +77,17 @@ function keyed(event, index) {
 
 // A window that is dropped on another one changes places with it
 function lift(event) {
-  if (event.button) return;
+  if (event.button || carried.value) return;
   event.currentTarget.setPointerCapture(event.pointerId);
-  carried.value = { id: props.node.id, over: null };
+  carried.value = { finger: event.pointerId, id: props.node.id, over: null };
 }
 function carry(event) {
-  if (carried.value?.id !== props.node.id) return;
+  if (carried.value?.id !== props.node.id || carried.value.finger !== event.pointerId) return;
   const over = document.elementsFromPoint(event.clientX, event.clientY).map((e) => e.closest('[data-window]')).find(Boolean);
-  carried.value = { id: props.node.id, over: over?.dataset.window ?? null };
+  carried.value = { finger: event.pointerId, id: props.node.id, over: over?.dataset.window ?? null };
 }
-function drop() {
+function drop({ pointerId }) {
+  if (carried.value?.finger !== pointerId) return;
   const { id, over } = carried.value ?? {};
   carried.value = null;
   if (over && over !== id) swapIt(id, over);

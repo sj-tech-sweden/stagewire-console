@@ -7,8 +7,8 @@ import { digestOf } from '../src/engine/digest.js';
 import { createPacker, peek, unpack } from '../src/engine/steps.js';
 import { NAMED } from '../src/engine/history.js';
 
-function setup() {
-  const engine = createEngine(demoShow(), { now: () => 100 });
+function setup(now = () => 100) {
+  const engine = createEngine(demoShow(), { now });
   const picture = () => JSON.stringify([engine.state.show, engine.state.programmer]);
   return { engine, picture, run: engine.run, state: engine.state, texts: () => engine.state.past.map((s) => s.text) };
 }
@@ -169,16 +169,35 @@ test('turning a value is one step, until the hand rests or takes something else'
 });
 
 test('turning an effect is one step for as long as the hand goes on', () => {
-  const { run, state, texts } = setup();
+  let time = 100;
+  const { run, state, texts } = setup(() => time);
   const effect = state.show.presets.find((p) => p.type === 'effect');
   const size = () => Object.values(effect.any)[0].size;
   const before = size();
   for (const to of [31, 32, 33, 33]) run('setEffect', { id: effect.id, quiet: true, size: to });
+  time += 0.5; // the hand goes to another one
   run('setEffect', { id: effect.id, quiet: true, spread: 0.25 });
   assert.deepEqual(texts(), [`changed ${effect.name}`, `changed ${effect.name}`]);
   run('undo');
   run('undo');
   assert.equal(Object.values(state.show.presets.find((p) => p.id === effect.id).any)[0].size, before);
+});
+
+test('two hands that turn two things at once make one step', () => {
+  let time = 100;
+  const { run, state, texts } = setup(() => time);
+  run('select', { ids: [101, 102], mode: 'only' });
+  for (let i = 0; i < 20; i++) {
+    time += 0.03;
+    run('nudge', { attr: i % 2 ? 'pan' : 'tilt', by: 1 });
+  }
+  assert.deepEqual(texts(), ['turned values of 2 fixtures']);
+  time += 0.5; // one after the other is two
+  run('nudge', { attr: 'zoom', by: 1 });
+  assert.equal(texts().length, 2);
+  run('undo');
+  run('undo');
+  assert.deepEqual({ ...state.programmer }, {});
 });
 
 test('what was deleted on another screen is said, and takes no step', () => {

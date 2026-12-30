@@ -38,6 +38,7 @@ On Ubuntu 24.04:
     npm test                        # the console's rules and the layouts
     npm run build                   # one self-contained page, dist/index.html
     node test/screen.cjs            # uses the built page in a browser (needs Playwright)
+    node test/touch.cjs             # and with several fingers at once
 
 ## The console program
 
