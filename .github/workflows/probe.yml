@@ -1,0 +1,41 @@
+name: Probe
+on:
+  push:
+    branches: [claude/project-thread-vca2nx]
+    paths: [.github/workflows/probe.yml]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 engine/build.py
+      - run: |
+          cat > /tmp/probe.mjs <<'X'
+          import dgram from 'node:dgram'; import os from 'node:os'; import { spawn } from 'node:child_process';
+          const wait = (ms) => new Promise((d) => setTimeout(d, ms));
+          console.log(JSON.stringify(Object.entries(os.networkInterfaces()).map(([n, a]) => [n, a.filter((x) => x.family === 'IPv4').map((x) => x.address)])));
+          const own = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal).address;
+          for (const member of [own, undefined]) for (const target of ['', '239.255.0.1', own]) {
+            const r = dgram.createSocket({ type: 'udp4', reuseAddr: true }); let n = 0; const from = new Set();
+            r.on('message', (m, i) => { n++; from.add(i.address); });
+            await new Promise((d) => r.bind(5568, d)); r.addMembership('239.255.0.1', member);
+            const p = spawn('engine/build/lights', ['--id', '0'.repeat(32), '--pretend-midi'], { stdio: ['pipe', 'pipe', 'inherit'] });
+            let rate = ''; p.stdout.on('data', (t) => { rate += String(t).split('\n').filter((l) => l.includes('rate')).join(' '); });
+            const tell = (k, b) => { const h = Buffer.alloc(5); h.write(k); h.writeUInt32BE(b.length, 1); p.stdin.write(Buffer.concat([h, b])); };
+            tell('S', Buffer.from(`sacn\n${own}\n${target}`)); const l = Buffer.alloc(514, 9); l.writeUInt16BE(1, 0); tell('L', l);
+            await wait(2500); console.log(`lights to ${target || 'multicast'}, member on ${member}: heard ${n} from ${[...from]}, says ${rate}`);
+            p.kill(); r.close(); await wait(200);
+          }
+          for (const bound of [own, undefined]) {
+            const r = dgram.createSocket({ type: 'udp4', reuseAddr: true }); let n = 0; r.on('message', () => n++);
+            await new Promise((d) => r.bind(5568, d)); r.addMembership('239.255.0.1', own);
+            const s = dgram.createSocket('udp4'); await new Promise((d) => s.bind(0, bound, d)); s.setMulticastInterface(own); s.setMulticastLoopback(true);
+            const errors = new Set(); for (let i = 0; i < 50; i++) { s.send('x', 5568, '239.255.0.1', (e) => e && errors.add(e.message)); await wait(10); }
+            await wait(200); console.log(`node bound to ${bound}: heard ${n} of 50, ${[...errors]}`); r.close(); s.close();
+          }
+          process.exit();
+          X
+          node /tmp/probe.mjs; route -n get 239.255.0.1 || true; ifconfig | head -40; /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate --getblockall --getstealthmode || true
