@@ -124,12 +124,19 @@ public:
         m_thread.join();
     }
 
-    /** { on, name, look }: listen to this input ("" is the usual one), and look which ones there are. */
+    /** { on, name, channel, look }: listen to this input ("" is the usual one) and this channel of it (0 finds
+        the one with timecode), and look which inputs there are. */
     QString set(const QJsonObject &wanted)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         const bool on = wanted["on"].toBool(), look = wanted["look"].toBool();
         const QString name = wanted["name"].toString();
+        if (const int only = std::max(0, wanted["channel"].toInt()); only != m_only)
+        {
+            std::lock_guard<std::mutex> framesLock(m_framesMutex);
+            m_only = only;
+            m_frames.clear(); // they were on another channel
+        }
         if (on != m_on || name != m_name || look)
         {
             m_on = on;
@@ -138,7 +145,8 @@ public:
             m_changed = true;
             m_wake.notify_all();
         }
-        const QJsonObject now{{"inputs", QJsonArray::fromStringList(m_inputs)}, {"open", m_open}, {"problem", m_problem}, {"level", double(m_level.exchange(0))}};
+        const QJsonObject now{{"inputs", QJsonArray::fromStringList(m_inputs)}, {"open", m_open}, {"problem", m_problem},
+                              {"channels", m_open ? int(m_channels) : 0}, {"found", m_open ? m_from + 1 : 0}, {"level", double(m_level.exchange(0))}};
         return QJsonDocument(now).toJson(QJsonDocument::Compact);
     }
 
@@ -301,15 +309,24 @@ private:
     {
         m_channels = channels;
         m_rate = rate;
+        begin(m_only);
+    }
+    void begin(int only)
+    {
+        m_listening = only;
         m_heard = 0;
-        m_readers.assign(std::min<ma_uint32>(channels, 16), LtcReader(rate));
         m_from = -1;
+        const int channels = int(m_channels);
+        m_readers.assign(only ? only <= channels : std::min(channels, 16 /* SEARCHED in timecode.js */), LtcReader(m_rate));
     }
 
-    // From the thread of the sound card. Timecode may be on any channel: the first one that has it counts.
+    // From the thread of the sound card. Without a chosen channel, the first one that has timecode counts.
     void hear(const float *in, ma_uint32 count)
     {
         const auto now = Clock::now();
+        if (const int only = m_only; only != m_listening)
+            begin(only);
+        const size_t channels = m_channels, first = m_listening ? m_listening - 1 : 0;
         float peak = 0;
         std::vector<LtcReader::Frame> found;
         for (size_t c = 0; c < m_readers.size(); c++)
@@ -317,13 +334,13 @@ private:
             LtcReader::Frame frame;
             for (ma_uint32 i = 0; i < count; i++)
             {
-                const float x = in[size_t(i) * m_channels + c];
+                const float x = in[size_t(i) * channels + first + c];
                 peak = std::max(peak, std::fabs(x));
                 if (!m_readers[c].feed(x, frame))
                     continue;
-                if (m_from >= 0 && m_from != int(c) && frame.end - m_last < m_rate)
+                if (m_from >= 0 && m_from != int(first + c) && frame.end - m_last < m_rate)
                     continue;
-                m_from = int(c);
+                m_from = int(first + c);
                 m_last = frame.end;
                 found.push_back(frame);
             }
@@ -334,6 +351,8 @@ private:
             return;
         {
             std::lock_guard<std::mutex> lock(m_framesMutex);
+            if (m_only != m_listening) // another one was chosen just now
+                return;
             for (const LtcReader::Frame &frame : found)
                 m_frames.emplace_back(frame, now - std::chrono::microseconds(int64_t((m_heard - frame.end) / m_rate * 1e6)));
             if (m_frames.size() > 100) // nobody takes them
@@ -351,12 +370,13 @@ private:
     QStringList m_inputs;
     std::atomic<bool> m_gone{false}, m_playing{false};
     std::atomic<float> m_level{0};
+    std::atomic<int> m_only{0}, m_from{-1}; // the chosen channel, from 1 on, and the one that timecode was found on, from 0 on
+    std::atomic<ma_uint32> m_channels{0};
 
     // Only for the thread of the sound card
     std::vector<LtcReader> m_readers;
-    ma_uint32 m_channels = 0;
     double m_rate = 48000, m_heard = 0, m_last = 0;
-    int m_from = -1;
+    int m_listening = 0; // what the readers were made for
 
     std::mutex m_framesMutex;
     std::vector<std::pair<LtcReader::Frame, Clock::time_point>> m_frames;

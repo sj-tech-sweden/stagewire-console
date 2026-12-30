@@ -176,6 +176,30 @@ test('one wrong time in the sound is not believed', () => {
   assert.equal(rateOfSound(false, 24.0, '25'), '24');
 });
 
+test('a channel of the sound input can be chosen, and another input finds it by itself again', () => {
+  const asked = [];
+  const kept = [];
+  const heard = { inputs: ['Dante', 'Mixer'], open: true, problem: '', channels: 64, found: 0, level: 0 };
+  const make = (saved) => createTimecode({ sound: (wanted) => { asked.push(wanted); return heard; }, saveTimecode: (text) => kept.push(text) }, saved,
+    { engine: createEngine(demoShow(), { now: () => 0 }), run() {}, tell() {} });
+  const tc = make('{"source":"ltc","device":"Dante"}');
+  assert.equal(tc.status().channel, 0);
+  const choose = (more) => { tc.ask({ do: 'source', source: 'ltc', device: 'Dante', ...more }, 1); return [tc.status().channel, asked.at(-1).channel, tc.status().problem]; };
+  assert.deepEqual(choose({ channel: 40 }), [40, 40, '']);
+  tc.ltc([[0, 0, 1, 0, false, 25, 0]], 1);
+  tc.ltc([[0, 0, 1, 1, false, 25, 0]], 1.04);
+  assert.equal(tc.status().lock, 'locked');
+  assert.equal(make(kept.at(-1)).status().channel, 40);
+  // the time of another channel has to be found anew
+  choose({ channel: 41 });
+  assert.equal(tc.status().lock, 'none');
+  assert.deepEqual(choose({ channel: 65 }), [65, 65, 'This sound input has no channel 65']);
+  for (const wrong of [-1, 1.5, '3', 255, null]) assert.equal(choose({ channel: wrong })[0], 0, `${wrong}`);
+  choose({ channel: 3 });
+  assert.deepEqual(choose({ device: 'Mixer' }), [0, 0, '']);
+  assert.equal(make('{"source":"ltc","channel":"x"}').status().channel, 0);
+});
+
 test('a timeline goes to a file and back', () => {
   const p = player([cue(1.04, 2, 1), { at: 2, do: 'flash', exec: 6, down: true }, { at: 3, do: 'bpm', value: 128, skip: true }, { at: 4, do: 'blackout', on: false }]);
   const text = toCsv(p.state.show);

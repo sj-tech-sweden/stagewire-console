@@ -256,14 +256,17 @@ export function rateOfSound(drop, perSecond, wanted) {
 const NEAR = 0.12; // seconds: a time that is this close is the same clock
 const STEP = 0.5; // a bigger step forward is a jump
 
-// io: sound(wanted) -> { inputs, open, problem, level }, saveTimecode(text). `ports` gives the names of
+export const SEARCHED = 16; // how many channels ltc.h looks at to find timecode by itself
+const channelOf = (v) => (Number.isInteger(v) && v > 0 && v < 255 ? v : 0); // 0 finds the one with timecode
+
+// io: sound(wanted) -> { inputs, open, problem, channels, found, level }, saveTimecode(text). `ports` gives the names of
 // the MIDI devices and `listen(name)` has one of them opened for its timecode.
 export function createTimecode(io, saved, { engine, run, tell, ports = () => [], listen = () => {} }) {
   const { state } = engine;
-  let set = { source: 'off', device: '', armed: true };
+  let set = { source: 'off', device: '', channel: 0, armed: true };
   try {
     const read = JSON.parse(saved);
-    if (Object.hasOwn(SOURCES, read?.source)) set = { source: read.source, device: String(read.device ?? ''), armed: read.armed !== false };
+    if (Object.hasOwn(SOURCES, read?.source)) set = { source: read.source, device: String(read.device ?? ''), channel: channelOf(read.channel), armed: read.armed !== false };
   } catch { /* the first time, or a damaged file */ }
   let clock = { at: 0, since: 0, running: false }; // as the source says it, without the offset
   let lock = 'none'; // 'none', 'locked', 'freewheel', 'lost' or 'still'
@@ -274,7 +277,7 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
   let recording = false;
   let recorded = 0;
   let playing = false; // it is the timeline that runs a command now, not a hand
-  let sound = { inputs: [], open: false, problem: '', level: 0 };
+  let sound = { inputs: [], open: false, problem: '', channels: 0, found: 0, level: 0 };
   let looking = -Infinity; // until when a screen wants to see the inputs
   let told = '';
   let mtc = createMtc();
@@ -291,9 +294,12 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
   const place = (now) => clock.at + (clock.running ? now - clock.since : 0);
   const position = (now) => ((place(now) + line().offset) % DAY + DAY) % DAY;
 
+  // `channels` is how many the open input has
+  const soundProblem = () => sound.problem || (sound.channels && set.channel > sound.channels ? `This sound input has no channel ${set.channel}` : '');
   const status = () => ({
     type: 'timecode', ...set, at: clock.at, since: clock.since, running: clock.running, lock, rate, recording,
-    ports: ports(), inputs: sound.inputs, problem: set.source === 'ltc' ? sound.problem : '', level: Math.round(sound.level * 50) / 50,
+    ports: ports(), inputs: sound.inputs, problem: set.source === 'ltc' ? soundProblem() : '',
+    channels: sound.channels, found: sound.found, level: Math.round(sound.level * 50) / 50,
   });
   function news(always) {
     const { at, since, ...rest } = status();
@@ -580,12 +586,13 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
 
   // ── From a screen ──
   function keep() { io.saveTimecode?.(JSON.stringify(set)); }
-  const wants = () => ({ on: set.source === 'ltc', name: set.device });
+  const wants = () => ({ on: set.source === 'ltc', name: set.device, channel: set.channel });
   const asks = {
-    source({ source, device = '' }, now) {
+    // Another source or input starts with finding the channel by itself
+    source({ source, device = '', channel = 0 }, now) {
       if (!Object.hasOwn(SOURCES, source)) return;
-      const other = source !== set.source || device !== set.device;
-      set = { ...set, source, device: String(device) };
+      const other = source !== set.source || device !== set.device || channelOf(channel) !== set.channel;
+      set = { ...set, source, device: String(device), channel: channelOf(channel) };
       if (other) reset();
       if (source === 'own' && other) { lock = 'still'; before = position(now); } // nothing happens until it runs
       clock.since = now;
