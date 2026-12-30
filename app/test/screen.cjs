@@ -730,6 +730,49 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     const patched = page.locator('.patch__table tbody tr');
     assert.equal(await patched.count(), 4);
     assert.match(await patched.nth(3).innerText(), /1\.076–100/);
+    {
+      // Another mode of a fixture that the show has already
+      await press(patched.nth(3));
+      const use = dialog.getByRole('button', { name: 'Use this type' });
+      const give = async (name, mode) => {
+        await press(dialog.getByRole('button', { name: 'Change type' }));
+        assert.equal(await use.isDisabled(), true, `${name}: a type is chosen before anyone picked one`);
+        await dialog.getByLabel('Fixture type').fill(name);
+        await press(page.locator('.q-menu .q-item', { hasText: name }).first());
+        await page.locator('.q-menu').waitFor({ state: 'detached' });
+        await press(dialog.locator('.patch__form .q-field', { hasText: 'Mode, as set' }));
+        await press(page.locator('.q-menu .q-item', { hasText: mode }));
+        await page.locator('.q-menu').waitFor({ state: 'detached' });
+        await press(use);
+      };
+      const about = dialog.locator('.patch__form .note').first();
+      await give('Martin MAC Aura', 'Standard');
+      await use.waitFor({ state: 'detached' });
+      assert.match(await about.innerText(), /MAC Aura, Standard/);
+      await give('Martin MAC Aura', 'Extended');
+      await use.waitFor({ state: 'detached' });
+      assert.match(await about.innerText(), /MAC Aura, Extended/);
+      // One that doesn't fit says so where the button is
+      await dialog.getByLabel('Address', { exact: true }).fill('488');
+      await press(dialog.getByRole('button', { name: 'Set address' }));
+      await give('Martin MAC Aura XIP', 'Ludicrous');
+      const why = dialog.locator('.patch__form .problem');
+      assert.match(await why.innerText(), /past address 512/);
+      const [text, key] = [await why.boundingBox(), await use.boundingBox()];
+      assert.ok(key.y - text.y - text.height < 40 && key.y > text.y, `${name}: the problem is not beside the button`);
+      // and what is wrong with an address is said beside the address
+      const field = dialog.getByLabel('Address', { exact: true });
+      await field.fill('500');
+      await press(dialog.getByRole('button', { name: 'Set address' }));
+      const above = await why.first().boundingBox();
+      const under = await field.boundingBox();
+      assert.match(await why.first().innerText(), /last address it can start on/);
+      assert.ok(above.y > under.y && above.y - under.y < 160, `${name}: the problem is not beside the address`);
+      await press(dialog.getByRole('button', { name: 'Cancel' }));
+      await field.fill('76');
+      await press(dialog.getByRole('button', { name: 'Set address' }));
+      if (small) await press(dialog.getByRole('button', { name: 'All fixtures' }));
+    }
     // one of an own type, on an address that is taken
     await press(page.getByRole('button', { name: 'Add fixtures' }));
     await press(page.getByRole('button', { name: /Make your own type/ }));

@@ -86,6 +86,17 @@ test('deleting takes a fixture out everywhere, and another type keeps what fits'
   assert.ok(!show().types.some((t) => t.model === 'Generic RGB'));
 });
 
+test('a type that has left the show can still be given to a fixture', () => {
+  const { run, show, get } = setup();
+  run('patchAdd', { type: rgb, first: 1 });
+  run('patchAdd', { type: { ...head, own: false }, first: 2 });
+  const gone = JSON.parse(JSON.stringify(show().types.find((t) => t.model === 'Head')));
+  run('patchRemove', { ids: [2] });
+  assert.ok(!show().types.some((t) => t.model === 'Head'));
+  assert.equal(run('patchType', { ids: [1], type: gone }), undefined);
+  assert.equal(show().types.find((t) => t.id === get(1).type).model, 'Head');
+});
+
 test('another show opens, and undo brings the old one back', () => {
   const { engine, run, show } = setup(demoShow());
   run('go', { exec: 1 });
