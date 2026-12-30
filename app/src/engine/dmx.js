@@ -2,7 +2,7 @@
 // `how` says what its values mean, see ../qxf.js.
 
 import { cellsOf } from './cells.js';
-import { about, coarseOf, isFine, restOf, wheelAt } from './channels.js';
+import { about, coarseOf, isFine, remembered, restOf, wheelAt } from './channels.js';
 import { ATTRS } from './rig.js';
 import { pixelsOf, UNIVERSE } from './patch.js';
 
@@ -23,9 +23,7 @@ const INK = { c: 'r', m: 'g', y: 'b' };
 const LEDS = ['r', 'g', 'b', 'uv', ...Object.keys(EXTRA)];
 
 // What is the same for every frame of a type
-const known = new WeakMap();
-function layoutOf(type) {
-  if (known.has(type)) return known.get(type);
+const layoutOf = remembered((type) => {
   const seen = {};
   const pixels = pixelsOf(type);
   const cells = cellsOf(type, pixels);
@@ -41,10 +39,8 @@ function layoutOf(type) {
   const count = (role) => seen[role] ?? 0;
   // Which pixels have a dimmer of their own, sometimes with one for all of them besides
   const own = new Set(list.flatMap(({ role, fine, cell }) => (role === 'dim' && !fine && cell !== null ? [cell] : [])));
-  const found = { list, pixels, mixes, own, count, rest: about(type.channels).rest };
-  known.set(type, found);
-  return found;
-}
+  return { list, pixels, mixes, own, count, rest: about(type.channels).rest };
+});
 
 // 0 degrees is the middle of the movement. Turned and mirrored as the fixture hangs.
 function movement(degrees, range, invert, turn = 0) {

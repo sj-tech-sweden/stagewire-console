@@ -874,6 +874,23 @@ const choose = async (page, field, option) => {
     };
   });
   console.log('PASS  it goes on when colours and effects are tapped fast for a while');
+
+  // Qt's JavaScript crashes on a WeakMap once something in it has been cleaned away, such as a type nobody uses any more
+  await new Promise((done, fail) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/`, { headers: { origin: `http://127.0.0.1:${PORT}` } });
+    const ids = good.fixtures.map((f) => f.id);
+    const small = good.types.find((t) => t.channels.length === 4);
+    let n = 0;
+    socket.onerror = socket.onclose = () => fail(new Error(`the program was gone after ${n} changes of type`));
+    socket.onmessage = ({ data: text }) => {
+      const { type: kind, problem } = JSON.parse(text);
+      if (problem) return fail(new Error(`change ${n} of type was refused: ${problem}`));
+      if (kind !== 'ack' && (kind !== 'snapshot' || n)) return;
+      if (n++ === 300) { socket.onclose = done; return socket.close(); }
+      socket.send(JSON.stringify({ type: 'command', n, command: 'patchType', args: { ids, type: { ...small, id: `own${n}`, model: `Own ${n}` } } }));
+    };
+  });
+  console.log('PASS  it goes on when a fixture gets another type again and again');
   await browser.close();
 
   // It only stops for our own app
