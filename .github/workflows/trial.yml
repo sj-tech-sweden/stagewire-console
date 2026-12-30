@@ -1,0 +1,64 @@
+name: Trial
+# Compares the trial of an engine without QLC+ and Qt (trial/) with the program in the app to download, on Windows and Mac.
+# Only on the branch of the trial. It publishes nothing.
+on:
+  push:
+    branches: [claude/project-thread-vca2nx]
+    paths: [trial/**, .github/workflows/trial.yml]
+permissions:
+  contents: read
+concurrency:
+  group: trial-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci && npm run build
+        working-directory: app
+      - run: npm ci
+        working-directory: trial
+      - run: |
+          cmake -S trial -B trial/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$PWD/trial/build"
+          cmake --build trial/build --config Release
+          node trial/bench/shows.mjs shows
+      # The app as people have it: its engine to compare with, and its Electron to run the trial in
+      - name: Get the app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download try --pattern "*win-x64.exe" --dir download
+          Start-Process (Get-ChildItem download/*.exe).FullName /S -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "StageWire Console.exe" | Select-Object -First 1
+          $parts = Join-Path $app.DirectoryName "resources/console"
+          "APP=$($app.FullName)`nPARTS=$parts`nENGINE=$(Join-Path $parts 'console.exe')" >> $env:GITHUB_ENV
+      - name: Get the app (Mac)
+        if: runner.os == 'macOS'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download try --pattern "*mac-arm64.dmg" --dir download
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg download/*.dmg
+          cp -R "/tmp/dmg/StageWire Console.app" /tmp/
+          inside="/tmp/StageWire Console.app/Contents"
+          { echo "APP=$inside/MacOS/StageWire Console"; echo "PARTS=$inside/Resources/console"; echo "ENGINE=$inside/Resources/console/console.app/Contents/MacOS/console"; } >> "$GITHUB_ENV"
+      - run: |
+          ELECTRON_RUN_AS_NODE=1 "$APP" trial/bench/timer.mjs
+          ELECTRON_RUN_AS_NODE=1 "$APP" trial/bench/node.mjs app/dist/host.js shows
+      - run: node trial/compare.mjs shows "$ENGINE" "$PARTS" "$APP"
+      - run: npm install --no-save playwright && npx playwright install chromium
+        if: always()
+        working-directory: trial
+      - run: node trial/test.mjs "$APP"
+        if: always()
