@@ -1,19 +1,7 @@
-// Sends the DMX to the lights: sACN or Art-Net, 50 times a second, with nothing but the system's own sockets.
-// A program of its own, so that nothing the rules do can hold it up. trial/engine.mjs starts it and talks to it:
-//
-//   in:   'S' settings, as three lines: protocol ("sacn", "artnet" or nothing), address to send from, address to send to
-//         'L' levels: for every universe its number in 2 bytes, then 512 levels
-//         each as: the letter, the length of what follows in 4 bytes (big end first), what follows
-//   out:  lines. "tick": time to work out a frame. "rate 50 <reason>": times sent in the last second, and why the system
-//         refuses the packets, if it does. With --times it writes on the error output how late it was and how long sending took
-//
-// It stops when the input ends, so a crash of the rules stops the output, as in engine/console. Because it is a program
-// of its own it could also hold the last levels until the rules are back. Then the next start has to take it over, or two send at once.
+// The DMX to the lights: sACN or Art-Net, with nothing but the system's own sockets, and the exact beat it goes out on.
+#pragma once
 
-#include <algorithm>
-#include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -31,12 +19,9 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <mmsystem.h>
-#include <fcntl.h>
-#include <io.h>
 #else
 #include <arpa/inet.h>
 #include <cerrno>
-#include <csignal>
 #include <ifaddrs.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -48,16 +33,19 @@ static const SOCKET INVALID_SOCKET = -1;
 #ifdef __APPLE__
 #include <mach/mach.h>
 #include <mach/mach_time.h>
+#include <objc/message.h>
 #include <pthread.h>
 #endif
 
 using Clock = std::chrono::steady_clock;
 using Bytes = std::vector<uint8_t>;
-static const int FRAME_MS = 20, SLOTS = 512;
+static const int FRAME_MS = 20;
+static const size_t SLOTS = 512;
 
 static double seconds() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
 
-// The same as keepBeat() and waitUntil() in engine/console/main.cpp
+// The thread that sends gets what sound programs get: a promise from macOS to wake it on time. An ordinary
+// sleep came up to 76 ms late on GitHub's Macs. On Windows it goes before everything else.
 static void keepBeat()
 {
 #ifdef __APPLE__
@@ -69,10 +57,28 @@ static void keepBeat()
     want.computation = uint32_t(1 * perMs);
     want.constraint = uint32_t(4 * perMs);
     want.preemptible = 1;
-    thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY, reinterpret_cast<thread_policy_t>(&want), THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+    if (thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY, reinterpret_cast<thread_policy_t>(&want), THREAD_TIME_CONSTRAINT_POLICY_COUNT) != KERN_SUCCESS)
+        fprintf(stderr, "macOS refused exact timing for the lights\n");
 #elif defined(_WIN32)
-    timeBeginPeriod(1);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+#endif
+}
+
+// Exact timers for the whole program, which has no window. It also keeps the Mac from going to sleep by itself during a show.
+static void stayAwake()
+{
+#ifdef __APPLE__
+    const auto get = reinterpret_cast<id (*)(id, SEL)>(objc_msgSend);
+    const auto text = reinterpret_cast<id (*)(id, SEL, const char *)>(objc_msgSend);
+    const auto begin = reinterpret_cast<id (*)(id, SEL, uint64_t, id)>(objc_msgSend);
+    const id info = get(reinterpret_cast<id>(objc_getClass("NSProcessInfo")), sel_registerName("processInfo"));
+    const id why = text(reinterpret_cast<id>(objc_getClass("NSString")), sel_registerName("stringWithUTF8String:"), "Sending DMX to the lights");
+    const uint64_t userInitiated = 0x00FFFFFF, latencyCritical = 0xFF00000000;
+    get(begin(info, sel_registerName("beginActivityWithOptions:reason:"), userInitiated | latencyCritical, why), sel_registerName("retain"));
+#elif defined(_WIN32)
+    timeBeginPeriod(1); // Windows times in steps of 16 ms unless a program asks for better
     SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+    // Full speed and exact timers, not the power saving that background programs get
     PROCESS_POWER_THROTTLING_STATE power = {};
     power.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
     power.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
@@ -81,7 +87,6 @@ static void keepBeat()
     power.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION; // apart, because Windows 10 does not know it
     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &power, sizeof(power));
 #endif
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 #endif
 }
 
@@ -216,10 +221,11 @@ public:
         m_count++;
     }
 
-    std::string status()
+    /** How many times it sent since the last time, and why the system refuses the packets, if it does. */
+    std::pair<int, std::string> status()
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        return "rate " + std::to_string(std::exchange(m_count, 0)) + " " + m_why;
+        return {std::exchange(m_count, 0), m_why};
     }
 
 private:
@@ -236,7 +242,7 @@ private:
     bool sacn(int universe, const Bytes &levels)
     {
         uint8_t p[126 + SLOTS] = {};
-        const int size = sizeof p;
+        const int size = int(sizeof p);
         put16(p, 0x0010);
         memcpy(p + 4, "ASC-E1.17\0\0\0", 12);
         put16(p + 16, 0x7000 | (size - 16));
@@ -276,7 +282,7 @@ private:
 
     static const uint8_t *id()
     {
-        // Who we are, for receivers that keep sources apart. A finished one would keep it between starts.
+        // Who we are, for receivers that keep sources apart. A new one at every start, as a program that was started again counts from 0
         static uint8_t made[16];
         std::random_device random;
         for (uint8_t &b : made)
@@ -296,111 +302,3 @@ private:
     std::string m_why;
     int m_count = 0;
 };
-
-static void say(const std::string &line)
-{
-    fwrite((line + "\n").data(), 1, line.size() + 1, stdout);
-    fflush(stdout);
-}
-
-static bool take(uint8_t *into, size_t size) { return size == 0 || fread(into, 1, size, stdin) == size; }
-
-int main(int argc, char **argv)
-{
-    const bool timed = argc > 1 && !strcmp(argv[1], "--times");
-#ifdef _WIN32
-    WSADATA wsa;
-    WSAStartup(MAKEWORD(2, 2), &wsa);
-    _setmode(_fileno(stdin), _O_BINARY);
-    _setmode(_fileno(stdout), _O_BINARY);
-#else
-    signal(SIGPIPE, SIG_IGN); // whoever reads us may be gone
-#endif
-    Lights lights;
-    std::atomic<bool> running{true};
-
-    // What waits for the other program is apart from what sends, so a full pipe never holds up the lights
-    std::mutex mutex;
-    std::condition_variable wake;
-    bool due = false;
-    std::thread beat([&] {
-        keepBeat();
-        auto next = Clock::now();
-        std::vector<double> late, took;
-        for (int frame = 1; running; frame++)
-        {
-            next += std::chrono::milliseconds(FRAME_MS);
-            if (next < Clock::now()) // after a pause, such as a computer that slept
-                next = Clock::now();
-            waitUntil(next - std::chrono::milliseconds(FRAME_MS / 2));
-            {
-                std::lock_guard<std::mutex> lock(mutex);
-                due = true;
-            }
-            wake.notify_one();
-            const double at = seconds() + std::chrono::duration<double>(next - Clock::now()).count();
-            waitUntil(next);
-            const double from = seconds();
-            lights.send(frame % 5 == 0);
-            if (!timed)
-                continue;
-            late.push_back((from - at) * 1000);
-            took.push_back((seconds() - from) * 1000);
-            if (late.size() < 250)
-                continue;
-            std::sort(late.begin(), late.end());
-            std::sort(took.begin(), took.end());
-            fprintf(stderr, "TIMES  late %.2f/%.2f  send %.2f/%.2f\n", late[125], late.back(), took[125], took.back());
-            late.clear();
-            took.clear();
-        }
-    });
-    std::thread talk([&] {
-        double told = seconds();
-        while (running)
-        {
-            {
-                std::unique_lock<std::mutex> lock(mutex);
-                wake.wait(lock, [&] { return due || !running; });
-                due = false;
-            }
-            say("tick"); // one, also when several were missed
-            if (seconds() - told >= 1)
-            {
-                told = seconds();
-                say(lights.status());
-            }
-        }
-    });
-#ifdef _WIN32
-    SetThreadPriority(talk.native_handle(), THREAD_PRIORITY_HIGHEST);
-#endif
-
-    for (uint8_t head[5]; take(head, 5);)
-    {
-        const size_t size = size_t(head[1]) << 24 | size_t(head[2]) << 16 | size_t(head[3]) << 8 | head[4];
-        if (size > 64u << 20)
-            break;
-        Bytes data(size);
-        if (!take(data.data(), size))
-            break;
-        if (head[0] == 'L')
-            lights.show(data);
-        if (head[0] == 'S')
-        {
-            const std::string text(data.begin(), data.end());
-            const size_t one = text.find('\n'), two = text.find('\n', one + 1);
-            if (one != std::string::npos && two != std::string::npos)
-                lights.set(text.substr(0, one), text.substr(one + 1, two - one - 1), text.substr(two + 1));
-        }
-    }
-    running = false;
-    beat.join();
-    {
-        std::lock_guard<std::mutex> lock(mutex);
-        due = true;
-    }
-    wake.notify_one();
-    talk.join();
-    return 0;
-}

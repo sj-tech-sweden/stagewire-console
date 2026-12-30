@@ -1,5 +1,5 @@
 // Other devices: a phone, an iPad or another computer that shows the console. It is off until someone
-// switches it on, and then the engine also listens on one network of this computer (engine/console/main.cpp).
+// switches it on, and then the engine also listens on one network of this computer (engine/console/main.mjs).
 //
 // A device gets in with a code that this computer shows for a few minutes, and keeps a key of its own for
 // the next time. Here only the hash of the key is kept, apart from the show. A device has full control,
@@ -12,7 +12,7 @@
 // From a device: hello { token } or pair { code, name }, and later leave {}. With `feed: 'desk'` it gets what keys show (feed.js). To it: welcome { level, name, token },
 // refused { why }. From a screen on this computer: remote { do: 'set', 'pair', 'stopPair', 'device' or 'remove' }.
 //
-// `io`: listen(address) -> what went wrong, and '' stops; close(screen); trust(screen); random() -> 64 hex digits;
+// `io`: listen(address) -> what went wrong, and '' stops. What goes wrong later comes in shut(); close(screen); trust(screen); random() -> 64 hex digits;
 // hash(text); saveRemote(text).
 
 const PAIR_FOR = 300; // seconds that a code is good
@@ -166,6 +166,12 @@ export function createRemote(io, saved, { networks, tell, send, admit }) {
         result = `${name} is in`;
         enter(screen, device, keys, token);
       } else refuse(screen, 'token');
+    },
+    // The console could not listen after all. It is tried again every second (idle)
+    shut(why) {
+      listening = '';
+      problem = why;
+      changed();
     },
     // It wants to be forgotten
     leave(screen) {

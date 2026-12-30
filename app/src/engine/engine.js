@@ -1,7 +1,6 @@
 // The console's own layer: programmer, presets as links, tracking cues, executors where the latest
-// one wins, and effects. It runs in the browser for now, so the screen can be tried without lights.
-// The same rules move into the C++ engine on top of QLC+, and the screen keeps talking to it through
-// `run(command, args)` and `output()`.
+// one wins, and effects. It runs in the console program (host.js), where it counts, and in the screen, which answers
+// at once with it and can be tried without lights. Everything goes through `run(command, args)` and `output()`.
 
 import { ATTRS, FX_ATTRS, FX_ON, has, typeOf } from './rig.js';
 import { about, AUTO, onlyChosen, wheelAt } from './channels.js';
@@ -87,7 +86,6 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   let beat = 0;
   let last = now();
   let tapped = [];
-  // Maps, because Qt's JavaScript up to 6.11.2 mixes up an object, and crashes, when names keep coming and going in it
   const clocks = new Map(); // how many rounds every running effect has made
   const moves = new Map(); // values in the programmer that are still on their way
 

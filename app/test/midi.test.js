@@ -46,6 +46,24 @@ test('the X-Touch Compact is known, and its faders and lights show the show', ()
   assert.equal(told.findLast((m) => m.type === 'midi').devices[0].known, 'X-Touch Compact');
 });
 
+test('a controller that takes a while to open is not called busy, and works when it is there', () => {
+  let answer; // nothing yet, then true or false
+  const told = [], sent = [];
+  const host = createHost({ send: (_, text) => told.push(JSON.parse(text)), save() {}, saveMidi() {}, lights: () => '{}', midiPorts: () => JSON.stringify([TOUCH]), midiOpen: () => answer, midiSend: (_, bytes) => sent.push(bytes) }, '', 10);
+  const busy = () => told.findLast((m) => m.type === 'midi').devices[0].busy;
+  host.opened(1);
+  host.idle(11);
+  assert.equal(busy(), false);
+  assert.equal(sent.length, 0);
+  answer = false;
+  host.devices(11.1);
+  assert.equal(busy(), true);
+  answer = true;
+  host.devices(12);
+  assert.equal(busy(), false);
+  assert.deepEqual(sent[0], [192, 0]);
+});
+
 test('a fader moves its executor on every screen, and the motor leaves the hand alone', () => {
   const { state, play, after, said, told, run } = setup();
   said();

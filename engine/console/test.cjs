@@ -1,5 +1,6 @@
 // Runs the console program, uses its screen in a browser and checks the DMX that comes out.
-//   node engine/console/test.cjs <console binary> <folder with index.html, host.js and plugins> [picture folder] [fake_midi]
+//   node engine/console/test.cjs <folder that engine/package.py made> [picture folder] [fake_midi]
+// It runs in this Node, or in the Electron of the app when ELECTRON says where that is.
 // The MIDI controller is pretended. With fake_midi, on a Mac, it goes through the system's own MIDI.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -12,7 +13,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const [binary, app, shots, fakeMidi] = process.argv.slice(2);
+const [app, shots, fakeMidi] = process.argv.slice(2);
+const binary = process.env.ELECTRON || process.execPath;
 const PORT = 7791;
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'console-'));
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -149,7 +151,7 @@ makeSound(6);
 
 let program;
 const start = async () => {
-  program = spawn(binary, ['--port', PORT, '--app', app, '--data', data, '--pretend-sound', sound, '--times', ...(fakeMidi ? [] : ['--pretend-midi'])], { stdio: ['pipe', 'pipe', 'inherit'] });
+  program = spawn(binary, [path.join(app, 'main.mjs'), '--port', PORT, '--app', app, '--data', data, '--pretend-sound', sound, '--times', ...(fakeMidi ? [] : ['--pretend-midi'])], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
   if (!fakeMidi) hear(program);
   await new Promise((done, fail) => { program.stdout.once('data', done); program.once('exit', (code) => fail(new Error(`the console stopped with code ${code}`))); });
   program.on('exit', (code, signal) => console.error(`FAIL  the console program stopped by itself, with code ${code ?? signal}`));
@@ -339,7 +341,7 @@ const choose = async (page, field, option) => {
       socket.close();
     }));
   }
-  // Busy hands: with Qt's own way of cleaning up memory this stopped the program after a few hundred commands
+  // Busy hands: a few hundred commands in a row
   await new Promise((done, fail) => {
     const socket = new WebSocket(`ws://127.0.0.1:${PORT}/`, { headers: { origin: `http://127.0.0.1:${PORT}` } });
     let n = 0;
@@ -580,7 +582,7 @@ const choose = async (page, field, option) => {
     await again.locator('.q-menu .q-item', { hasText: 'StageWire' }).click();
   };
   await openMenu();
-  // A secure connection begins: Qt has what it needs for that in this folder
+  // A secure connection begins
   let hello;
   const secure = net.createServer((socket) => { socket.on('error', () => {}); socket.once('data', (data) => { hello = data[0]; socket.destroy(); }); });
   await new Promise((done) => secure.listen(0, '127.0.0.1', done));
@@ -680,6 +682,21 @@ const choose = async (page, field, option) => {
   });
   assert.equal(await knock(), 101);
   assert.notEqual(await knock('http://evil.example'), 101, 'another page in the browser can not');
+  // Someone we don't know can't keep us busy with a long story, in one piece or in many
+  for (const pieces of [1, 40]) {
+    const cut = await new Promise((done) => {
+      const socket = net.connect(PORT, '127.0.0.1', () => socket.write(`GET / HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n`));
+      const late = setTimeout(() => { socket.destroy(); done('still there'); }, 5000);
+      socket.on('error', () => {});
+      socket.on('close', () => { clearTimeout(late); done('cut off'); });
+      socket.once('data', async () => {
+        const start = Buffer.from([0x81, 0xff, 0, 0, 0, 0, 0, 0x10, 0, 0, 0, 0, 0, 0]); // text of a megabyte
+        socket.write(start);
+        for (let i = 0; i < pieces && !socket.destroyed; i++) { socket.write(Buffer.alloc(20000 / pieces, 32)); await wait(10); }
+      });
+    });
+    assert.equal(cut, 'cut off');
+  }
   const companion = (first) => new Promise((done) => {
     const socket = new WebSocket(`ws://127.0.0.1:${PORT}/`);
     const heard = [];
@@ -897,8 +914,7 @@ const choose = async (page, field, option) => {
   await revived.close();
   console.log('PASS  what played goes on after an accident, and an earlier show comes back');
 
-  // Colours that fade and effects that come and go, tapped as fast as a hand can. Qt's JavaScript up to 6.11.2 loses names that keep
-  // coming and going in an object, and then the program stopped after some tens of taps
+  // Colours that fade and effects that come and go, tapped as fast as a hand can
   await new Promise((done, fail) => {
     const socket = new WebSocket(`ws://127.0.0.1:${PORT}/`, { headers: { origin: `http://127.0.0.1:${PORT}` } });
     let n = 0;
@@ -921,7 +937,7 @@ const choose = async (page, field, option) => {
   });
   console.log('PASS  it goes on when colours and effects are tapped fast for a while');
 
-  // Qt's JavaScript crashes on a WeakMap once something in it has been cleaned away, such as a type nobody uses any more
+  // Types that nobody uses any more
   await new Promise((done, fail) => {
     const socket = new WebSocket(`ws://127.0.0.1:${PORT}/`, { headers: { origin: `http://127.0.0.1:${PORT}` } });
     const ids = good.fixtures.map((f) => f.id);
@@ -947,6 +963,15 @@ const choose = async (page, field, option) => {
   await until(() => !!levels.sacn[1], true);
   await elsewhere.getByRole('button', { name: /sACN, \d/ }).click();
   await elsewhere.locator('.q-dialog').getByText(`${card}, ${itsOwn}`).waitFor();
+  // To everyone, which programs on this computer hear too
+  sacn.addMembership('239.255.0.1', itsOwn);
+  elsewhere.close();
+  fs.writeFileSync(lightsFile, JSON.stringify({ protocol: 'sacn', network: itsOwn, target: '' }));
+  await crash();
+  levels.sacn = {};
+  await start();
+  await until(() => Object.keys(levels.sacn), ['1']);
+  console.log('PASS  sACN goes to everyone by multicast');
   fs.writeFileSync(lightsFile, JSON.stringify({ protocol: 'sacn', network: '192.0.2.10', networkName: 'Gone', target: '127.0.0.1' }));
   await crash();
   await start();
@@ -957,6 +982,19 @@ const choose = async (page, field, option) => {
   lost.close();
   console.log('PASS  the lights go on when the network has another address');
   await browser.close();
+
+  // Without the program that sends the DMX the console stops, so that the app starts both again
+  if (process.platform !== 'win32') {
+    program.removeAllListeners('exit');
+    const stopped = new Promise((done) => program.once('exit', done));
+    require('node:child_process').execFileSync('pkill', ['-KILL', '-P', String(program.pid), 'lights']);
+    assert.equal(await stopped, 4);
+    fs.writeFileSync(lightsFile, JSON.stringify({ protocol: 'sacn', network: '127.0.0.1', target: '127.0.0.1' }));
+    levels.sacn = {};
+    await start();
+    await until(() => !!levels.sacn[1], true);
+    console.log('PASS  it stops when the lights program is gone, and starts again');
+  }
 
   // It only stops for our own app
   const quit = (headers) => fetch(`http://127.0.0.1:${PORT}/quit`, { method: 'POST', headers });

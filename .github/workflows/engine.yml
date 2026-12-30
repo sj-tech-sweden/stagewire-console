@@ -1,5 +1,5 @@
 name: Engine
-# Builds the engine, tests it, and packs the desktop app. Only when engine/ or desktop/ changes, or by hand:
+# Builds the console program, tests it, and packs the desktop app. Only when engine/ or desktop/ changes, or by hand:
 # Mac and Windows minutes cost more than Linux ones in a private repository.
 on:
   push:
@@ -15,55 +15,48 @@ concurrency:
   group: "engine-${{ github.ref }}${{ github.ref == 'refs/heads/main' && (contains(github.event.head_commit.message, 'release-please--') || startsWith(github.event.head_commit.message, 'chore(main): release')) && github.sha || '' }}"
   cancel-in-progress: true
 env:
-  QT_VERSION: "6.10.2" # the version QLC+ builds its own releases with
   BUILT: ${{ github.event.pull_request.head.sha || github.sha }} # also shown in the app
 jobs:
   linux:
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Install Qt and tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config g++ libasound2-dev libudev-dev \
-            qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-websockets-dev qt6-tools-dev qt6-l10n-tools
-      - run: python3 engine/test.py
-      - run: sudo engine/output-test/multicast_linux.sh
+      - run: sudo apt-get update && sudo apt-get install -y cmake pkg-config g++ libasound2-dev
+      - run: python3 engine/build.py
       - uses: actions/setup-node@v7
         with:
           node-version: 26
       - run: npm ci && npm run build
         working-directory: app
-      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: npm ci
+        working-directory: desktop
+      - run: npm ci && npm install --no-save playwright && npx playwright install --with-deps chromium
         working-directory: engine/console
       - run: python3 engine/package.py
-      - run: node engine/console/test.cjs desktop/console/console desktop/console
+      - run: node engine/console/test.cjs desktop/console
 
   mac:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: brew install ninja pkgconf
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          modules: qtmultimedia qtwebsockets
-          cache: true
-      - run: python3 engine/test.py --build-only "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+      - run: python3 engine/build.py "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
       - uses: actions/setup-node@v7
         with:
           node-version: 26
       - run: npm ci && npm run build
         working-directory: app
-      - run: npm install --no-save playwright && npx playwright install chromium
+      - run: npm ci
+        working-directory: desktop
+      - run: npm ci && npm install --no-save playwright && npx playwright install chromium
         working-directory: engine/console
       - run: python3 engine/package.py
+      # In the Electron of the app, as people have it
+      - run: echo "ELECTRON=$(node -p "require('./desktop/node_modules/electron')")" >> "$GITHUB_ENV"
       # A Mac can make up a MIDI controller, so there the console finds one through the system
-      - run: node engine/console/test.cjs desktop/console/console.app/Contents/MacOS/console desktop/console "" engine/build/fake_midi
-      - run: python3 engine/test.py "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
-      - run: npm ci && npm run dist
+      - run: node engine/console/test.cjs desktop/console "" engine/build/fake_midi
+      - run: npm run dist
         working-directory: desktop
         env:
           # Without it a pull request gets no signature at all, and then macOS calls the app damaged.
@@ -86,40 +79,24 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          arch: win64_llvm_mingw
-          modules: qtmultimedia qtwebsockets
-          cache: true
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: clang64
-          path-type: inherit
-          install: >-
-            mingw-w64-clang-x86_64-clang
-            mingw-w64-clang-x86_64-cmake
-            mingw-w64-clang-x86_64-ninja
-            mingw-w64-clang-x86_64-pkgconf
-            mingw-w64-clang-x86_64-python
-      - shell: msys2 {0}
-        run: python engine/test.py --build-only -DCMAKE_PREFIX_PATH="$(cygpath -m "$QT_ROOT_DIR")"
+      - run: python engine/build.py
       - uses: actions/setup-node@v7
         with:
           node-version: 26
       - run: npm ci && npm run build
         working-directory: app
-      - run: npm install --no-save playwright && npx playwright install chromium
+      - run: npm ci
+        working-directory: desktop
+      - run: npm ci && npm install --no-save playwright && npx playwright install chromium
         working-directory: engine/console
-      - shell: msys2 {0}
-        run: python engine/package.py
-      - run: node engine/console/test.cjs desktop/console/console.exe desktop/console
-      - shell: msys2 {0}
-        run: python engine/test.py -DCMAKE_PREFIX_PATH="$(cygpath -m "$QT_ROOT_DIR")"
-      - run: npm ci && npm run dist
+      - run: python engine/package.py
+      - shell: bash
+        run: echo "ELECTRON=$(node -p "require('./desktop/node_modules/electron')")" >> "$GITHUB_ENV"
+      - run: node engine/console/test.cjs desktop/console
+      - run: npm run dist
         working-directory: desktop
       # As a person would: installed, then opened
       - shell: pwsh
@@ -136,12 +113,12 @@ jobs:
           path: desktop/out/StageWire-Console-*.exe
           if-no-files-found: error
 
-  # The latest version to try, on the repository's Releases page. Only when the tests passed, and
-  # not from Renovate's pull requests, because those would take the place of newer work.
+  # The latest version to try, on the repository's Releases page. Only when the tests passed, and not from Renovate's
+  # pull requests or from a branch where it was started by hand, because those would take the place of newer work.
   # Windows does not wait for the Mac, because GitHub does not always have one: the Mac files come after it.
   download:
     needs: [linux, windows]
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'renovate/'))
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'renovate/'))
     runs-on: ubuntu-26.04
     permissions:
       contents: write

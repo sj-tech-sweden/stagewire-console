@@ -3,11 +3,6 @@
 
 #pragma once
 
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QString>
-#include <QStringList>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -22,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "json.h"
 #include "miniaudio.h"
 
 /** Reads one channel. The sound changes sides at the start of every bit, and once more in the middle of a
@@ -110,7 +106,7 @@ class Sound
 public:
     /** `arrived` is called from another thread when take() has something. `pretend` is a sound file that
         is played as if it came in, for the tests. */
-    Sound(std::function<void()> arrived, const QString &pretend) : m_arrived(std::move(arrived)), m_pretend(pretend.toStdString())
+    Sound(std::function<void()> arrived, const std::string &pretend) : m_arrived(std::move(arrived)), m_pretend(pretend)
     {
         m_thread = std::thread([this] { work(); });
     }
@@ -124,14 +120,12 @@ public:
         m_thread.join();
     }
 
-    /** { on, name, channel, look }: listen to this input ("" is the usual one) and this channel of it (0 finds
-        the one with timecode), and look which inputs there are. */
-    QString set(const QJsonObject &wanted)
+    /** Listen to this input ("" is the usual one) and this channel of it (0 finds the one with timecode), and
+        look which inputs there are. Gives what it does now, as JSON. */
+    std::string set(bool on, const std::string &name, int channel, bool look)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        const bool on = wanted["on"].toBool(), look = wanted["look"].toBool();
-        const QString name = wanted["name"].toString();
-        if (const int only = std::max(0, wanted["channel"].toInt()); only != m_only)
+        if (const int only = std::max(0, channel); only != m_only)
         {
             std::lock_guard<std::mutex> framesLock(m_framesMutex);
             m_only = only;
@@ -145,20 +139,20 @@ public:
             m_changed = true;
             m_wake.notify_all();
         }
-        const QJsonObject now{{"inputs", QJsonArray::fromStringList(m_inputs)}, {"open", m_open}, {"problem", m_problem},
-                              {"channels", m_open ? int(m_channels) : 0}, {"found", m_open ? m_from + 1 : 0}, {"level", double(m_level.exchange(0))}};
-        return QJsonDocument(now).toJson(QJsonDocument::Compact);
+        return "{\"inputs\":" + json(m_inputs) + ",\"open\":" + (m_open ? "true" : "false") + ",\"problem\":" + json(m_problem)
+            + ",\"channels\":" + json(m_open ? int(m_channels) : 0) + ",\"found\":" + json(m_open ? m_from + 1 : 0) + ",\"level\":" + json(double(m_level.exchange(0))) + "}";
     }
 
     /** What was read since the last time: [[h, m, s, f, drop, frames per second, seconds ago], ...] */
-    QString take()
+    std::string take()
     {
         std::lock_guard<std::mutex> lock(m_framesMutex);
         const auto now = std::chrono::steady_clock::now();
-        QJsonArray all;
+        std::string all;
         for (const auto &[frame, when] : std::exchange(m_frames, {}))
-            all.append(QJsonArray{frame.h, frame.m, frame.s, frame.f, frame.drop, frame.perSecond, std::chrono::duration<double>(now - when).count()});
-        return QJsonDocument(all).toJson(QJsonDocument::Compact);
+            all += (all.empty() ? "[" : ",[") + json(frame.h) + "," + json(frame.m) + "," + json(frame.s) + "," + json(frame.f) + "," + (frame.drop ? "true" : "false") + ","
+                + json(frame.perSecond) + "," + json(std::chrono::duration<double>(now - when).count()) + "]";
+        return "[" + all + "]";
     }
 
 private:
@@ -170,13 +164,13 @@ private:
         const bool there = m_pretend.empty() && ma_context_init(nullptr, 0, nullptr, &context) == MA_SUCCESS;
         ma_device device;
         bool open = false;
-        QString name;
+        std::string name;
         std::unique_lock<std::mutex> lock(m_mutex);
         while (m_running)
         {
             m_changed = false;
             const bool on = m_on, look = std::exchange(m_look, false);
-            const QString wanted = m_name;
+            const std::string wanted = m_name;
             lock.unlock();
 
             if (open && (!on || wanted != name || m_gone))
@@ -184,8 +178,8 @@ private:
                 close(device);
                 open = false;
             }
-            QString problem;
-            QStringList inputs;
+            std::string problem;
+            std::vector<std::string> inputs;
             const bool search = look || (on && !open);
             if (search && there)
             {
@@ -196,18 +190,18 @@ private:
                 const ma_device_id *id = nullptr;
                 for (ma_uint32 i = 0; i < count; i++)
                 {
-                    const QString one = QString::fromUtf8(found[i].name);
+                    const std::string one = found[i].name;
                     if (one == wanted && !id)
                         id = &found[i].id;
-                    inputs << one;
+                    inputs.push_back(one);
                 }
                 if (on && !open)
                 {
                     m_gone = false;
                     if (!count)
                         problem = "This computer has no sound input";
-                    else if (!wanted.isEmpty() && !id)
-                        problem = QString("%1 is not there").arg(wanted);
+                    else if (!wanted.empty() && !id)
+                        problem = wanted + " is not there";
                     else if (!start(context, device, id))
                         problem = "This sound input can't be opened";
                     else
@@ -216,7 +210,7 @@ private:
             }
             else if (search && !m_pretend.empty())
             {
-                inputs << "Pretended input";
+                inputs.push_back("Pretended input");
                 if (on && !open)
                     open = play();
             }
@@ -366,8 +360,8 @@ private:
     std::mutex m_mutex;
     std::condition_variable m_wake;
     bool m_running = true, m_changed = false, m_on = false, m_look = false, m_open = false;
-    QString m_name, m_problem;
-    QStringList m_inputs;
+    std::string m_name, m_problem;
+    std::vector<std::string> m_inputs;
     std::atomic<bool> m_gone{false}, m_playing{false};
     std::atomic<float> m_level{0};
     std::atomic<int> m_only{0}, m_from{-1}; // the chosen channel, from 1 on, and the one that timecode was found on, from 0 on

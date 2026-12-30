@@ -6,7 +6,7 @@
 // the job of the show. On that socket it hears that the rig changed, and it sends the light while
 // somebody looks at it (StageWire's api/app/domains/lighting/live_console.py).
 //
-// `io` does the talking (engine/console/web.h): http(id, method, url, headers, body) answers in
+// `io` does the talking (engine/console/web.mjs): http(id, method, url, headers, body) answers in
 // `web`, socketOpen(url), socketSend(text) and socketClose() answer in `socket`. saveStagewire(text)
 // keeps the key on this computer, apart from the show, and computer() is the name of this computer.
 

@@ -31,6 +31,19 @@ function pairUp(s, level = 'full', screen = 9, at = 11) {
   return s.of(screen, 'welcome')[0]?.token;
 }
 
+test('when the console can not listen after all, the screen says why', () => {
+  const s = setup();
+  s.say(1, { type: 'remote', do: 'set', on: true, network: LAN });
+  assert.equal(s.remote().problem, '');
+  s.host.shut('The port is taken');
+  assert.deepEqual([s.remote().address, s.remote().problem], ['', 'The port is taken']);
+  s.say(1, { type: 'remote', do: 'pair', level: 'full' }); // no code for a door that is closed
+  assert.equal(s.remote().pair, null);
+  s.host.idle(12); // and it tries again
+  assert.deepEqual(s.asked, [LAN.address, LAN.address]);
+  assert.deepEqual([s.remote().address, s.remote().problem], [LAN.address, '']);
+});
+
 test('nobody is let in until it is switched on, and then only on the chosen network', () => {
   const s = setup();
   assert.equal(s.remote().on, false);

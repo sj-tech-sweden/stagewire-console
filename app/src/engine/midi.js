@@ -13,7 +13,7 @@ const HANDS_OFF = 0.5; // a motor waits this long after the fader was moved by h
 const ECHO = 0.25; // what a fader sends while its motor runs is not a hand
 const SETTLE = 0.3; // after opening, some devices send nonsense
 
-// io: midiPorts() -> JSON names, midiOpen(name, on) -> false when it can't, midiSend(name, bytes), saveMidi(text)
+// io: midiPorts() -> JSON names, midiOpen(name, on) -> false when it can't and nothing when that is not known yet, midiSend(name, bytes), saveMidi(text)
 const STEPS = { next: 1, previous: -1, whole: 0 };
 export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () => null, heard() {} } }) {
   let settings = {};
@@ -36,15 +36,15 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
   const global = (d, [status, ...rest]) => send(d, [status | (d.set.channel - 1), ...rest]);
 
   // Forgets what the device shows, so all of it is sent again
-  const fresh = (d) => { d.shown = new Map(); }; // a map for the same reason as in engine.js
+  const fresh = (d) => { d.shown = new Map(); };
 
   function open(d, now) {
     const on = d.set.on || clock.wanted() === d.name;
     if (!on) d.busy = false;
     if (d.open === on) return;
     const done = io.midiOpen(d.name, on);
-    d.busy = on && !done; // tried again every second
-    d.open = on && done;
+    d.busy = on && done === false; // tried again every second
+    d.open = on && !!done;
     if (!d.open) {
       letGo(d);
       return;

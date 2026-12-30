@@ -1,5 +1,4 @@
-// The console without a screen. The C++ program in engine/console runs this file in Qt's JavaScript
-// engine: it is where the show lives and the DMX levels come from. Screens connect to it, send their
+// The console without a screen. The program in engine/console runs this file: it is where the show lives and the DMX levels come from. Screens connect to it, send their
 // commands here and follow along with an engine of their own (src/link.js).
 //
 // To a screen:   snapshot { at, mine, state }, command { at, command, args }, ack { n }, sync { at, digest, beat }, lights { ... },
@@ -15,7 +14,6 @@
 // To the one of those that was used last, from the keys of another device: key { key }, tap { kind, id }. pad {} asks for what is typed.
 // Other devices say who they are first, see remote.js.
 
-import './old-js.js';
 import { createEngine } from './engine.js';
 import { demoShow } from './demo.js';
 import { isShow, readShow } from './show.js';
@@ -294,6 +292,13 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
       time = now;
       midi.got(name, messages, now);
     },
+    // Other controllers are there, or one could be opened or not
+    devices(now) {
+      time = now;
+      midi.look(now);
+    },
+    // The console could not listen for other devices after all
+    shut(why) { remote.shut(why); },
     // Times that were heard in the sound, see timecode.js
     ltc(frames, now) {
       time = now;
@@ -372,7 +377,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
         const sync = { type: 'sync', at: now, beat: engine.beat() };
         if (toSync && !busy && now - changed > SYNC_AFTER) {
           toSync = false;
-          sync.digest = digestOf(engine.state, io.digest && ((text) => io.digest(text)));
+          sync.digest = digestOf(engine.state);
         }
         everyone(sync);
         everyone(lights());

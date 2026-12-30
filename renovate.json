@@ -6,23 +6,9 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "QLC+ has no release of this version yet, so it follows the newest commit",
-      "managerFilePatterns": [
-        "/^engine/test\\.py$/"
-      ],
-      "matchStrings": [
-        "QLC_COMMIT = \"(?<currentDigest>[a-f0-9]{40})\""
-      ],
-      "depNameTemplate": "QLC+",
-      "packageNameTemplate": "https://github.com/mcallegari/qlcplus",
-      "currentValueTemplate": "master",
-      "datasourceTemplate": "git-refs"
-    },
-    {
-      "customType": "regex",
       "description": "RtMidi's releases, by their commit",
       "managerFilePatterns": [
-        "/^engine/test\\.py$/"
+        "/^engine/build\\.py$/"
       ],
       "matchStrings": [
         "RTMIDI_COMMIT = \"(?<currentDigest>[a-f0-9]{40})\"  # (?<currentValue>\\d+\\.\\d+\\.\\d+)"
@@ -35,7 +21,7 @@
       "customType": "regex",
       "description": "miniaudio's releases, by their commit",
       "managerFilePatterns": [
-        "/^engine/test\\.py$/"
+        "/^engine/build\\.py$/"
       ],
       "matchStrings": [
         "MINIAUDIO_COMMIT = \"(?<currentDigest>[a-f0-9]{40})\"  # (?<currentValue>\\d+\\.\\d+\\.\\d+)"
@@ -43,17 +29,6 @@
       "depNameTemplate": "miniaudio",
       "packageNameTemplate": "mackron/miniaudio",
       "datasourceTemplate": "github-tags"
-    }
-  ],
-  "packageRules": [
-    {
-      "description": "QLC+ changes almost every day. Once a month is enough, and the engine tests run on it",
-      "matchPackageNames": [
-        "https://github.com/mcallegari/qlcplus"
-      ],
-      "schedule": [
-        "before 6am on the first day of the month"
-      ]
     }
   ]
 }

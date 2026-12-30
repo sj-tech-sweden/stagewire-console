@@ -3,9 +3,7 @@
 
 #pragma once
 
-#include <QtGlobal>
-
-#if defined(Q_OS_WIN) && defined(_M_X64)
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
 #include <windows.h>
 #include <dbghelp.h>
 

@@ -15,8 +15,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 (async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'console-docs-'));
-  const binary = [path.join(app, 'console'), path.join(app, 'console.exe'), path.join(app, 'console.app/Contents/MacOS/console')].find((f) => fs.existsSync(f));
-  const program = spawn(binary, ['--port', PORT, '--app', app, '--data', data, '--pretend-midi'], { stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' } });
+  const program = spawn(process.execPath, [path.join(app, 'main.mjs'), '--port', PORT, '--app', app, '--data', data, '--pretend-midi'], { stdio: ['pipe', 'ignore', 'ignore'] });
   const address = `http://127.0.0.1:${PORT}/`;
   for (let i = 0; i < 100 && !(await fetch(address).then((r) => r.ok, () => false)); i++) await wait(100);
   const browser = await chromium.launch();

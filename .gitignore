@@ -2,11 +2,10 @@ node_modules/
 dist/
 /desktop/console/
 /desktop/out/
-# Made by engine/test.py
+# Made by engine/build.py
 /engine/build/
-/engine/qlcplus/
 /engine/miniaudio/
 /engine/rtmidi/
-# QLC+'s build writes its config header next to the top CMakeLists.txt
-/engine/engine/
+# Fetched by engine/make-library.js
+/engine/qlcplus/
 __pycache__/

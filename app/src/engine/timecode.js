@@ -256,7 +256,7 @@ export function rateOfSound(drop, perSecond, wanted) {
 const NEAR = 0.12; // seconds: a time that is this close is the same clock
 const STEP = 0.5; // a bigger step forward is a jump
 
-export const SEARCHED = 16; // how many channels ltc.h looks at to find timecode by itself
+export const SEARCHED = 16; // how many channels engine/lights/ltc.h looks at to find timecode by itself
 const channelOf = (v) => (Number.isInteger(v) && v > 0 && v < 255 ? v : 0); // 0 finds the one with timecode
 
 // io: sound(wanted) -> { inputs, open, problem, channels, found, level }, saveTimecode(text). `ports` gives the names of

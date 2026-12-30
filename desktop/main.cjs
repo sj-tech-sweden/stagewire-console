@@ -8,10 +8,6 @@ const PORT = 7790;
 const address = `http://127.0.0.1:${PORT}/`;
 // `npm start` runs what engine/package.py made for this computer, an installed app has it inside
 const parts = app.isPackaged ? path.join(process.resourcesPath, 'console') : path.join(__dirname, 'console');
-const binary = {
-  darwin: path.join(parts, 'console.app/Contents/MacOS/console'),
-  win32: path.join(parts, 'console.exe'),
-}[process.platform] ?? path.join(parts, 'console');
 
 const MOST_WINDOWS = 9;
 const windows = new Map(); // number -> window. Each one shows its own layout (app/src/windows.js)
@@ -39,7 +35,10 @@ function startEngine() {
   const log = openLog(path.join(data, 'engine.log'));
   const note = (text) => { try { fs.writeSync(log, `\n${new Date().toISOString()} ${text}\n`); } catch (error) { console.error(error); } };
   const started = Date.now();
-  engine = spawn(binary, ['--port', PORT, '--app', parts, '--data', path.join(data, 'show')], { detached: true, stdio: ['ignore', log, log], windowsHide: true });
+  // This same program runs it, as if it was Node
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+  delete env.NODE_OPTIONS; // made for something else on this computer
+  engine = spawn(process.execPath, [path.join(parts, 'main.mjs'), '--port', PORT, '--app', parts, '--data', path.join(data, 'show')], { detached: true, stdio: ['ignore', log, log], windowsHide: true, env });
   engine.unref();
   note(`StageWire Console ${app.getVersion()} on ${process.platform} ${process.getSystemVersion()} started its engine, process ${engine.pid}`);
   engine.once('error', (error) => { failures = 9; console.error(error); });

@@ -3,7 +3,7 @@
 How to build, test and release the console. The rules for changing the code are in [AGENTS.md](../AGENTS.md).
 
 **In this guide:** [The parts](#the-parts) · [What you need](#what-you-need) · [The screen](#the-screen) ·
-[The console program](#the-console-program) · [The engine tests](#the-engine-tests) · [The fixture library](#the-fixture-library) ·
+[The console program](#the-console-program) · [The fixture library](#the-fixture-library) ·
 [The guides and their pictures](#the-guides-and-their-pictures) · [Versions of Windows and macOS](#versions-of-windows-and-macos) · [Releases](#releases)
 
 ## The parts
@@ -11,24 +11,27 @@ How to build, test and release the console. The rules for changing the code are 
 | Folder | What it is |
 |---|---|
 | `app/` | The screen: Vue 3, Quasar and StageWire's shared design system (`@sj-tech-sweden/ui`). `app/src/engine/` holds the console's rules |
-| `engine/` | QLC+'s engine built without its interface, the program that sends the DMX (`console/`), and tests |
+| `engine/` | The console program (`console/`, JavaScript), the small one that sends the DMX (`lights/`, C++), and tests |
 | `desktop/` | The app for Mac and Windows (Electron). It starts the program and shows the screen |
 | `docs/` | These guides |
 
-The rules sit behind two calls, `run(command, args)` and `output()`. The screen runs them to answer at once. The program,
-`engine/console/main.cpp`, runs the same ones (`app/dist/host.js`) in Qt's JavaScript engine, and those are the ones that count. It turns them into DMX
-(`app/src/engine/dmx.js`) and sends it with QLC+'s sACN and Art-Net plugins, 50 times a second. It keeps the show, and serves the
-screen at `http://127.0.0.1:7790`, to this computer only until somebody allows other devices. When the screen freezes or closes, the lights go on.
+The rules sit behind two calls, `run(command, args)` and `output()`. The screen runs them to answer at once. The console program,
+`engine/console/main.mjs`, runs the same ones (`app/dist/host.js`), and those are the ones that count. It turns them into DMX
+(`app/src/engine/dmx.js`), keeps the show, talks to StageWire, and serves the screen at `http://127.0.0.1:7790`, to this computer only until
+somebody allows other devices. It is JavaScript that the desktop app runs with its own Electron, as if that was Node. When the screen freezes or
+closes, the lights go on.
+
+The lights program, `engine/lights`, does what JavaScript can't: it sends sACN and Art-Net exactly 50 times a second, and reaches the MIDI
+controllers and sound inputs. The console program starts it and talks to it over its input and output. `lights/main.cpp` says how.
 
 ## What you need
 
 - Node, for the screen and the desktop app.
-- For the engine: Python 3, git, CMake, Ninja, pkg-config, a C++ compiler and Qt 6 with Qt Multimedia and Qt WebSockets.
+- For the lights program: Python 3, git, CMake and a C++ compiler. On Windows that is Visual Studio's, on a Mac Xcode's.
 
 On Ubuntu 24.04:
 
-    sudo apt install cmake ninja-build pkg-config g++ libasound2-dev libudev-dev \
-        qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-websockets-dev qt6-tools-dev qt6-l10n-tools
+    sudo apt install cmake pkg-config g++ libasound2-dev
 
 ## The screen
 
@@ -40,43 +43,31 @@ On Ubuntu 24.04:
     node test/screen.cjs            # uses the built page in a browser (needs Playwright)
     node test/touch.cjs             # and with several fingers at once
 
-The rules also run in Qt, whose JavaScript is older than Node's. To run their tests there, in the version that the app has:
-
-    pip install "PySide6-Essentials==$(python3 app/test/qt/run.py --version)"
-    python3 app/test/qt/run.py
-
 ## The console program
 
-    python3 engine/test.py --build-only
+    python3 engine/build.py                                        # the lights program, in engine/build
     (cd app && npm run build)
-    python3 engine/package.py                                      # collects it in desktop/console
-    node engine/console/test.cjs desktop/console/console desktop/console   # Linux; needs Playwright
+    (cd engine/console && npm install)
+    python3 engine/package.py                                      # collects it all in desktop/console
+    node desktop/console/main.mjs                                  # without the app; the screen is at the address it prints
+    node engine/console/test.cjs desktop/console                   # needs Playwright
     (cd desktop && npm install && npm start)                       # the app in a window
     (cd desktop && npm run dist)                                   # a .dmg or an installer in desktop/out
 
-## The engine tests
+The test uses the screen in a browser and checks the DMX that comes out. The MIDI controller and the sound input in it are pretended, but on
+GitHub's Mac the controller goes through the system's own MIDI. With `ELECTRON=<path of Electron>` it runs in that instead of in Node.
+With `--times` the programs print how long things take, and how late the DMX went out.
 
-    python3 engine/test.py
-
-This downloads QLC+ at a fixed commit, builds its engine and sACN plugin unmodified, and runs:
-
-- **fader test**: a simulated motor fader, set up with QLC+'s X-Touch Compact profile, drives our executors.
-- **output test**: 20 fixtures on four universes. The levels that arrive as sACN are compared with what
-  an MA-style console should send, and the frame rate is measured.
-
-PASS and FAIL lines are requirements. NOTE lines show how QLC+ behaves, without judging it.
-
-QLC+ turns multicast loopback off, so on one computer the output test uses unicast.
-`sudo engine/output-test/multicast_linux.sh` runs it over multicast on Linux.
-
-GitHub runs the same tests on Linux, Mac and Windows when `engine/` or `desktop/` changes, and packs the
-app for Mac and Windows. The downloads are under the run's artifacts.
+GitHub runs the test on Linux, Mac and Windows when `engine/` or `desktop/` changes, and packs the app for Mac and Windows. The downloads are
+under the run's artifacts. Started by hand on a branch it does the same, and leaves the `try` release alone.
 
 ## The fixture library
 
 `app/src/library.json` is made from QLC+'s fixture definitions:
 
     node engine/make-library.js
+
+It downloads them at a fixed commit, which is in the script.
 
 ## The guides and their pictures
 
@@ -90,12 +81,9 @@ The parts are `overview`, `start`, `layouts`, `values`, `presets`, `cues`, `show
 
 ## Versions of Windows and macOS
 
-Qt and Electron decide the oldest versions that work: Windows 10 version 1809 and macOS 13. When one of them is updated, check its list of
-[supported platforms](https://doc.qt.io/qt-6/supported-platforms.html). The numbers are in [Getting started](getting-started.md#1-install-it), `README.md`,
-`engine/CMakeLists.txt` and `engine/package.py`, which stops when a part of the Mac app needs a newer macOS.
-
-With a new version of Qt, run `python3 engine/licences/qt_parts.py` with that version. It collects the licences of the parts that Qt
-takes from others. `engine/package.py` stops when they are of another version.
+Electron decides the oldest versions that work: Windows 10 and macOS 13. When it gets a new version, look in its release notes whether that
+changed. The numbers are in [Getting started](getting-started.md#1-install-it), `README.md`, `engine/CMakeLists.txt` and `engine/package.py`,
+which stops when the lights program needs a newer macOS.
 
 ## Releases
 
@@ -109,4 +97,4 @@ What people read on the release comes from `.github/release-notes`: write a shor
 It reads the commit messages, which start with `feat:` or `fix:`. For its pull request to start the tests it needs
 a secret called `RELEASE_PLEASE_TOKEN`; without one, Actions must be allowed to create pull requests.
 
-Renovate keeps the packages and the fixed commits of QLC+ (once a month), RtMidi and miniaudio up to date.
+Renovate keeps the packages and the fixed commits of RtMidi and miniaudio up to date.

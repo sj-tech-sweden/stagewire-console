@@ -1,4 +1,4 @@
-// Makes the screen's fixture library, app/src/library.json, from the QLC+ checkout that test.py fetched.
+// Makes the screen's fixture library, app/src/library.json, from QLC+'s fixture library, which it downloads at a fixed commit.
 //
 //   node engine/make-library.js
 //
@@ -8,9 +8,20 @@
 // Role and how are explained in app/src/qxf.js,
 // and app/src/library.js packs the ranges. The last list has degrees, 0 when unknown.
 
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { pack } from '../app/src/library.js';
 import { readFixture } from '../app/src/qxf.js';
+
+const REPO = 'https://github.com/mcallegari/qlcplus';
+const COMMIT = '0f5f612ac4554ba28796cd5d00d43af1b0288d2d'; // a newer one has more fixtures
+
+const checkout = fileURLToPath(new URL('./qlcplus', import.meta.url));
+const git = (...args) => execFileSync('git', args, { stdio: 'inherit' });
+if (!existsSync(checkout)) git('clone', '--filter=blob:none', '--no-checkout', REPO, checkout);
+git('-C', checkout, 'sparse-checkout', 'set', 'resources/fixtures');
+git('-C', checkout, 'checkout', '--quiet', COMMIT);
 
 const from = new URL('./qlcplus/resources/fixtures/', import.meta.url);
 const out = new URL('../app/src/library.json', import.meta.url);

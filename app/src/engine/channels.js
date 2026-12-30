@@ -24,16 +24,11 @@ export function rgbOf(colour) {
   return two ? one.map((c, i) => Math.round((c + two[i]) / 2)) : one;
 }
 
-// Works something out once for each thing it is asked about. Not with a WeakMap: Qt's JavaScript crashes when it looks
-// in one after a key has been cleaned away. So it forgets everything now and then instead.
-const MOST = 200;
+// Works something out once for each thing it is asked about
 export function remembered(find) {
-  const known = new Map();
+  const known = new WeakMap();
   return (thing) => {
-    if (!known.has(thing)) {
-      if (known.size >= MOST) known.clear();
-      known.set(thing, find(thing));
-    }
+    if (!known.has(thing)) known.set(thing, find(thing));
     return known.get(thing);
   };
 }
