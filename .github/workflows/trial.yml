@@ -1,5 +1,5 @@
 name: Trial
-# Compares the trial of an engine without QLC+ and Qt (trial/) with the program in the app to download, on Windows and Mac.
+# Compares the trial of an engine without QLC+ and Qt (trial/) with the program in the app, on Windows and Mac.
 # Only on the branch of the trial. It publishes nothing.
 on:
   push:
@@ -7,6 +7,9 @@ on:
     paths: [trial/**, .github/workflows/trial.yml]
 permissions:
   contents: read
+  actions: read
+env:
+  BUILD: 52797914898 # the Engine run of main (PR 81) whose app is compared with. The `try` download changes with every pull request
 concurrency:
   group: trial-${{ github.ref }}
   cancel-in-progress: true
@@ -39,7 +42,7 @@ jobs:
         shell: pwsh
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release download try --pattern "*win-x64.exe" --dir download
+          gh run download $env:BUILD --name windows --dir download
           Start-Process (Get-ChildItem download/*.exe).FullName /S -Wait
           $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "StageWire Console.exe" | Select-Object -First 1
           $parts = Join-Path $app.DirectoryName "resources/console"
@@ -48,8 +51,8 @@ jobs:
         if: runner.os == 'macOS'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release download try --pattern "*mac-arm64.dmg" --dir download
-          hdiutil attach -nobrowse -mountpoint /tmp/dmg download/*.dmg
+          gh run download "$BUILD" --name mac --dir download
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg download/*arm64.dmg
           cp -R "/tmp/dmg/StageWire Console.app" /tmp/
           inside="/tmp/StageWire Console.app/Contents"
           { echo "APP=$inside/MacOS/StageWire Console"; echo "PARTS=$inside/Resources/console"; echo "ENGINE=$inside/Resources/console/console.app/Contents/MacOS/console"; } >> "$GITHUB_ENV"
