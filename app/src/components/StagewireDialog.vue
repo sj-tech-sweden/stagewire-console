@@ -54,7 +54,7 @@
             <ul class="sw__news"><li v-for="line in changedHere" :key="line">{{ line }}</li></ul>
           </template>
           <template v-if="asks.length">
-            <h3>Changed in both places</h3>
+            <h3>{{ linking ? 'Different here and in StageWire' : 'Changed in both places' }}</h3>
             <p class="note">Which one do you want to keep?</p>
             <div v-if="asks.length > 1" class="form__buttons form__buttons--start">
               <q-btn no-caps flat dense color="primary" label="All from here" @click="answerAll('here')" />
@@ -70,7 +70,7 @@
             <q-option-group v-model="others" dense :options="otherOptions" :aria-label="`What to do with ${count === 1 ? 'it' : 'them'}`" />
           </template>
 
-          <q-checkbox v-if="editor && !first && (changedHere.length || asks.length)" v-model="send" dense label="Send my changes to StageWire" />
+          <q-checkbox v-if="editor && (changedHere.length || asks.length)" v-model="send" dense label="Send my changes to StageWire" />
           <p v-if="!editor && (changedHere.length || asks.length)" class="note">Your StageWire account can only look, so what you changed stays here.</p>
           <p v-if="!first" class="note">Fixture numbers, looks and cues stay as they are.</p>
           <div class="form__buttons form__buttons--start">
@@ -192,6 +192,8 @@ const VALUES = {
   spot: [(one) => [one.place, one.pos ? metres(one.pos) : `${metres([one.x, one.y, one.z])}, ${one.length} m long`].filter(Boolean).join(', '),
     (from) => [rig.value.trusses.find((t) => t.sw === from.on)?.name, from.pos ? metres(from.pos) : from.length ? `${metres([from.x, from.y, from.z])}, ${from.length} m long` : ''].filter(Boolean).join(', ') || 'No place'],
 };
+// One that is found by its address can have another name in StageWire, although nobody changed it
+const linking = computed(() => plan.value.change.some((c) => c.what.includes('link') && asks.value.some((q) => q.id === c.id)));
 const questionsOf = computed(() => asks.value.map((q) => {
   const one = q.kind === 'fixtures' ? fixtureOf(q.id) : trussOf(q.id);
   const called = !one ? q.from.name : q.kind === 'fixtures' ? `Fixture ${one.id}, ${one.name}` : one.name;

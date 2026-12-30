@@ -373,9 +373,11 @@ test('an executor goes off when later ones have taken over everything it does', 
   assert.ok(on(12));
   run('setExec', { exec: 12, yields: true });
   exec(15).cues[0].values[2].g = null;
+  run('page', { to: state.page }); // only a command makes the engine look at the cues again
   wait(0.1);
   assert.ok(on(12));
   exec(15).cues[0].values[2].g = { v: 0 };
+  run('page', { to: state.page }); // only a command makes the engine look at the cues again
   wait(0.1);
   assert.equal(on(12), false);
 
@@ -517,6 +519,7 @@ test('the brightest wins on the dimmers of an executor that is set to it', () =>
   wait(1);
   // one of its own does
   exec(12).cues[0].values[1].fxDim = { fx: { ...newEffect('fall'), spread: 0, time: { beats: 1 }, i: 0, n: 1 } };
+  run('page', { to: state.page }); // only a command makes the engine look at the cues again
   const seen = Array.from({ length: 20 }, () => { wait(0.07); return look(1).dim; });
   assert.ok(Math.min(...seen) < 20 && Math.max(...seen) > 40);
   delete exec(12).cues[0].values[1].fxDim;

@@ -111,7 +111,7 @@ export function afterSync(show, { at, shared } = { at: new Map(), shared: () => 
 //   add, change { id, from, what }   comes from StageWire
 //   send { add: ids, change { id, sw, from, what }, gone { sw, from } }   goes there
 //   send.layout { id, sw, from }   StageWire doesn't know what the channels of its type do, and here it is known
-//   ask { key, kind, id, sw, from, field }   changed in both places. `field` 'gone' was deleted there
+//   ask { key, kind, id, sw, from, field }   changed in both places, or found by its address and called something else. `field` 'gone' was deleted there
 //                                  and 'deleted' was deleted here, while the other place still has it
 //   same { id, from, what }        changed in both places to the same
 //   local: ids that stay here only. `extra`: every id that is not in the job
@@ -158,6 +158,8 @@ export function planRig(show, rig) {
       if (alike) {
         kept.add(alike.id);
         out.change.push({ id: alike.id, from: f, what: ['link', ...(kind === 'trusses' || f.pos ? ['spot'] : [])] });
+        // Which name is the right one is not known. Trusses are found by their name
+        if (alike.name !== f.name) ask({ id: alike.id, sw: f.sw, from: f, field: 'name' });
       } else if (!deleted.has(f.sw)) out.add.push(f);
       else if (changedIn(wasOf(kind, f), deleted.get(f.sw).was).length) ask({ sw: f.sw, from: f, field: 'deleted' });
       else out.send.gone.push({ sw: f.sw, from: f });
@@ -257,6 +259,8 @@ export function takeRig(state, { rig, remove = false, sent = [], keep = [], drop
     const from = rig[kind].find((f) => f.sw === sw);
     if (!one || !from) continue;
     const fresh = one.sw?.id !== sw;
+    // One that is found by its address: only its name was sent, and the plan below links it
+    if (fresh && !('address' in mine) && kind === 'fixtures') continue;
     const was = wasOf(kind, from);
     const before = fresh ? { was, mine } : { was: one.sw.was, mine: mineIn(kind, one) };
     one.sw = { id: sw, job: rig.job.id, was: { ...before.was, ...Object.fromEntries(Object.keys(mine).map((field) => [field, was[field]])) }, mine: { ...before.mine, ...mine } };
@@ -286,6 +290,7 @@ export function takeRig(state, { rig, remove = false, sent = [], keep = [], drop
   for (const t of stage.trusses) if (local.trusses?.includes(t.id)) delete t.sw;
 
   const plan = planRig(show, rig);
+  const named = [];
   for (const [kind, part] of [['fixtures', plan], ['trusses', plan.trusses]]) {
     for (const { id, from, what } of part.same) {
       const one = listOf(show, kind).find((f) => f.id === id);
@@ -294,6 +299,10 @@ export function takeRig(state, { rig, remove = false, sent = [], keep = [], drop
     }
     // The questions that are left: StageWire's answer
     for (const { id, sw, from, field } of part.ask) {
+      if (part.change.some((c) => c.id === id && c.what.includes('link')) && (keep.includes(`${sw}:${field}`) || sent.some((s) => s.kind === kind && s.sw === sw))) {
+        named.push(id); // it keeps its own name, and that is a change to send later
+        continue;
+      }
       if (field === 'deleted') {
         part.add.push(from);
         show.stagewire.gone = show.stagewire.gone.filter((g) => g.id !== sw);
@@ -307,6 +316,7 @@ export function takeRig(state, { rig, remove = false, sent = [], keep = [], drop
   }
   // What somebody changed here and StageWire doesn't have yet stays a change
   const open = new Map(['trusses', 'fixtures'].map((kind) => [kind, new Map((kind === 'fixtures' ? plan : plan.trusses).send.change.map((c) => [c.id, c.what]))]));
+  for (const id of named) open.get('fixtures').set(id, ['name']);
 
   const dropped = [...(drop.fixtures ?? []), ...(remove ? plan.extra : [])];
   if (dropped.length) {

@@ -420,3 +420,34 @@ test('other channels in both places are a question, also under the same name', (
   s.sync({ answer: 'here' });
   assert.deepEqual([s.changes.fixtures[0].type.own, s.changes.fixtures[0].type.mode_id], [true, 'par4']);
 });
+
+test('one that is found by its address asks which name to keep', () => {
+  const start = () => {
+    const s = setup();
+    s.raw.graph.devices.push({ ...structuredClone(s.node('f4')), id: 'g5', name: 'Front', attributes: { ...s.node('f4').attributes, fixture_id: 'f5', universe: 7, dmx_address: 1 } });
+    s.run('patchAdd', { type: s.show().types[0], count: 1, first: 50, name: 'By hand', universe: 7, address: 1, place: 'Floor' });
+    assert.deepEqual(s.asks(), [[50, 'name']]);
+    return s;
+  };
+  const own = (s) => s.show().fixtures.find((f) => f.id === 50);
+  const there = start();
+  there.sync({ answer: 'there' });
+  assert.deepEqual([own(there).name, own(there).sw.id], ['Front', 'f5']);
+  there.same();
+
+  const here = start();
+  here.sync({ answer: 'here' });
+  assert.deepEqual(here.changes.fixtures.map((f) => Object.keys(f)), [['id', 'revision', 'name']]);
+  assert.deepEqual([own(here).name, own(here).sw.id, here.node('f5').name], ['By hand', 'f5', 'By hand']);
+  assert.equal(own(here).place, 'Back', 'its place comes from StageWire');
+  here.same();
+
+  // not sent: it is a change from here, that can go there later
+  const later = start();
+  later.sync({ answer: 'here', send: false });
+  assert.deepEqual([own(later).name, later.node('f5').name], ['By hand', 'Front']);
+  assert.deepEqual([later.asks(), later.plan().send.change.map((c) => [c.id, c.what])], [[], [[50, ['name']]]]);
+  later.sync();
+  assert.equal(later.node('f5').name, 'By hand');
+  later.same();
+});

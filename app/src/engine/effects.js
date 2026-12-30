@@ -66,28 +66,39 @@ export function placesOf(fixtures) {
 
 // The place in the row of pixel k of a fixture that has px of them. On a matrix whole columns or rows
 // move as one. A column counts as one step, also next to fixtures that are not a matrix.
+// What is from here on runs for every pixel in every frame, so it makes as few new things as it can.
 function placeOf(fx, k, px, fixture) {
-  if (fx.over === 'whole') return fx;
+  const { i, n, of, at } = fx;
+  if (fx.over === 'whole') return { i, n };
   const { cols, rows } = gridOf(fixture);
   if (px > 1) {
-    const [col, row] = spotOf(fixture, k);
+    const spot = spotOf(fixture, k);
+    const col = spot[0];
+    const row = spot[1];
     if (cols > 1 && rows > 1 && fx.along !== 'pixels') {
-      if (fx.along === 'rows') return { ...fx, i: row, n: rows };
-      if (fx.over === 'each') return { ...fx, i: col, n: cols };
-      if (fx.of && fx.px === px) return { ...fx, i: fx.at / rows + col, n: fx.of / rows };
-      return { ...fx, i: fx.i * cols + col, n: fx.n * cols };
+      if (fx.along === 'rows') return { i: row, n: rows };
+      if (fx.over === 'each') return { i: col, n: cols };
+      if (of && fx.px === px) return { i: at / rows + col, n: of / rows };
+      return { i: i * cols + col, n: n * cols };
     }
     k = row * cols + col;
   }
-  if (fx.over === 'each') return px > 1 ? { ...fx, i: k, n: px } : fx;
-  if (fx.of && fx.px === px) return { ...fx, i: fx.at + k, n: fx.of };
-  return { ...fx, i: fx.i * px + k, n: fx.n * px };
+  if (fx.over === 'each') return px > 1 ? { i: k, n: px } : { i, n };
+  if (of && fx.px === px) return { i: at + k, n: of };
+  return { i: i * px + k, n: n * px };
 }
 
-// Where a fixture is in its round. `rounds` counts up for as long as the effect runs.
-function phase(fx, rounds) {
-  let [i, n] = fx.block > 1 ? [Math.floor(fx.i / fx.block), Math.ceil(fx.n / fx.block)] : [fx.i, fx.n];
-  if (fx.mirror) [i, n] = [Math.min(i, n - 1 - i), n > 1 ? Math.ceil(n / 2) : n];
+// Where a fixture is in its round. `rounds` counts up for as long as the effect runs. `place` is { i, n }.
+function phase(fx, rounds, place) {
+  let { i, n } = place;
+  if (fx.block > 1) {
+    i = Math.floor(i / fx.block);
+    n = Math.ceil(n / fx.block);
+  }
+  if (fx.mirror) {
+    i = Math.min(i, n - 1 - i);
+    if (n > 1) n = Math.ceil(n / 2);
+  }
   const away = (i / n) * fx.spread;
   if (FX[fx.shape].steps) { // backwards is all of it in reverse, the steps too
     if (fx.dir === 'back') return { i, n, p: part(-rounds - away) };
@@ -103,8 +114,8 @@ function phase(fx, rounds) {
 }
 
 // Reads the steps at its place in the round. `under` is what counts when a fixture is not in a step.
-function stepAt(fx, rounds) {
-  const { p } = phase(fx, rounds);
+function stepAt(fx, rounds, place) {
+  const { p } = phase(fx, rounds, place);
   const { steps } = fx;
   let at = p * steps.reduce((sum, step) => sum + step.len, 0) + 1e-9;
   let k = 0;
@@ -121,11 +132,11 @@ function stepAt(fx, rounds) {
   };
 }
 // `o` is a fixture, or one pixel of it
-function steps(o, fx, rounds, jumps, attrs = FX_ON[FX[fx.shape].attr]) {
+function steps(o, fx, rounds, place = fx, jumps = false, attrs = FX_ON[FX[fx.shape].attr]) {
   if (!fx.steps.length) return;
   const depth = (fx.size / 100) * (fx.amount ?? 1);
   if (!(depth > 0)) return;
-  const at = stepAt(fx, rounds);
+  const at = stepAt(fx, rounds, place);
   for (const attr of attrs) {
     if (!(attr in o)) continue;
     if (fx.around && attr === 'dim') o.dim *= 1 - depth + (depth * at(attr, 100)) / 100;
@@ -139,34 +150,36 @@ function steps(o, fx, rounds, jumps, attrs = FX_ON[FX[fx.shape].attr]) {
   }
 }
 
-function dim(o, fx, rounds) {
-  if (FX[fx.shape].steps) return steps(o, fx, rounds);
-  const { i, n, p } = phase(fx, rounds);
-  const lit = Math.max(fx.width / 100, 1 / n);
-  const wave = {
-    chase: () => (p < lit ? 1 : 0),
-    wave: () => 0.5 + 0.5 * Math.cos(p * 2 * Math.PI),
-    build: () => p,
-    fall: () => 1 - p,
-    random: () => (luck(Math.floor(rounds * 8), i) < fx.width / 100 ? 1 : 0),
-  }[fx.shape]();
-  const depth = (fx.size / 100) * (fx.amount ?? 1);
-  o.dim *= 1 - depth + depth * wave;
+// How bright it is at its place in the round, from 0 to 1
+function wave(fx, rounds, place) {
+  const { i, n, p } = phase(fx, rounds, place);
+  switch (fx.shape) {
+    case 'chase': return p < Math.max(fx.width / 100, 1 / n) ? 1 : 0;
+    case 'wave': return 0.5 + 0.5 * Math.cos(p * 2 * Math.PI);
+    case 'build': return p;
+    case 'fall': return 1 - p;
+    default: return luck(Math.floor(rounds * 8), i) < fx.width / 100 ? 1 : 0; // random
+  }
 }
 
-function colour(o, fx, rounds, jumps) {
-  if (FX[fx.shape].steps) return steps(o, fx, rounds, jumps, ['r', 'g', 'b']);
-  const { n, p } = phase(fx, rounds);
+function dim(o, fx, rounds, place) {
+  if (FX[fx.shape].steps) return steps(o, fx, rounds, place);
   const depth = (fx.size / 100) * (fx.amount ?? 1);
-  ['r', 'g', 'b'].forEach((c, k) => {
-    let to = 255 * Math.min(1, Math.max(0, Math.abs(((p * 6 + [0, 4, 2][k]) % 6) - 3) - 1)); // rainbow
-    let much = depth;
-    if (fx.shape !== 'rainbow') {
-      to = fx.colour[k];
-      much *= fx.shape === 'swap' ? (p < Math.max(fx.width / 100, 1 / n) ? 1 : 0) : 0.5 + 0.5 * Math.cos(p * 2 * Math.PI);
-    }
-    o[c] = o[c] * (1 - much) + to * much;
-  });
+  o.dim *= 1 - depth + depth * wave(fx, rounds, place);
+}
+
+const RGB = ['r', 'g', 'b'];
+const RAINBOW = [0, 4, 2];
+function colour(o, fx, rounds, place, jumps) {
+  if (FX[fx.shape].steps) return steps(o, fx, rounds, place, jumps, RGB);
+  const { n, p } = phase(fx, rounds, place);
+  let much = (fx.size / 100) * (fx.amount ?? 1);
+  if (fx.shape === 'swap') much *= p < Math.max(fx.width / 100, 1 / n) ? 1 : 0;
+  else if (fx.shape !== 'rainbow') much *= 0.5 + 0.5 * Math.cos(p * 2 * Math.PI);
+  for (let k = 0; k < 3; k++) {
+    const to = fx.shape === 'rainbow' ? 255 * Math.min(1, Math.max(0, Math.abs(((p * 6 + RAINBOW[k]) % 6) - 3) - 1)) : fx.colour[k];
+    o[RGB[k]] = o[RGB[k]] * (1 - much) + to * much;
+  }
 }
 
 // Changes the values `o` of one fixture. `roundsOf` tells how far an effect has come. A fixture with
@@ -178,22 +191,30 @@ export function applyEffects(o, roundsOf, fixture = {}, jumps = false) {
   if (o.fxPos && FX[o.fxPos.shape].steps) steps(o, o.fxPos, roundsOf(o.fxPos));
   else if (o.fxPos) {
     const fx = o.fxPos;
-    const a = phase(fx, roundsOf(fx)).p * 2 * Math.PI;
+    const a = phase(fx, roundsOf(fx), fx).p * 2 * Math.PI;
     const size = fx.size * (fx.amount ?? 1);
     if (fx.shape === 'circle') [o.pan, o.tilt] = [o.pan + Math.sin(a) * size * 0.8, o.tilt + Math.cos(a) * size * 0.35];
     else if (fx.shape === 'eight') [o.pan, o.tilt] = [o.pan + Math.sin(a) * size, o.tilt + Math.sin(2 * a) * size * 0.35];
     else if (fx.shape === 'nod') o.tilt += Math.sin(a) * size;
     else o.pan += Math.sin(a) * size;
   }
-  const [dims, colours] = [o.fxDim && roundsOf(o.fxDim), o.fxCol && roundsOf(o.fxCol)];
+  const dims = o.fxDim && roundsOf(o.fxDim);
+  const colours = o.fxCol && roundsOf(o.fxCol);
   // these are for the fixture as a whole
-  if (o.fxCol && FX[o.fxCol.shape].steps) steps(o, o.fxCol, colours, jumps, ['uv', 'wheel']);
-  const parts = Array.from({ length: pixels }, (_, k) => {
-    const part = { dim: o.dim, r: o.r, g: o.g, b: o.b };
-    if (o.fxDim) dim(part, placeOf(o.fxDim, k, pixels, fixture), dims);
-    if (o.fxCol) colour(part, placeOf(o.fxCol, k, pixels, fixture), colours, jumps);
-    return part;
-  });
+  if (o.fxCol && FX[o.fxCol.shape].steps) steps(o, o.fxCol, colours, o.fxCol, jumps, ['uv', 'wheel']);
+  if (pixels === 1 && !o.fxDim && !o.fxCol) return;
+  const parts = [];
+  const sum = { dim: 0, r: 0, g: 0, b: 0 };
+  for (let k = 0; k < pixels; k++) {
+    const one = { dim: o.dim, r: o.r, g: o.g, b: o.b };
+    if (o.fxDim) dim(one, o.fxDim, dims, placeOf(o.fxDim, k, pixels, fixture));
+    if (o.fxCol) colour(one, o.fxCol, colours, placeOf(o.fxCol, k, pixels, fixture), jumps);
+    parts.push(one);
+    sum.dim += one.dim;
+    sum.r += one.r;
+    sum.g += one.g;
+    sum.b += one.b;
+  }
   if (pixels > 1) o.pixels = parts;
-  for (const attr of ['dim', 'r', 'g', 'b']) if (attr in o) o[attr] = parts.reduce((sum, part) => sum + part[attr], 0) / pixels;
+  for (const attr of ['dim', 'r', 'g', 'b']) if (attr in o) o[attr] = sum[attr] / pixels;
 }

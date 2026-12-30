@@ -117,7 +117,7 @@ the executor that has them.
 ### Move or copy one
 
 Open its settings, press **Move it** or **Copy it**, and tap the executor where it goes. You can turn the page first, or type the number
-and press Enter. **Esc** stops it.
+and press Enter. To stop, tap the executor itself again or press **Esc**.
 
 - **Move it** to a place that is used, and the two change places. What plays goes on, and events on the [timeline](timecode.md) go along.
 - **Copy it** goes to an empty executor only. The copy has cues of its own, so a change in one leaves the other alone.

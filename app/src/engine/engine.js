@@ -91,6 +91,17 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const clocks = new Map(); // how many rounds every running effect has made
   const moves = new Map(); // values in the programmer that are still on their way
 
+  // What is the same in every frame until the next command, worked out once. While a command changes things
+  // nothing is kept. Only run() and restore() change the show, and what they change is forgotten here.
+  const kept = new Map();
+  let changing = 0;
+  function keep(key, make) {
+    if (changing) return make();
+    if (!kept.has(key)) kept.set(key, make());
+    return kept.get(key);
+  }
+  const holding = (exec, cue) => keep(`${exec.id} ${cue}`, () => tracked(exec, cue)); // read it only, it is used again
+
   // ── Look things up ──
   const fixture = (id) => state.show.fixtures.find((f) => f.id === id);
   const preset = (id) => state.show.presets.find((p) => p.id === id);
@@ -108,7 +119,9 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   // An entry is { v } for a value, { p } for a link to a preset, { fx } for an effect, or null for
   // "nothing from here on". A link is read when it is used, so a changed preset changes every cue.
   // A link to an effect also has the place of the fixture and how many there are, see effects.js.
-  const linked = (entry) => (entry?.p ? raw.show.presets.find((p) => p.id === entry.p) : undefined);
+  const byId = () => new Map(raw.show.presets.map((p) => [p.id, p]));
+  const presetFor = (id) => (changing ? raw.show.presets.find((p) => p.id === id) : keep('presets', byId).get(id));
+  const linked = (entry) => (entry?.p ? presetFor(entry.p) : undefined);
   function read(entry, fixtureId, attr, found = linked(entry)) {
     if (!entry) return undefined;
     if (!entry.p) return entry.fx ?? entry.v; // the steps of an effect in here have their values already
@@ -194,7 +207,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const exec = raw.show.executors.find((e) => e.id === +id);
       if (!exec) continue;
       list.push({
-        run, key: `x${id}`, target: run.off ? {} : tracked(exec, run.cue), before: run.prev ?? {},
+        run, key: `x${id}`, target: run.off ? {} : holding(exec, run.cue), before: run.prev ?? {},
         order: placeOf(exec, run) + (run.swap ? SWAPPED : 0), brightest: !!exec.brightest && !run.swap,
         level: run.flash ? 1 : exec.level / 100, speed: speedAt(exec.speed ?? 50), size: (exec.size ?? 100) / 100,
       });
@@ -202,11 +215,18 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     for (const [id, run] of withToggles ? Object.entries(raw.toggles) : []) {
       const found = raw.show.presets.find((p) => p.id === +id);
       if (!found) continue;
-      const links = linksTo(found, run.ids);
+      const links = keep(`links ${id}`, () => linksTo(found, run.ids));
       list.push({ run, key: `t${id}`, target: run.off ? {} : links, before: run.off ? links : {}, level: 1, speed: 1, size: 1, order: run.order });
     }
     return list.sort((a, b) => a.order - b.order);
   }
+
+  // Which values a layer gives, for each fixture: [fixture, before, target, attributes]
+  const givenBy = ({ key, before, target }) => keep(`given ${key}`, () => raw.show.fixtures.flatMap((f) => {
+    const [a, b] = [before[f.id] ?? {}, target[f.id] ?? {}];
+    const attrs = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((attr) => has(f, attr));
+    return attrs.length ? [[f, a, b, attrs]] : [];
+  }));
 
   // While a swap is held only the fixtures in it are lit, and the ones in an executor that is kept out
   // of swaps. Null when there is none.
@@ -216,7 +236,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     const lit = new Set();
     for (const [exec, run] of on) {
       if (!run.swap && !exec.stays) continue;
-      for (const [id, entries] of Object.entries(tracked(exec, run.cue))) if (Object.values(entries).some(Boolean)) lit.add(+id);
+      for (const [id, entries] of Object.entries(holding(exec, run.cue))) if (Object.values(entries).some(Boolean)) lit.add(+id);
     }
     return lit;
   }
@@ -240,7 +260,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       for (const attr of f.attrs) out[f.id][attr] = kind.rest[attr] ?? ATTRS[attr].def;
     }
     // A colour wheel would run through all the others on its way
-    const jumps = (id, attr) => !kinds[id].mixes && ['r', 'g', 'b'].includes(attr);
+    const jumps = (id, attr) => !kinds[id].mixes && (attr === 'r' || attr === 'g' || attr === 'b');
 
     // Dimmers of executors where the brightest wins, they go in when the others are done
     const least = {};
@@ -249,7 +269,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       for (const [id, dim] of Object.entries(least)) out[id].dim = Math.max(out[id].dim, dim);
     };
     let swapped = false;
-    for (const { run, key, target, before, level, speed, size, brightest } of preview ? [] : layers(at, toggles)) {
+    for (const layer of preview ? [] : layers(at, toggles)) {
+      const { run, key, level, speed, size, brightest } = layer;
       if (run.swap && !swapped) {
         raise();
         swapped = true;
@@ -260,14 +281,12 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         if (attr === 'dim') return value * level;
         return attr in FX_ATTRS ? { ...value, amount: level * size * (entry.part ?? 1), speed, by: speed === 1 ? '' : key } : value;
       };
-      for (const f of raw.show.fixtures) {
-        const a = before[f.id] ?? {};
-        const b = target[f.id] ?? {};
-        for (const attr of new Set([...Object.keys(a), ...Object.keys(b)])) {
-          if (!has(f, attr)) continue;
+      for (const [f, a, b, attrs] of givenBy(layer)) {
+        for (const attr of attrs) {
           const own = brightest && attr === 'dim';
           const under = own ? 0 : out[f.id][attr];
-          const [first, then] = [read(a[attr], f.id, attr), read(b[attr], f.id, attr)];
+          const first = read(a[attr], f.id, attr);
+          const then = read(b[attr], f.id, attr);
           const to = scale(attr, then, b[attr]) ?? under;
           const from = scale(attr, first, a[attr]) ?? under;
           const { t, waiting } = progressOf(run, attr, at, attr === 'dim' && to < from);
@@ -410,7 +429,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       .map(([id, run]) => ({ id: +id, run, exec: raw.show.executors.find((e) => e.id === +id) }))
       .filter(({ exec }) => exec)
       .sort((a, b) => placeOf(a.exec, a.run) - placeOf(b.exec, b.run));
-    const holds = on.map(({ exec, run }) => tracked(exec, run.cue));
+    const holds = on.map(({ exec, run }) => holding(exec, run.cue));
     const does = (i, f, attr) => !!holds[i][f.id]?.[attr] && has(f, attr);
     const covered = on.filter(({ exec }, i) => {
       if (!yieldsOf(exec)) return false;
@@ -1553,6 +1572,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     snapshot: (without = []) => clone({ state: without.length ? Object.fromEntries(Object.entries(raw).filter(([key]) => !without.includes(key))) : raw, order, beat, clocks: Object.fromEntries(clocks), moves: Object.fromEntries(moves), turned }),
     restore(from) {
       for (const [key, value] of Object.entries(from.state)) state[key] = value;
+      kept.clear();
       undo.length = redo.length = 0; // those are at the other end
       ({ order, beat, turned = null } = from);
       for (const [mine, theirs] of [[clocks, from.clocks], [moves, from.moves]]) {
@@ -1571,12 +1591,15 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     run(command, args = {}) {
       if (!commands[command]) throw new Error(`unknown command ${command}`);
       const no = raw.stepNo;
+      changing += 1;
       try {
         const locked = refusal(raw, command, args);
         if (locked) return locked;
         const { problem, args: known } = withoutGone(raw, command, args);
         return problem ?? commands[command](known);
       } finally {
+        changing -= 1;
+        kept.clear();
         if (raw.stepNo > no) for (const one of state.past) if (!one.text) one.text = stepText(command, args, peek(undo.at(-1)), raw);
       }
     },

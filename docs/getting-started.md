@@ -43,6 +43,16 @@ The version is at the end of the **⋮** menu. When a newer one is out, the butt
 starts, and sends nothing about you or the show. Nothing updates by itself: download the new one and install it over the old one, but not right before a
 show. Your shows stay.
 
+### Take it away
+
+Quit the console first.
+
+- **Windows:** go to **Settings → Apps → Installed apps**, find StageWire Console and choose **Uninstall**. In Windows 10 the list is under **Apps & features**.
+- **Mac:** drag the app from Applications to the Trash.
+
+Your shows and settings stay on the computer, so they are there if you install it again. To delete them as well, delete the folder `StageWire Console` in
+`%APPDATA%` on Windows, or in `~/Library/Application Support` on a Mac. [Save the shows](#6-save-the-show) you want to keep first.
+
 ## 2. Look around in the demo show
 
 The first start opens a demo show with 20 fixtures. Nothing is sent to any lights until you switch that on, so press

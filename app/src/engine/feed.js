@@ -122,7 +122,8 @@ export function createFeed({ send, look }) {
 }
 
 // The command that a tap on a key stands for while nothing else is going on, or a text when there is none
-export function commandOf({ show }, { kind, id, button = 0, down = true }) {
+export function commandOf({ show }, which) {
+  const { kind, id, button = 0, down = true } = which; // not in the line above, see AGENTS.md
   if (!KINDS.includes(kind)) return 'That is not something to tap';
   const item = show[kind].find((one) => one.id === id);
   const name = { executors: 'executor', groups: 'group', presets: 'preset' }[kind];
