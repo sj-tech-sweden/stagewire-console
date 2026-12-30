@@ -89,6 +89,9 @@ Qt and Electron decide the oldest versions that work: Windows 10 version 1809 an
 [supported platforms](https://doc.qt.io/qt-6/supported-platforms.html). The numbers are in [Getting started](getting-started.md#1-install-it), `README.md`,
 `engine/CMakeLists.txt` and `engine/package.py`, which stops when a part of the Mac app needs a newer macOS.
 
+With a new version of Qt, run `python3 engine/licences/qt_parts.py` with that version. It collects the licences of the parts that Qt
+takes from others. `engine/package.py` stops when they are of another version.
+
 ## Releases
 
 The version in `desktop/package.json` is the one that the app shows, with the commit it was built from.

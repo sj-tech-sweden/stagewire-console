@@ -22,11 +22,17 @@ shutil.rmtree(out, ignore_errors=True)
 out.mkdir(parents=True)
 for name in ("index.html", "host.js"):
     shutil.copy2(screen / name, out)
+shutil.copy2(here.parent / "LICENSE", out / "StageWire Console licence.txt")
 shutil.copy2(here / "qlcplus" / "COPYING", out / "QLC+ licence.txt")
+kissfft = here / "qlcplus" / "engine" / "audio" / "src" / "kissfft"
+(out / "KISS FFT licence.txt").write_text("\n\n".join((kissfft / f).read_text("utf-8") for f in ("COPYING", "LICENSE-BSD-3-Clause")), "utf-8")
 shutil.copy2(here / "rtmidi" / "LICENSE", out / "RtMidi licence.txt")
 shutil.copy2(here / "miniaudio" / "LICENSE", out / "miniaudio licence.txt")
 shutil.copy2(here / "licences" / "LGPL-3.0.txt", out / "Qt licence.txt")
 shutil.copy2(here / "licences" / "GPL-3.0.txt", out / "Qt licence, the GPL it builds on.txt")
+shutil.copy2(here / "licences" / "Qt parts.txt", out / "Qt licence, parts from others.txt")
+if os.name == "nt":
+    shutil.copy2(here / "licences" / "Windows runtime.txt", out / "Windows runtime licence.txt")
 plugins = [p for p in (build / "plugins").iterdir() if p.suffix in (".so", ".dylib", ".dll")]
 (out / "plugins").mkdir()
 
@@ -37,21 +43,23 @@ def output(*command):
 
 def notices(qt):
     """What the licences of the other parts ask to say, for the libraries and for what is in index.html."""
-    text = [f"""StageWire Console is made with the work of others. Their licences are in this folder.
+    text = [f"""StageWire Console is under the MIT licence ("StageWire Console licence.txt"). It is made with the work of others, listed here,
+which keeps its own licences. They are in this folder.
 
 Qt {qt}, copyright The Qt Company Ltd. and other contributors, under the GNU Lesser General Public License, version 3
 ("Qt licence.txt"). It is used unmodified, as separate library files that you may replace with your own build of them. On a Mac
 the app then has to be signed again: codesign --force --deep --sign - "StageWire Console.app". The source of this version is at
-https://download.qt.io/archive/qt/{qt.rsplit(".", 1)[0]}/{qt}/ and the parts that Qt itself takes from others are listed at
-https://doc.qt.io/qt-6/licenses-used-in-qt.html
+https://download.qt.io/archive/qt/{qt.rsplit(".", 1)[0]}/{qt}/ and the parts that Qt itself takes from others are in
+"Qt licence, parts from others.txt". Among them are FreeType, copyright The FreeType Project (www.freetype.org), and software that is
+based in part on the work of the Independent JPEG Group.
 
 QLC+, copyright Heikki Junnila, Massimo Callegari and contributors ("QLC+ licence.txt", the Apache License 2.0). It is used
-unmodified.
+unmodified. The list of fixtures in the screen (index.html) is made from its fixture library, in another form, and stays under that
+licence. QLC+ holds KISS FFT, copyright Mark Borgerding ("KISS FFT licence.txt").
 
 RtMidi, copyright Gary P. Scavone ("RtMidi licence.txt"), and miniaudio, by David Reid ("miniaudio licence.txt").
 
-On Windows libc++ and libunwind come along, from the LLVM project, under the Apache License 2.0 with LLVM exceptions:
-https://llvm.org/LICENSE.txt
+On Windows libc++ and libunwind come along, from the LLVM project, and the MinGW-w64 runtime ("Windows runtime licence.txt").
 
 The screen (index.html) holds the packages below. Its icons are Google's Material Icons, under the Apache License 2.0, which is
 the text in "QLC+ licence.txt"."""]
@@ -74,7 +82,11 @@ def secure(name):
     return pathlib.Path(qmake("QT_INSTALL_PLUGINS")) / "tls" / name
 
 
-(out / "Licences.txt").write_text(notices(qmake("QT_VERSION")), "utf-8")
+qt = qmake("QT_VERSION")
+(out / "Licences.txt").write_text(notices(qt), "utf-8")
+# On Linux, only to try the app, Qt is whatever the system has
+if sys.platform != "linux" and not (here / "licences" / "Qt parts.txt").read_text("utf-8").startswith(f"Qt {qt} "):
+    sys.exit(f"The licences are of another Qt: python3 engine/licences/qt_parts.py {qt}")
 
 if sys.platform == "darwin":
     # A small app bundle, because macdeployqt knows how to fill one

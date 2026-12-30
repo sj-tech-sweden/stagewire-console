@@ -89,9 +89,11 @@ changing the code are in [AGENTS.md](AGENTS.md).
 
 ## Licences
 
+StageWire Console is under the [MIT licence](LICENSE). What it is made with keeps its own licence:
+
 QLC+ gives the engine for the outputs, and its fixture library. It is Apache 2.0, copyright Heikki Junnila, Massimo Callegari and
 contributors. None of its code is copied into this repository. `app/src/library.json` holds names and channel orders from its fixture
-library, in another form.
+library, in another form, and stays under [Apache 2.0](engine/licences/Apache-2.0.txt).
 
 Qt, by The Qt Company and contributors, runs the program that sends the DMX. It is used unmodified under the LGPL, version 3, as
 separate files that you can replace. RtMidi, by Gary P. Scavone, has a licence like MIT's. miniaudio, by David Reid, is in the public

@@ -3,6 +3,7 @@
   "productName": "StageWire Console",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "StageWire Console for Mac and Windows",
   "author": "SJ Tech Sweden",
   "main": "main.cjs",
