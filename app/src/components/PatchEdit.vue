@@ -19,7 +19,7 @@
       <q-btn no-caps flat color="primary" @click="nextFree">Next free</q-btn>
       <q-btn no-caps flat color="primary" :disable="!fixtures.some((f) => f.address)" @click="change('patchAddress', { ids, address: null })">Unpatch</q-btn>
     </div>
-    <p v-if="problem && !changing" class="problem" role="alert">{{ problem }}</p>
+    <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
 
     <q-select outlined dense label="Where" :options="placesIn(state.show).map((p) => p.name)" :model-value="shared('place')" @update:model-value="(place) => change('patchPlace', { ids, place })" />
     <div v-if="one" class="form__row form__row--three">
@@ -41,7 +41,7 @@
 
     <template v-if="changing">
       <type-picker v-model="type" />
-      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      <p v-if="misfit" class="problem" role="alert">{{ misfit }}</p>
       <div class="form__buttons">
         <q-btn flat no-caps color="primary" @click="changing = false">Cancel</q-btn>
         <q-btn no-caps color="primary" :disable="!type" @click="setType">Use this type</q-btn>
@@ -95,8 +95,10 @@ const alone = computed(() => leftAlone(channels.value));
 const universe = ref(1);
 const address = ref(1);
 const problem = ref('');
+const misfit = ref(''); // why the picked type can't be used, said beside its button
 const changing = ref(false);
 const type = ref(null);
+watch(type, () => { misfit.value = ''; }); // that was about another one
 watch(() => [props.ids.join(), fixtures.value[0]?.universe, fixtures.value[0]?.address], ([ids], before) => {
   if (ids !== before?.[0]) {
     problem.value = '';
@@ -121,12 +123,13 @@ function nextFree() {
 }
 // Nothing is picked yet, and the type of the last time may be gone from the show
 function startType() {
-  problem.value = '';
+  misfit.value = '';
   type.value = null;
   changing.value = true;
 }
 function setType() {
-  if (change('patchType', { ids: props.ids, type: type.value })) changing.value = false;
+  changing.value = !change('patchType', { ids: props.ids, type: type.value });
+  [misfit.value, problem.value] = [problem.value, ''];
 }
 function remove() {
   confirmDelete(one.value ? `fixture ${one.value.id}, also from groups, presets and cues` : `${props.ids.length} fixtures, also from groups, presets and cues`, () => change('patchRemove', { ids: props.ids }));

@@ -760,8 +760,16 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       assert.match(await why.innerText(), /past address 512/);
       const [text, key] = [await why.boundingBox(), await use.boundingBox()];
       assert.ok(key.y - text.y - text.height < 40 && key.y > text.y, `${name}: the problem is not beside the button`);
+      // and what is wrong with an address is said beside the address
+      const field = dialog.getByLabel('Address', { exact: true });
+      await field.fill('500');
+      await press(dialog.getByRole('button', { name: 'Set address' }));
+      const above = await why.first().boundingBox();
+      const under = await field.boundingBox();
+      assert.match(await why.first().innerText(), /last address it can start on/);
+      assert.ok(above.y > under.y && above.y - under.y < 160, `${name}: the problem is not beside the address`);
       await press(dialog.getByRole('button', { name: 'Cancel' }));
-      await dialog.getByLabel('Address', { exact: true }).fill('76');
+      await field.fill('76');
       await press(dialog.getByRole('button', { name: 'Set address' }));
       if (small) await press(dialog.getByRole('button', { name: 'All fixtures' }));
     }
