@@ -47,6 +47,21 @@ async function stop(app) {
   await page.locator('.q-dialog').waitFor({ state: 'detached' });
   if (picture) await page.screenshot({ path: picture });
 
+  // An engine that breaks comes back by itself, sends on, and the log still says what the first one did
+  const readLog = () => fs.readFileSync(path.join(data, 'engine.log'), 'utf8');
+  const engines = () => [...readLog().matchAll(/started its engine, process (\d+)/g)].map((m) => Number(m[1]));
+  assert.equal(engines().length, 1);
+  process.kill(engines()[0], 'SIGKILL');
+  for (let i = 0; i < 100 && engines().length < 2; i++) await new Promise((done) => setTimeout(done, 100));
+  assert.equal(engines().length, 2, readLog());
+  assert.match(readLog(), /started its engine[^]+The engine stopped with[^]+started its engine/);
+  await new Promise((done, fail) => {
+    const late = setTimeout(() => fail(new Error('no DMX after the engine came back')), 20000);
+    lights.on('message', () => { clearTimeout(late); done(); });
+  });
+  await page.getByRole('button', { name: /^sACN/ }).waitFor();
+  console.log('PASS  an engine that breaks comes back, and the log keeps why');
+
   // Another window shows another layout, and Store in the one works on an executor in the other
   const another = async () => {
     const opens = app.waitForEvent('window');

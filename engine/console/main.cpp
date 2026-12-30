@@ -261,6 +261,9 @@ private:
     std::thread m_thread; // last, so that everything it uses is there when it starts
 };
 
+// Why the system did not send a packet, from the plugin that this thread is in right now (main fills it in)
+static thread_local QString refused;
+
 // Sends the levels to the lights, through QLC+'s sACN or Art-Net plugin.
 class Lights
 {
@@ -310,7 +313,7 @@ public:
             reopen();
         QJsonObject out = m_set;
         out["networks"] = m_networks;
-        out["problem"] = m_problem;
+        out["problem"] = m_problem.isEmpty() && m_stuckSince && seconds() - m_stuckSince > 1 ? stuck() : m_problem;
         out["universes"] = int(m_patches.size());
         const double passed = seconds() - m_countedAt;
         if (passed > 0.9)
@@ -324,6 +327,17 @@ public:
     }
 
 private:
+    // The plugins only mention it in the log when the system refuses a packet, and count on
+    QString stuck() const
+    {
+#ifdef Q_OS_MACOS
+        const QString hint = "Check the cable and the address. Then look in System Settings, Privacy & Security, Local Network: StageWire Console should be on. If it is on already, switch it off and on again.";
+#else
+        const QString hint = "Check the cable, the network and the address.";
+#endif
+        return QString("Nothing gets out to the lights (%1). %2").arg(m_why, hint);
+    }
+
     static QStringList addresses()
     {
         QStringList list;
@@ -339,6 +353,7 @@ private:
         for (const auto &patch : m_patches)
             patch.second->set(nullptr, QLCIOPlugin::invalidLine());
         m_patches.clear();
+        m_stuckSince = 0;
     }
 
     /** Opens an output for every universe. The plugin's list of networks is only read while all are closed. */
@@ -402,8 +417,18 @@ private:
                 for (const auto &patch : m_patches)
                 {
                     const QByteArray &now = m_levels[patch.first];
-                    patch.second->dump(quint32(patch.first - 1), now, repeat || m_sent.value(patch.first) != now);
+                    const bool sends = repeat || m_sent.value(patch.first) != now;
+                    refused.clear();
+                    patch.second->dump(quint32(patch.first - 1), now, sends);
                     m_sent[patch.first] = now;
+                    if (!refused.isEmpty())
+                    {
+                        m_why = refused;
+                        if (!m_stuckSince)
+                            m_stuckSince = seconds();
+                    }
+                    else if (sends)
+                        m_stuckSince = 0;
                 }
                 m_count += !m_patches.empty();
             }
@@ -430,6 +455,8 @@ private:
     QString m_problem;
     int m_count = 0, m_rate = 0;
     double m_countedAt = 0;
+    double m_stuckSince = 0; // from when on no packet got out, or 0
+    QString m_why;
     std::atomic<bool> m_running{true};
     std::thread m_thread;
 };
@@ -617,8 +644,11 @@ int main(int argc, char **argv)
         // QLC+ only mentions a packet that could not be sent. The same reason once is enough.
         static QMutex mutex;
         static QString last;
-        if (type == QtDebugMsg && text.startsWith("Errmsg:"))
+        if ((type == QtDebugMsg && text.startsWith("Errmsg:")) || text.startsWith("[ArtNet] Unable to send"))
         {
+            refused = text.section('"', -2, -2); // the reason is what stands between the last quotes
+            if (refused.isEmpty())
+                refused = "no reason given";
             QMutexLocker locker(&mutex);
             if (text != std::exchange(last, text))
                 fprintf(stderr, "a packet to the lights was not sent. %s\n", qPrintable(text));

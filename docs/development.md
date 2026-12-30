@@ -4,7 +4,7 @@ How to build, test and release the console. The rules for changing the code are 
 
 **In this guide:** [The parts](#the-parts) · [What you need](#what-you-need) · [The screen](#the-screen) ·
 [The console program](#the-console-program) · [The engine tests](#the-engine-tests) · [The fixture library](#the-fixture-library) ·
-[The guides and their pictures](#the-guides-and-their-pictures) · [Releases](#releases)
+[The guides and their pictures](#the-guides-and-their-pictures) · [Versions of Windows and macOS](#versions-of-windows-and-macos) · [Releases](#releases)
 
 ## The parts
 
@@ -83,7 +83,15 @@ drives the real program with the demo show. Build the program first, as [above](
 
 The parts are `overview`, `start`, `layouts`, `values`, `presets`, `cues`, `show`, `patch`, `timecode`, `control` and `phone`.
 
+## Versions of Windows and macOS
+
+Qt and Electron decide the oldest versions that work: Windows 10 version 1809 and macOS 13. When one of them is updated, check its list of
+[supported platforms](https://doc.qt.io/qt-6/supported-platforms.html). The numbers are in [Getting started](getting-started.md#1-install-it), `README.md`,
+`engine/CMakeLists.txt` and `engine/package.py`, which stops when a part of the Mac app needs a newer macOS.
+
 ## Releases
+
+The version in `desktop/package.json` is the one that the app shows, with the commit it was built from.
 
 The release called `try` always has the newest build. Real versions come from release-please: it keeps a pull
 request open with the next number and the changelog, and merging that makes the release with the apps on it.

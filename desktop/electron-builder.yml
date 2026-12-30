@@ -2,6 +2,7 @@ appId: se.sj-tech.stagewire-console
 productName: StageWire Console
 directories: { output: out }
 files: [main.cjs, package.json]
+afterPack: ./own-uuid.cjs
 extraResources:
   - { from: console, to: console }
 artifactName: StageWire-Console-${os}-${arch}.${ext}

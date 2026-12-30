@@ -8,18 +8,32 @@
 Go down this list. The first ones are the most common.
 
 1. **Is the console sending?** The chip at the top is green and says **sACN** or **Art-Net**. If it says **Lights off**, tap it and
-   [choose how to send](patch.md#send-dmx).
+   [choose how to send](patch.md#send-dmx). If it says **Lights: problem**, tap it to read what is wrong.
 2. **Is anything on in the console?** The stage shows levels. If they are 0, look at the grand master, blackout and the executor.
 3. **Is it the right network?** Choose the network of the DMX node in the same window. Wi-Fi and cable are separate choices.
 4. **Is it the right universe?** Universe 1 in the patch is **Art-Net universe 0**.
 5. **Does multicast get through?** Type the address of the node under **Only to this address** and try again.
 6. **Does the computer allow it?**
-   - Mac: **System Settings → Privacy & Security → Local Network**, and switch on StageWire Console. If it is on and still nothing arrives,
-     switch it off and on again. macOS sometimes blocks it after a restart.
    - Windows: allow StageWire Console through the firewall, for the kind of network you are on.
+   - Mac: see [A Mac lets nothing out](#a-mac-lets-nothing-out).
 7. **Is the fixture set as in the patch?** The same address and the same mode.
 
 USB DMX adapters are not supported. You need a node for sACN or Art-Net.
+
+### A Mac lets nothing out
+
+macOS 15 and later only let an app reach the lights when you allow it. **Lights: problem** with "No route to host" often means that it is blocked.
+Try these in order:
+
+1. Open **System Settings → Privacy & Security → Local Network** and switch on StageWire Console.
+2. Is it on already? Switch it off and on again. macOS can block an app after a restart although the switch is on.
+3. Quit the console, restart the Mac, and do step 2 again. From macOS 27.2 you can also remove the console from that list, and it asks again.
+4. In a hurry, quit the console and start it from the app **Terminal**. Apple says that what is started there needs no permission. Paste this line,
+   press Enter, and leave Terminal open:
+
+       "/Applications/StageWire Console.app/Contents/MacOS/StageWire Console"
+
+These come from Apple's documents and other people's reports. The console itself has not been through them on a real rig yet.
 
 ## The wrong light
 
@@ -76,5 +90,9 @@ Shows that made place for another one are in the folder `earlier` there.
 
 ## Report a problem
 
-[Make an issue](https://github.com/sj-tech-sweden/stagewire-console/issues). Say what you did, what you expected and what happened, and add your
-show file if you can. The show file holds the whole rig and all cues, so leave it out if those are private.
+[Make an issue](https://github.com/sj-tech-sweden/stagewire-console/issues). Say what you did, what you expected and what happened, and
+which version you have. It is at the end of the **⋮** menu. Add these files if you can:
+
+- **The log**, `engine.log`. It says why the engine stopped, also when it came back by itself. When it gets long, the older part is in
+  `engine.before.log` beside it. It is in `%APPDATA%\StageWire Console` on Windows, and in `~/Library/Application Support/StageWire Console` on a Mac.
+- **Your show file.** It holds the whole rig and all cues, so leave it out if those are private.

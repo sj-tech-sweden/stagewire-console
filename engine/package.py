@@ -4,12 +4,15 @@
 
 Run `npm run build` in app/ and `python3 engine/test.py --build-only` first.
 """
+import json
 import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
+
+OLDEST_MACOS = 13  # what Qt and Electron need. Also in CMakeLists.txt and docs/getting-started.md
 
 here = pathlib.Path(__file__).resolve().parent
 build, screen = here / "build", here.parent / "app" / "dist"
@@ -22,6 +25,8 @@ for name in ("index.html", "host.js"):
 shutil.copy2(here / "qlcplus" / "COPYING", out / "QLC+ licence.txt")
 shutil.copy2(here / "rtmidi" / "LICENSE", out / "RtMidi licence.txt")
 shutil.copy2(here / "miniaudio" / "LICENSE", out / "miniaudio licence.txt")
+shutil.copy2(here / "licences" / "LGPL-3.0.txt", out / "Qt licence.txt")
+shutil.copy2(here / "licences" / "GPL-3.0.txt", out / "Qt licence, the GPL it builds on.txt")
 plugins = [p for p in (build / "plugins").iterdir() if p.suffix in (".so", ".dylib", ".dll")]
 (out / "plugins").mkdir()
 
@@ -30,11 +35,46 @@ def output(*command):
     return subprocess.run([str(c) for c in command], check=True, capture_output=True, text=True).stdout
 
 
+def notices(qt):
+    """What the licences of the other parts ask to say, for the libraries and for what is in index.html."""
+    text = [f"""StageWire Console is made with the work of others. Their licences are in this folder.
+
+Qt {qt}, copyright The Qt Company Ltd. and other contributors, under the GNU Lesser General Public License, version 3
+("Qt licence.txt"). It is used unmodified, as separate library files that you may replace with your own build of them. On a Mac
+the app then has to be signed again: codesign --force --deep --sign - "StageWire Console.app". The source of this version is at
+https://download.qt.io/archive/qt/{qt.rsplit(".", 1)[0]}/{qt}/ and the parts that Qt itself takes from others are listed at
+https://doc.qt.io/qt-6/licenses-used-in-qt.html
+
+QLC+, copyright Heikki Junnila, Massimo Callegari and contributors ("QLC+ licence.txt", the Apache License 2.0). It is used
+unmodified.
+
+RtMidi, copyright Gary P. Scavone ("RtMidi licence.txt"), and miniaudio, by David Reid ("miniaudio licence.txt").
+
+On Windows libc++ and libunwind come along, from the LLVM project, under the Apache License 2.0 with LLVM exceptions:
+https://llvm.org/LICENSE.txt
+
+The screen (index.html) holds the packages below. Its icons are Google's Material Icons, under the Apache License 2.0, which is
+the text in "QLC+ licence.txt"."""]
+    app = here.parent / "app"
+    for name in json.loads((app / "package.json").read_text("utf-8"))["dependencies"]:
+        package = app / "node_modules" / name
+        version = json.loads((package / "package.json").read_text("utf-8"))["version"]
+        text.append(f"{name} {version}\n\n" + (package / "LICENSE").read_text("utf-8").strip())
+        text += [f"The font {f.name.removesuffix('-OFL.txt')}\n\n" + f.read_text("utf-8").strip() for f in sorted(package.glob("fonts/*-OFL.txt"))]
+    return f"\n\n{'-' * 78}\n\n".join(text) + "\n"
+
+
+def qmake(what):
+    program = shutil.which("qmake6") or shutil.which("qmake") or sys.exit("qmake is not on the path")
+    return output(program, "-query", what).strip()
+
+
 def secure(name):
     """The part of Qt that makes secure connections with what the system has, for StageWire."""
-    qmake = shutil.which("qmake6") or shutil.which("qmake") or sys.exit("qmake is not on the path")
-    return pathlib.Path(output(qmake, "-query", "QT_INSTALL_PLUGINS").strip()) / "tls" / name
+    return pathlib.Path(qmake("QT_INSTALL_PLUGINS")) / "tls" / name
 
+
+(out / "Licences.txt").write_text(notices(qmake("QT_VERSION")), "utf-8")
 
 if sys.platform == "darwin":
     # A small app bundle, because macdeployqt knows how to fill one
@@ -47,6 +87,7 @@ if sys.platform == "darwin":
         "<key>CFBundleExecutable</key><string>console</string>"
         "<key>CFBundleIdentifier</key><string>se.sj-tech.stagewire-console.engine</string>"
         "<key>CFBundleName</key><string>StageWire Console engine</string>"
+        f"<key>LSMinimumSystemVersion</key><string>{OLDEST_MACOS}.0</string>"
         "<key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/>"
         "<key>NSLocalNetworkUsageDescription</key><string>Sends DMX to the lights over the network.</string>"
         "<key>NSMicrophoneUsageDescription</key><string>Listens to timecode on the sound input you choose.</string>"
@@ -58,6 +99,11 @@ if sys.platform == "darwin":
     engine = next((build / "qlc" / "engine" / "src").glob("*qlcplusengine*.dylib")).parent
     copies = [f"-executable={p}" for p in (inside / "PlugIns").rglob("*.dylib")]
     subprocess.run(["macdeployqt", out / "console.app", *copies, f"-libpath={engine}", "-no-plugins", "-codesign=-"], check=True)
+    # A part that is built for a newer macOS than the app says it needs would not start there
+    for p in [inside / "MacOS" / "console", *(inside / "PlugIns").rglob("*.dylib"), *(inside / "Frameworks").glob("*.dylib")]:
+        for needs in re.findall(r"^\s+minos (\d+)", output("vtool", "-show-build", p), re.M):
+            if int(needs) > OLDEST_MACOS:
+                sys.exit(f"{p.name} needs macOS {needs}, and the app should run on {OLDEST_MACOS}")
     (out / "plugins").rmdir()
     (out / "plugins").symlink_to("console.app/Contents/PlugIns")
 elif os.name == "nt":

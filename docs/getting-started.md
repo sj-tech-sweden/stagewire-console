@@ -11,13 +11,37 @@ step without any lights.
 
 Download the app from the [latest build](https://github.com/sj-tech-sweden/stagewire-console/releases/tag/try).
 
-| Computer | File | The first time |
-|---|---|---|
-| Mac with an Apple chip (M1 or later) | `StageWire-Console-mac-arm64.dmg` | Open it and drag the app to Applications. macOS stops it once: go to **System Settings → Privacy & Security** and choose **Open Anyway**. Allow it on the local network when asked. |
-| Mac with an Intel chip | `StageWire-Console-mac-x64.dmg` | The same. |
-| Windows | `StageWire-Console-win-x64.exe` | Run it. If Windows warns, choose **More info**, then **Run anyway**. Allow it through the firewall when asked. |
+| Computer | File |
+|---|---|
+| Windows 10 (version 1809 or later) or Windows 11, 64-bit | `StageWire-Console-win-x64.exe` |
+| Mac with an Apple chip (M1 or later), macOS 13 or later | `StageWire-Console-mac-arm64.dmg` |
+| Mac with an Intel chip, macOS 13 or later | `StageWire-Console-mac-x64.dmg` |
 
-The warnings come because the app is not signed with a certificate yet.
+The app is not signed with a paid certificate, so both systems warn the first time. Do this at home, not at the venue.
+
+### Windows
+
+1. Run the file. If a blue window says that Windows protected your PC, choose **More info**, then **Run anyway**. If there is no such button, the
+   computer only allows apps that are approved, and whoever manages it has to change that.
+2. The console installs itself, only for you, and opens.
+3. If the Windows firewall asks, tick both **private** and **public** networks and choose **Allow**. A network with only lighting nodes counts as public.
+
+### Mac
+
+1. Open the file and drag the app to Applications. Open it from there, not from the file.
+2. macOS stops it. Go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
+3. When you [send to the lights](#4-send-to-the-lights) the first time, macOS asks whether the app may find devices on your local network. Choose **Allow**.
+   Without it no DMX gets out.
+
+> **On a Mac, check the lights after every restart and every update of the console.** macOS remembers that permission by an app's signature, and this
+> one has no real signature. It can forget the permission, or block the console although the switch is on. The console then says **Lights: problem** at the top, and
+> [Troubleshooting](troubleshooting.md#a-mac-lets-nothing-out) says what to do.
+
+### New versions
+
+The version is at the end of the **⋮** menu. When a newer one is out, the button gets a dot and the menu a link to it. The console asks GitHub once when it
+starts, and sends nothing about you or the show. Nothing updates by itself: download the new one and install it over the old one, but not right before a
+show. Your shows stay.
 
 ## 2. Look around in the demo show
 
