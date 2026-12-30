@@ -861,6 +861,33 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await shot('23-bar');
     await press(dialog.getByRole('button', { name: 'Save type' }));
     await dialog.getByText(/, 4 cells/).waitFor();
+    // a mode that a fixture has is deleted: it gets another one
+    await press(dialog.getByRole('button', { name: 'Edit type' }));
+    const called = dialog.getByLabel('Name of the mode, as on the fixture');
+    const addMode = dialog.locator('.type__modes .key').last();
+    await called.fill('One');
+    await press(addMode);
+    await called.fill('Two');
+    await press(addMode);
+    await called.fill('Three');
+    await press(dialog.locator('.type__modes .key').first());
+    await press(dialog.getByRole('button', { name: 'Delete this mode' }));
+    await press(dialog.getByRole('button', { name: 'Save type' }));
+    assert.match(await dialog.locator('.ec-dialog__actions .problem').innerText(), /Choose which mode fixture 5 gets instead of One/);
+    await press(dialog.locator('.type .q-field', { hasText: 'fixture 5 gets' }));
+    await page.waitForTimeout(300);
+    await shot('23-instead');
+    await press(page.locator('.q-menu .q-item', { hasText: 'Three' }));
+    await page.locator('.q-menu').waitFor({ state: 'detached' });
+    await press(dialog.getByRole('button', { name: 'Save type' }));
+    await page.locator('.type').waitFor({ state: 'detached' });
+    assert.match(await dialog.locator('.patch__form .note').first().innerText(), /Old par, Three/);
+    await press(dialog.getByRole('button', { name: 'Edit type' }));
+    await press(dialog.locator('.type__modes .key', { hasText: 'Two' }));
+    await press(dialog.getByRole('button', { name: 'Delete this mode' }));
+    await called.fill('');
+    await press(dialog.getByRole('button', { name: 'Save type' }));
+    await page.locator('.type').waitFor({ state: 'detached' });
     // the file that was saved is the matrix
     await press(dialog.getByRole('button', { name: 'Change type' }));
     await dialog.locator('input[type=file]').setInputFiles({ name: 'matrix.qxf', mimeType: 'text/xml', buffer: require('node:fs').readFileSync(qxf) });
