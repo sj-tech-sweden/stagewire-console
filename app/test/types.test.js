@@ -124,6 +124,32 @@ test('a type is changed for every fixture that has it, and one that would not fi
   assert.equal(state.show.types.length, 1);
 });
 
+test('a mode that is taken away gives its fixtures another one', () => {
+  const engine = createEngine(emptyShow());
+  const { run, state } = engine;
+  const type = matrix(4, 1);
+  run('patchAdd', { type: { ...type, mode: 'Small' }, count: 2, first: 1, universe: 1, address: 499 });
+  run('patchAdd', { type: { ...matrix(3, 2), mode: 'Big' }, first: 5, universe: 3, address: 1 });
+  const [small, big] = JSON.parse(JSON.stringify(state.show.types));
+  run('patchAddress', { ids: [2], universe: 2, address: 1 });
+  run('select', { ids: [1, 2] });
+  run('set', { attr: 'dim', value: 40 });
+  const before = JSON.stringify(state.show);
+  assert.match(run('typesSave', { types: [{ ...big, takes: [small.id] }], gone: [small.id] }), /Fixture 1 would go past address 512/);
+  assert.equal(JSON.stringify(state.show), before);
+  run('patchAddress', { ids: [1], universe: 1, address: 1 });
+  assert.equal(run('typesSave', { types: [{ ...big, takes: [small.id] }], gone: [small.id] }), undefined);
+  assert.deepEqual(state.show.fixtures.map((f) => [f.type, f.pixels]), [[big.id, 6], [big.id, 6], [big.id, 6]]);
+  assert.deepEqual(state.show.types.map((t) => [t.id, t.takes]), [[big.id, undefined]]);
+  assert.equal(state.programmer[1].dim.v, 40);
+  // it is one step back, and a mode that is new can take them too
+  run('undo');
+  assert.deepEqual(state.show.fixtures.map((f) => f.type), [small.id, small.id, big.id]);
+  const { id, ...fresh } = small;
+  assert.equal(run('typesSave', { types: [big, { ...fresh, mode: 'New', takes: [small.id] }], gone: [small.id] }), undefined);
+  assert.deepEqual(state.show.fixtures.map((f) => state.show.types.find((t) => t.id === f.type).mode), ['New', 'New', 'Big']);
+});
+
 test('trying a type lights only that fixture, and ends by itself or in a blackout', () => {
   let time = 0;
   const engine = createEngine(emptyShow(), { now: () => time });

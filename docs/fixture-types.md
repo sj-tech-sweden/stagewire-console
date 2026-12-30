@@ -18,6 +18,7 @@ When a fixture is not in the library, or its channels are wrong, make or correct
   it left out.
 
 Fill in the maker, the name and the name of the mode as it is shown on the fixture. **+ Mode** adds another mode.
+If you delete a mode that fixtures in the show have, choose which mode they get instead.
 
 ## Paste the channels from the manual
 

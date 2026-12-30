@@ -18,6 +18,13 @@
           <q-input v-model="mode.mode" outlined dense label="Name of the mode, as on the fixture" />
           <q-btn v-if="draft.modes.length > 1" flat round icon="delete_outline" aria-label="Delete this mode" @click="dropMode" />
         </div>
+        <template v-if="homeless.length">
+          <q-select
+            v-for="g in homeless" :key="g.id" outlined dense emit-value map-options :label="`Instead of ${g.name || 'the deleted mode'}, ${usersText(g.id)}`"
+            :options="draft.modes.map((m, value) => ({ value, label: `${m.mode || 'Mode'}, ${m.rows.length} ch` }))" :model-value="homeIn(g)" @update:model-value="(at) => giveInstead(g, at)"
+          />
+          <p class="note">Their looks and cues stay.</p>
+        </template>
         <details v-if="draft.notes.length" class="type__notes" open>
           <summary>{{ draft.notes.length === 1 ? 'One thing' : `${draft.notes.length} things` }} to know about this file</summary>
           <ul><li v-for="note in draft.notes" :key="note">{{ note }}</li></ul>
@@ -198,11 +205,26 @@ function copyMode() {
   show(draft.modes.length - 1);
 }
 function dropMode() {
-  if (mode.value.was !== undefined) draft.gone.push({ id: mode.value.id, was: mode.value.was });
+  if (mode.value.was !== undefined) draft.gone.push({ id: mode.value.id, was: mode.value.was, name: mode.value.mode.trim() });
   const at = draft.at;
   draft.at = Math.max(0, at - 1);
   draft.modes.splice(at, 1);
   clear();
+}
+// Deleted modes that fixtures in the show still have: they get another one. With one mode left it is that one.
+const usersOf = (id) => state.show.fixtures.filter((f) => f.type === id).map((f) => f.id);
+const homeless = computed(() => (draft.from === 'show' ? draft.gone.filter((g) => g.id && usersOf(g.id).length) : []));
+function homeIn(g) {
+  const at = draft.modes.indexOf(g.to);
+  return at >= 0 ? at : draft.modes.length === 1 ? 0 : null;
+}
+function giveInstead(g, at) {
+  g.to = draft.modes[at];
+  problem.value = '';
+}
+function usersText(id) {
+  const ids = usersOf(id);
+  return `fixture${ids.length > 1 ? 's' : ''} ${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ` and ${ids.length - 5} more` : ''} get${ids.length > 1 ? '' : 's'}`;
 }
 
 // ── Channels ──
@@ -359,7 +381,10 @@ function keep() {
   const types = allTypes();
   problem.value = types.map(badType).find(Boolean) ?? '';
   if (problem.value) return;
-  if (from === 'show') problem.value = engine.run('typesSave', { types, gone: gone.map((m) => m.id).filter(Boolean) }) ?? '';
+  const lost = homeless.value.find((g) => homeIn(g) === null);
+  if (lost) return void (problem.value = `Choose which mode ${usersText(lost.id)} instead of ${lost.name || 'the deleted one'}`);
+  const taking = types.map((t, i) => ({ ...t, takes: homeless.value.filter((g) => homeIn(g) === i).map((g) => g.id) }));
+  if (from === 'show') problem.value = engine.run('typesSave', { types: taking, gone: gone.map((m) => m.id).filter(Boolean) }) ?? '';
   else if (also.value) {
     // Only the modes that the show has
     const changed = draft.modes.flatMap((m, i) => here.value.filter((t) => t.mode === m.was).map((t) => ({ ...types[i], id: t.id })));

@@ -390,25 +390,31 @@ export function patchCommands({ state, remember, takeRig, rememberGone, now, reg
     },
 
     // Changes a type for every fixture that uses it, or keeps a new one in the show without a fixture.
-    // Several at once are the modes of one fixture. `gone` are ids of types to take away.
+    // Several at once are the modes of one fixture. `gone` are ids of types to take away. A type can have
+    // `takes`, the ids of those whose fixtures get this one instead.
     typesSave({ types = [], gone = [] }) {
       const problem = badTypes(types);
       if (problem) return problem;
-      const used = state.show.fixtures.filter((f) => gone.includes(f.type)).map((f) => f.id);
+      const takers = types.map((type) => state.show.fixtures.filter((f) => gone.includes(f.type) && type.takes?.includes(f.type)).map((f) => ({ f, was: typeIn(state.show, f) })));
+      const past = takers.flatMap((list, i) => list.filter(({ f }) => f.address && f.address + types[i].channels.length - 1 > UNIVERSE))[0];
+      if (past) return `Fixture ${past.f.id} would go past address 512. Give it another address first`;
+      const used = state.show.fixtures.filter((f) => gone.includes(f.type) && !takers.some((list) => list.some((one) => one.f === f))).map((f) => f.id);
       if (used.length) return `Fixture ${used.slice(0, 5).join(', ')}${used.length > 5 ? ' and more' : ''} would lose its type. Give it another one first`;
       remember();
       state.show.types = (state.show.types ?? []).filter((t) => !gone.includes(t.id));
-      for (const type of types) {
+      types.forEach((type, i) => {
         const old = state.show.types.find((t) => t.id === type.id);
         const next = { ...readType(type), own: true };
+        const take = (id) => { for (const { f, was } of takers[i]) giveType(f, next, id, was); };
         if (!old) {
           const { id } = keepType(next);
           state.show.types.find((t) => t.id === id).own = true;
-          continue;
+          return take(id);
         }
         state.show.types[state.show.types.indexOf(old)] = { id: old.id, ...next };
         for (const f of state.show.fixtures) if (f.type === old.id) giveType(f, next, old.id, old);
-      }
+        take(old.id);
+      });
     },
     // Types that somebody changed are the way the library has them again. `types` are the library's, each with
     // the id of the one here, see libraryType in ../library.js.
