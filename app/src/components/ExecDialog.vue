@@ -1,7 +1,7 @@
 <template>
   <ec-dialog v-model="open" size="sm" :title="`Executor ${exec?.id ?? ''}`" close-label="Close">
     <div v-if="exec" class="form">
-      <q-checkbox :model-value="!!exec.locked" label="Locked: it can’t be stored over, changed or deleted" @update:model-value="(locked) => set({ locked })" />
+      <q-checkbox :model-value="!!exec.locked" label="Locked: it can’t be stored over, changed, moved or deleted" @update:model-value="(locked) => set({ locked })" />
       <template v-if="!exec.locked">
       <q-input outlined dense label="Name" :model-value="exec.name" :placeholder="execName(exec)" debounce="500" @update:model-value="(name) => set({ name: name.trim() })" />
       <q-select v-if="!isKey(exec)" outlined dense emit-value map-options label="What it is" :model-value="kind" :options="Object.entries(EXEC_KINDS).map(([value, k]) => ({ value, label: k.name }))" @update:model-value="become" />
@@ -9,6 +9,10 @@
         <q-btn v-if="exec.cues.length" no-caps flat color="primary" icon="format_list_numbered" @click="cues" :label="exec.cues.length === 1 ? 'Its cue' : `Its ${exec.cues.length} cues`" />
         <q-btn v-else-if="holding" no-caps outline color="primary" icon="save" @click="store" label="Store what is set now" />
         <p v-else class="note">It is empty. Set some values and use Store to fill it.</p>
+      </div>
+      <div v-if="exec.cues.length || exec.kind" class="form__buttons form__buttons--start">
+        <q-btn no-caps flat color="primary" icon="swap_horiz" label="Move it" @click="carry(exec, 'move')" />
+        <q-btn no-caps flat color="primary" icon="content_copy" label="Copy it" @click="carry(exec, 'copy')" />
       </div>
       <q-select v-if="kind === 'fade'" outlined dense emit-value map-options label="Fade time of" :model-value="exec.of" :options="[...FADES.map((value) => ({ value, label: TYPES.find((t) => t.id === value).name })), { value: 'all', label: 'Everything' }]" @update:model-value="(of) => set({ of })" />
       <q-select v-if="kind === 'cues' && !isKey(exec)" outlined dense emit-value map-options label="The fader is" :model-value="exec.fader ?? 'level'" :options="Object.entries(FADERS).map(([value, label]) => ({ value, label }))" @update:model-value="(fader) => set({ fader })" />
@@ -39,7 +43,7 @@ import TimeField from './TimeField.vue';
 import { OFF_TIME } from '../engine/cuetimes.js';
 import { BUTTONS, buttonsOf, EXEC_KINDS, execName, FADERS, FADES, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, yieldsOf } from '../engine/desk.js';
 import { TYPES } from '../engine/rig.js';
-import { confirmDelete, cuesOf, holding, run, setupOf, state, storeInto } from '../useConsole.js';
+import { carry, confirmDelete, cuesOf, holding, run, setupOf, state, storeInto } from '../useConsole.js';
 
 const exec = computed(() => state.show.executors.find((x) => x.id === setupOf.value));
 const open = computed({ get: () => !!exec.value, set: (value) => { if (!value) setupOf.value = null; } });

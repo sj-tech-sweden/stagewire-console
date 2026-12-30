@@ -1,6 +1,6 @@
 <template>
   <pair-screen v-if="door.step !== 'in'" />
-  <q-layout v-else view="hHh lpr fFf" class="console" :class="{ 'is-armed': armed, 'is-deleting': armed === 'delete', 'is-cut-off': cutOff, 'is-blind': state.blind && !only, 'is-locked': state.locked }">
+  <q-layout v-else view="hHh lpr fFf" class="console" :class="{ 'is-armed': armed, 'is-deleting': armed === 'delete', 'is-carrying': ['move', 'copy'].includes(armed), 'is-cut-off': cutOff, 'is-blind': state.blind && !only, 'is-locked': state.locked }">
     <ec-header title="Console" :logo="logo">
       <template #title>
         <ec-status-chip class="chip-show" :label="state.show.name" tone="info" />

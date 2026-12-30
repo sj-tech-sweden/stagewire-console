@@ -6,7 +6,7 @@
 import { ATTRS, FX_ATTRS, FX_ON, has, typeOf } from './rig.js';
 import { about, AUTO, onlyChosen, wheelAt } from './channels.js';
 import { applyEffects, FX, newEffect, newStep, placesOf, stepsIn } from './effects.js';
-import { BUTTONS, buttonsOf, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, rankOf, speedAt, stepOf, yieldsOf } from './desk.js';
+import { BUTTONS, buttonsOf, execName, FADES, fixturesOf, howOf, isKey, kindOfExec, MOST_BUTTONS, PRIORITIES, rankOf, speedAt, stepOf, yieldsOf } from './desk.js';
 import { stepText } from './history.js';
 import { followGroups, withGroup } from './groups.js';
 import { withoutGone } from './missing.js';
@@ -17,7 +17,7 @@ import { patchCommands } from './patch.js';
 import { createPacker, peek, unpack } from './steps.js';
 import { FANS, inOrder, ORDERS, partOf, sharesOf, takePart } from './selection.js';
 import { rememberGone, takeRig } from './sync.js';
-import { forgetCue, moveCues, timecodeCommands } from './timecode.js';
+import { forgetCue, moveCues, swapInTimeline, timecodeCommands } from './timecode.js';
 import { CUE_KINDS, goodTime, hasTimes, OFF_TIME, progressOf, timingOf } from './cuetimes.js';
 import { cueNumber, keepAfter, repeatsIn, tracked } from './tracking.js';
 
@@ -477,12 +477,41 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     state.canRedo = state.future.length > state.kept.future;
   }
 
+  // Two executors change places
+  const otherOf = (pair, id) => (pair?.includes(id) ? pair[pair[0] === id ? 1 : 0] : id);
+  function swapRunning([a, b]) {
+    const [first, second] = [state.running[a], state.running[b]];
+    for (const [id, run] of [[a, second], [b, first]]) {
+      if (run) state.running[id] = run;
+      else delete state.running[id];
+    }
+  }
+  // What is on an executor, for another place. A button has no fader, so it plays at full, and what its own
+  // buttons do is about where they were.
+  function placedOn(id, x) {
+    const next = { ...clone(x), id };
+    if (isKey(next) === isKey(x)) return next;
+    for (const key of ['buttons', 'fader', 'speed', 'size']) delete next[key];
+    return { ...next, level: 100 };
+  }
+  const isUsed = (x) => x.cues.length > 0 || !!x.kind;
+  const nameOf = (x) => execName(x) || `Executor ${x.id}`;
+  // Why these two can't change places, or one can't go to the other
+  function cantPlace(from, to) {
+    if (!from || !to) return 'There is no such executor';
+    if (from === to) return 'It is there already';
+    if (!isUsed(from)) return `Executor ${from.id} is empty`;
+    if (from.kind && isKey(to)) return `"${nameOf(from)}" needs a fader, and executor ${to.id} is only a button`;
+    return undefined;
+  }
+
   // Moving a fader is no step, so going back and forward leaves the faders where they are
-  function keepFaders(next) {
+  // `swapped`: these two change places in this step. Between a fader and a button nothing goes along.
+  function keepFaders(next, swapped) {
     next.fades = clone(state.show.fades);
     for (const x of next.executors) {
-      const is = executor(x.id);
-      if (!is?.cues.length || !x.cues.length) continue;
+      const is = executor(otherOf(swapped, x.id));
+      if (!is?.cues.length || !x.cues.length || isKey(is) !== isKey(x)) continue;
       for (const key of ['level', 'speed', 'size']) if (key in x && key in is) x[key] = is[key];
     }
   }
@@ -518,15 +547,16 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     if (at < 0) return id === undefined ? undefined : 'That step is not there any more';
     if (at < state.kept[from]) return LOCKED;
     while (list.length > at && steps.length) {
-      const { moved: cues, another, ran, ...packed } = steps.pop();
+      const { moved: cues, swapped, another, ran, ...packed } = steps.pop();
       const step = unpack(packed);
-      others.push({ ...picture(), another, ...(cues ? { moved: cues } : {}), ...(ran ? { ran: way === 'to' ? whatRuns() ?? ran : ran } : {}) });
+      others.push({ ...picture(), another, ...(cues ? { moved: cues } : {}), ...(swapped ? { swapped } : {}), ...(ran ? { ran: way === 'to' ? whatRuns() ?? ran : ran } : {}) });
       if (another) stopAll(); // what plays belongs to the show that goes away
-      else keepFaders(step.show);
+      else keepFaders(step.show, swapped);
       state[into].push(list.pop());
       Object.assign(state, step);
       if (ran && way === 'back') bringBack(ran);
       else if (ran) everythingOff();
+      if (swapped) swapRunning(swapped);
       if (cues && state.running[cues.exec]) state.running[cues.exec].cue = cues[way](state.running[cues.exec].cue);
     }
     for (const key of Object.keys(state.toggles)) if (!preset(+key)) delete state.toggles[key];
@@ -1413,6 +1443,33 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
       const drop = () => { state.show[kind] = state.show[kind].filter((item) => item.id !== id); };
       if (kind === 'groups') regroup(drop);
       else drop();
+    },
+    // Puts what is on an executor somewhere else. When that is used, the two change places. What plays goes on, and
+    // the timeline goes along.
+    moveExec({ exec, to }) {
+      const [from, other] = [executor(exec), executor(to)];
+      const problem = cantPlace(from, other) ?? (other.kind && isKey(from) ? cantPlace(other, from) : undefined);
+      if (problem) return problem;
+      if ([exec, to].includes(state.preview?.exec)) return BUSY;
+      if ([exec, to].some((id) => state.running[id]?.flash || state.running[id]?.borrowed)) return 'Let go of its button first';
+      remember();
+      undo.at(-1).swapped = [exec, to];
+      const list = state.show.executors;
+      const [here, there] = [placedOn(exec, other), placedOn(to, from)];
+      list[list.indexOf(from)] = here;
+      list[list.indexOf(other)] = there;
+      swapRunning([exec, to]);
+      swapInTimeline(state.show, exec, to);
+    },
+    // The same on another executor as well, with cues of its own. Never over something else.
+    copyExec({ exec, to }) {
+      const [from, other] = [executor(exec), executor(to)];
+      const problem = cantPlace(from, other);
+      if (problem) return problem;
+      if (isUsed(other)) return `Executor ${to} is used. Choose an empty one`;
+      remember();
+      const { locked, ...copy } = placedOn(to, from);
+      state.show.executors[state.show.executors.indexOf(other)] = copy;
     },
     // `keepNext`: what the next cue had from this one is stored in it
     removeCue({ exec, cue, keepNext }) {
