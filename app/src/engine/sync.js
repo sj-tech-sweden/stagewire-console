@@ -76,6 +76,10 @@ function guessed(show, kind, one) {
 }
 const changedHere = (show, kind, one) => (one.sw.mine ? changedIn(mineOf(show, kind, one), one.sw.mine) : guessed(show, kind, one));
 
+// The fixtures that have an address in StageWire and none here, because they don't fit there. One that
+// somebody took off its address here is not among them.
+export const leftOut = (show) => show.fixtures.filter((f) => f.sw?.was.address && !f.address && f.sw.mine?.address === '');
+
 // What is different. Nothing is changed.
 //   add, change { id, from, what }   comes from StageWire
 //   send { add: ids, change { id, sw, from, what }, gone { sw, from } }   goes there
@@ -331,10 +335,7 @@ export function takeRig(state, { rig, remove = false, sent = [], keep = [], drop
       waiting.set(where, [...(waiting.get(where) ?? []), mine]);
     }
   };
-  const patch = (mine, { universe, address, type }) => {
-    const fits = address && address + type.channels.length - 1 <= UNIVERSE;
-    Object.assign(mine, { universe: universe || 1, address: fits ? address : null });
-  };
+  const patch = (mine, { universe, address }) => { Object.assign(mine, { universe: universe || 1, address: address || null }); };
 
   for (const { id, from, what } of plan.change) {
     const mine = show.fixtures.find((f) => f.id === id);
@@ -367,6 +368,15 @@ export function takeRig(state, { rig, remove = false, sent = [], keep = [], drop
     make.spread(show, where, list.length).forEach((pos, i) => Object.assign(list[i], { pos, place: where.name }));
   }
   for (const f of show.fixtures) if (f.sw) make.placeKind(f);
+  // One that would go past the end of its universe gets no address, see leftOut. The type and the address can
+  // each come from either place, so this looks at how it is now.
+  for (const from of rig.fixtures) {
+    const f = show.fixtures.find((one) => one.sw?.id === from.sw);
+    if (!f?.address || f.address + sizeOf(show, f) - 1 <= UNIVERSE) continue;
+    f.address = null;
+    // that is no change to send, or StageWire would lose its address too
+    if (from.address) open.get('fixtures').set(f.id, (open.get('fixtures').get(f.id) ?? []).filter((field) => field !== 'address'));
+  }
 
   // Every kind of fixture is a group, so there is something to pick at once. New ones join it.
   for (const [key, list] of kinds) {
