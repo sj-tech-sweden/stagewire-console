@@ -330,6 +330,22 @@ const choose = async (page, field, option) => {
   await until(() => channel(1, 13), 128);
   await page.getByRole('button', { name: 'Undo' }).click();
   await until(() => channel(1, 13), 0);
+  // The number that says whether a screen still agrees is made by the program itself, and the screen makes the same
+  let asked = 0;
+  let compared = 0;
+  const watched = await browser.newPage();
+  watched.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => { asked += String(payload).includes('"again"'); });
+    socket.on('framereceived', ({ payload }) => { compared += String(payload).includes('"digest"'); });
+  });
+  await watched.goto(page.url());
+  await type(page, '3 at 40');
+  await until(() => compared > 0, true);
+  await wait(300);
+  assert.equal(asked, 0);
+  await watched.close();
+  await type(page, 'clear');
+  await type(page, 'clear');
   console.log('PASS  two screens stay the same, undo included');
 
   // A MIDI controller is plugged in, moves faders, lights up, and is pulled out while a button is held

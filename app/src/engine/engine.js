@@ -14,6 +14,7 @@ import { BEATS, inOther, seconds, timeAt } from './time.js';
 import { LOCKED, refusal } from './lock.js';
 import { holdLight, holdValues, parkCommands, parkedIn } from './park.js';
 import { patchCommands } from './patch.js';
+import { createPacker, peek, unpack } from './steps.js';
 import { FANS, inOrder, ORDERS, partOf, sharesOf, takePart } from './selection.js';
 import { takeRig } from './sync.js';
 import { forgetCue, moveCues, timecodeCommands } from './timecode.js';
@@ -464,7 +465,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     }
     turned.at = now();
   }
-  const picture = () => clone({ show: state.show, selection: state.selection, via: state.via, programmer: state.programmer, blind: state.blind, aside: state.aside, preview: state.preview });
+  const pack = createPacker();
+  const picture = () => pack(raw);
   function countSteps() {
     state.canUndo = state.past.length > state.kept.past;
     state.canRedo = state.future.length > state.kept.future;
@@ -494,7 +496,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     if (at < 0) return id === undefined ? undefined : 'That step is not there any more';
     if (at < state.kept[from]) return LOCKED;
     while (list.length > at && steps.length) {
-      const { moved: cues, another, ...step } = steps.pop();
+      const { moved: cues, another, ...packed } = steps.pop();
+      const step = unpack(packed);
       others.push({ ...picture(), another, ...(cues ? { moved: cues } : {}) });
       if (another) stopAll(); // what plays belongs to the show that goes away
       else keepFaders(step.show);
@@ -1490,7 +1493,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
         const { problem, args: known } = withoutGone(raw, command, args);
         return problem ?? commands[command](known);
       } finally {
-        if (raw.stepNo > no) for (const one of state.past) if (!one.text) one.text = stepText(command, args, undo.at(-1), raw);
+        if (raw.stepNo > no) for (const one of state.past) if (!one.text) one.text = stepText(command, args, peek(undo.at(-1)), raw);
       }
     },
   };

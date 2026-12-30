@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { createEngine } from '../src/engine/engine.js';
 import { demoShow } from '../src/engine/demo.js';
 import { digestOf } from '../src/engine/digest.js';
+import { createPacker, peek, unpack } from '../src/engine/steps.js';
 import { NAMED } from '../src/engine/history.js';
 
 function setup() {
@@ -196,4 +197,18 @@ test('what was deleted on another screen is said, and takes no step', () => {
   // the ones that are left are still changed
   assert.equal(run('patchHang', { ids: [1, 999], turn: 90 }), undefined);
   assert.equal(state.show.fixtures.find((f) => f.id === 1).turn, 90);
+});
+
+test('steps are kept as text, and what stays the same is one piece', () => {
+  const pack = createPacker();
+  const { state } = createEngine(demoShow(), { now: () => 0 });
+  const one = pack(state);
+  state.show.groups[0].name = 'Other';
+  const two = pack(state);
+  assert.notEqual(one.pieces['show.groups'], two.pieces['show.groups']);
+  assert.notDeepEqual(unpack(one).show.groups, state.show.groups);
+  assert.deepEqual(unpack(two).show, state.show);
+  assert.equal(peek(two).show.groups[0].name, 'Other');
+  assert.equal(peek(two).selection.length, 0);
+  assert.equal(peek(two).show.nothing, undefined);
 });
