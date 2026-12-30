@@ -19,12 +19,29 @@ Press **Source and setup**.
 |---|---|
 | **Its own clock** | Trying things out, and shows without a player |
 | **MIDI timecode (MTC)** | A player or DAW that sends timecode over MIDI. Choose the MIDI device |
-| **Sound timecode (LTC)** | Timecode as sound, on any channel of a sound input. The bar shows if sound comes in |
+| **Sound timecode (LTC)** | Timecode as sound. Choose the [sound input and its channel](#sound-timecode-choose-the-input-and-channel) |
 
 Then set **Frames per second** to the same as the player. If the player starts at 01:00:00:00 and you want to start at zero, type
 `-3600` in the field for the shift.
 
 The source is kept on this computer. The rest is in the show.
+
+### Sound timecode: choose the input and channel
+
+1. Choose the card under **Sound input**. The bar shows if sound comes in.
+2. Leave **Channel** at **Find it automatically**, or choose the channel that has the timecode.
+
+**Find it automatically** follows the first channel with timecode, and shows which one that is. Choose the channel yourself when:
+
+- **Several channels have timecode.** The console then follows only the one you chose.
+- **The timecode is on channel 17 or higher.** Finding it automatically only looks at channels 1 to 16. Dante and other large cards
+  can have 64 channels or more. You can choose any channel up to 254.
+
+Another sound input starts with finding the channel automatically again.
+
+**On Windows** the console uses the sound inputs of Windows, not ASIO. Inputs that a card only offers through ASIO are not in the list.
+Dante Virtual Soundcard has to run in WDM mode, which gives 16 channels as 8 stereo pairs. Send the timecode to one of
+those in Dante Controller, and choose that pair under **Sound input**.
 
 ## Record
 

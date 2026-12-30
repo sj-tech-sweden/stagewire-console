@@ -78,6 +78,8 @@ Shows that made place for another one are in the folder `earlier` there.
 | A fader does nothing at first | Without motors it takes over when it passes the level on the screen |
 | A phone can't open the address | It has to be on the network you chose. Allow the console through the firewall |
 | "That code does not work any more" | A code works once, for five minutes. Press **Add a device** again |
+| Sound timecode is not found, or it is the wrong one | Choose the channel yourself. By itself the console only looks at channels 1 to 16. See [Timecode](timecode.md#sound-timecode-choose-the-input-and-channel) |
+| A sound card is not in the list on Windows | The console can't use ASIO. Set Dante Virtual Soundcard to WDM |
 | Sound timecode has no level on a Mac | Allow the microphone for StageWire Console, under **Privacy & Security** |
 
 ## StageWire
