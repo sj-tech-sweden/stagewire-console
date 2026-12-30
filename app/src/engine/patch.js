@@ -183,7 +183,8 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
   // The same type is kept once, however many fixtures use it.
   function keepType(type) {
     state.show.types ??= [];
-    if (type.id) return state.show.types.find((t) => t.id === type.id);
+    const known = type.id && state.show.types.find((t) => t.id === type.id);
+    if (known) return known; // one that is gone by now is kept again
     const next = readType(type);
     const like = (t) => JSON.stringify([t.maker, t.model, t.mode, pixelsOf(t), t.channels, t.grid ?? null, t.cells ?? null]);
     const same = state.show.types.find((t) => like(t) === like(next));

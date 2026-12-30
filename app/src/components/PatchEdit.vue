@@ -19,7 +19,7 @@
       <q-btn no-caps flat color="primary" @click="nextFree">Next free</q-btn>
       <q-btn no-caps flat color="primary" :disable="!fixtures.some((f) => f.address)" @click="change('patchAddress', { ids, address: null })">Unpatch</q-btn>
     </div>
-    <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+    <p v-if="problem && !changing" class="problem" role="alert">{{ problem }}</p>
 
     <q-select outlined dense label="Where" :options="placesIn(state.show).map((p) => p.name)" :model-value="shared('place')" @update:model-value="(place) => change('patchPlace', { ids, place })" />
     <div v-if="one" class="form__row form__row--three">
@@ -41,13 +41,14 @@
 
     <template v-if="changing">
       <type-picker v-model="type" />
+      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
       <div class="form__buttons">
         <q-btn flat no-caps color="primary" @click="changing = false">Cancel</q-btn>
         <q-btn no-caps color="primary" :disable="!type" @click="setType">Use this type</q-btn>
       </div>
     </template>
     <div v-else class="form__buttons form__buttons--start">
-      <q-btn no-caps outline color="primary" @click="changing = true">Change type</q-btn>
+      <q-btn no-caps outline color="primary" @click="startType">Change type</q-btn>
       <q-btn v-if="sameType" no-caps outline color="primary" @click="editType(sameType, { fixture: one?.id ?? ids[0] })">Edit type</q-btn>
       <q-btn no-caps outline color="negative" icon="delete_outline" @click="remove" label="Delete" />
     </div>
@@ -117,6 +118,12 @@ function nextFree() {
   const sizes = fixtures.value.map((f) => Math.max(1, sizeOf(state.show, f)));
   const others = { ...state.show, fixtures: state.show.fixtures.filter((f) => !props.ids.includes(f.id)) };
   change('patchAddress', { ids: props.ids, ...freeAddress(others, Math.max(...sizes), sizes.length, universe.value) });
+}
+// Nothing is picked yet, and the type of the last time may be gone from the show
+function startType() {
+  problem.value = '';
+  type.value = null;
+  changing.value = true;
 }
 function setType() {
   if (change('patchType', { ids: props.ids, type: type.value })) changing.value = false;

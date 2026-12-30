@@ -33,6 +33,7 @@ What you change then goes for all of them.
 | Find free space | **Next free** |
 | Keep a fixture without an address | **Unpatch** |
 | Replace a broken fixture with another kind | **Change type**. Its cues, looks and groups stay |
+| Set another mode | **Change type**, pick the same fixture again and choose the **Mode** |
 | Correct a wrong channel list | **Edit type**, see [Fixture types](fixture-types.md) |
 | See what each channel does | **Channels**, at the bottom |
 

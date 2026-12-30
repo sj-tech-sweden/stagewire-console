@@ -35,12 +35,15 @@ import { editOwn, editType, modesInShow, newType, openTypeFile, ownOf } from '..
 const type = defineModel({ type: Object, default: null });
 
 // The types of this show come first, then My fixtures, then the library. The show may have only one mode of
-// a fixture that My fixtures has more of, so those come with it.
+// a fixture that My fixtures or the library has more of, so those come with it.
 const nameOf = (t) => JSON.stringify([t.maker, t.model]);
 const modesOf = (t) => {
   const own = t.own ? ownOf(t)?.types ?? [] : [];
   const inShow = modesInShow(t);
-  return [...inShow, ...own.filter((m) => !inShow.some((s) => s.mode === m.mode))];
+  const row = libraryOptions.find((o) => o.maker === t.maker && o.model === t.model)?.value;
+  const all = [...inShow];
+  for (const m of [...own, ...(row === undefined ? [] : libraryModes(row))]) if (!all.some((one) => one.mode === m.mode)) all.push(m);
+  return all;
 };
 const mine = computed(() => [...new Map((state.show.types ?? []).map((t) => [nameOf(t), t]))].map(([value, t]) => {
   const count = modesOf(t).length;
@@ -73,9 +76,11 @@ watch([picked, mode, modes], () => { type.value = modes.value[mode.value] ?? nul
 function choose(saved) {
   if (!saved) return;
   const at = state.show.types.filter((t) => nameOf(t) === nameOf(saved)).findIndex((t) => t.id === saved.id);
-  chosen = at;
   if (picked.value === nameOf(saved)) mode.value = at;
-  picked.value = nameOf(saved);
+  else {
+    chosen = at;
+    picked.value = nameOf(saved);
+  }
   type.value = modes.value[at];
 }
 const build = (name) => newType(name, choose);
