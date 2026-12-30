@@ -207,7 +207,7 @@ export function findRoom(show, now, movers, shared) {
     if (unit) unit.push(r);
     else units.set(key, [r]);
   });
-  const all = [...units.values()].sort(([a], [b]) => a.universe - b.universe || a.from - b.from);
+  const all = [...units.values()].sort((x, y) => x[0].universe - y[0].universe || x[0].from - y[0].from);
   const wrong = (unit) => unit.some((r) => r.to > UNIVERSE || now.some((o) => o !== r && clash(r, o)));
   // What fits stays where it is
   const taken = now.filter((r) => !movers.has(r.id));

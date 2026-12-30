@@ -675,6 +675,21 @@ const choose = async (page, field, option) => {
   await until(() => again.locator('#command-line').inputValue(), '1 thru 3');
   keys.send(JSON.stringify({ type: 'key', key: 'clear' }));
   await until(() => again.locator('#command-line').inputValue(), '');
+  const tap = async (n, kind, id, button = 0) => {
+    keys.send(JSON.stringify({ type: 'tap', n, kind, id, button, down: true }));
+    await until(() => heard.some((m) => m.type === 'ack' && m.n === n), true);
+    return heard.find((m) => m.type === 'ack' && m.n === n).problem;
+  };
+  const now = (part, key) => heard.reduce((had, m) => (m.type === 'desk' && m[part] && key in m[part] ? m[part][key] : had), undefined);
+  assert.equal(await tap(1, 'groups', 1), undefined);
+  await until(() => now('state', 'selected') > 0, true);
+  keys.send(JSON.stringify({ type: 'key', key: 'clear' }));
+  await until(() => now('state', 'selected'), 0);
+  assert.equal(await tap(2, 'executors', 6), undefined);
+  await until(() => now('executors', 6).on, true);
+  assert.equal(await tap(3, 'executors', 6, 1), undefined);
+  await until(() => now('executors', 6).on, false);
+  assert.match(await tap(4, 'presets', 9999), /no preset 9999/);
   keys.close();
   await again.getByRole('button', { name: 'More' }).click();
   await again.locator('.q-menu .q-item', { hasText: 'Other devices' }).click();
@@ -683,7 +698,7 @@ const choose = async (page, field, option) => {
   await others.locator('.q-toggle').click();
   await others.getByRole('button', { name: 'Close' }).click();
   await others.waitFor({ state: 'detached' });
-  console.log('PASS  Companion on this computer needs a code, types on the command line, and a page can not pretend to be it');
+  console.log('PASS  Companion on this computer needs a code, types on the command line, plays and selects, and a page can not pretend to be it');
 
   // Another device: it can't get in, is let in with a code, and loses its connection while it holds a flash
   assert.ok(lan, 'this computer has no network to try it on');
