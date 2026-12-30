@@ -5,8 +5,9 @@
     <q-select v-if="timecode?.source === 'mtc'" outlined dense emit-value map-options label="MIDI device" :model-value="timecode.device" :options="names(timecode.ports, 'Choose one')" @update:model-value="(device) => ask('source', { source: 'mtc', device })" />
     <template v-if="timecode?.source === 'ltc'">
       <q-select outlined dense emit-value map-options label="Sound input" :model-value="timecode.device" :options="names(timecode.inputs, 'The usual one')" @update:model-value="(device) => ask('source', { source: 'ltc', device })" />
+      <q-select outlined dense emit-value map-options label="Channel" :model-value="timecode.channel ?? 0" :options="channels" :hint="found" @update:model-value="(channel) => ask('source', { source: 'ltc', device: timecode.device, channel })" />
       <div class="tc__level" role="img" :aria-label="`Sound level ${Math.round(timecode.level * 100)} %`"><i :style="{ width: `${Math.min(100, timecode.level * 100)}%` }" /></div>
-      <p class="note">It may be on any channel of the input. No level at all? On a Mac, allow the microphone for StageWire Console in System Settings, under Privacy.</p>
+      <p class="note">The bar shows the sound that it listens to. No level at all? On a Mac, allow the microphone for StageWire Console in System Settings, under Privacy.</p>
     </template>
     <p v-if="!hosted" class="note">This is the version to click around in. The program for Mac and Windows follows MIDI timecode and sound timecode too.</p>
     <p class="note">This is kept on this computer. The rest is in the show.</p>
@@ -30,7 +31,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { JUMPS, LOST, RATES, SOURCES } from '../engine/timecode.js';
+import { JUMPS, LOST, RATES, SEARCHED, SOURCES } from '../engine/timecode.js';
 import { hosted } from '../link.js';
 import { run, say, state } from '../useConsole.js';
 import { ask, openEvents, saveEvents, timecode } from '../useTimecode.js';
@@ -42,6 +43,19 @@ const sources = hosted ? SOURCES : { off: SOURCES.off, own: SOURCES.own };
 const rates = Object.fromEntries(Object.entries(RATES).sort((a, b) => a[1].real - b[1].real || a[1].count - b[1].count).map(([id, r]) => [id, r.name]));
 const executors = computed(() => state.show.executors.filter((x) => x.cues.length).map((x) => ({ value: x.id, label: `${x.id} ${x.name}` })));
 const names = (list, first) => [{ value: '', label: first }, ...[...new Set([...(list ?? []), timecode.value.device])].filter(Boolean).map((value) => ({ value, label: value }))];
+// The engine says how many there are once the input is open. The chosen one is there anyway.
+const channels = computed(() => {
+  const { channels: count = 0, channel = 0 } = timecode.value;
+  const all = Array.from({ length: count }, (_, i) => i + 1);
+  if (channel > count) all.push(channel);
+  return [{ value: 0, label: 'Find it automatically' }, ...all.map((value) => ({ value, label: `Channel ${value}` }))];
+});
+const found = computed(() => {
+  const { channel, channels: count, found: on, lock } = timecode.value;
+  if (channel) return undefined;
+  if (on && lock === 'locked') return `Timecode found on channel ${on}`;
+  return count > SEARCHED ? `Only looks at channels 1 to ${SEARCHED}. Choose a higher one yourself` : undefined;
+});
 
 function shift(text) {
   const offset = Number(String(text).replace(',', '.').replace('−', '-'));

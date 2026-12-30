@@ -120,26 +120,28 @@ web.on('upgrade', (request, socket) => {
   });
 });
 
-// Timecode as sound: a stereo WAV of an hour that starts at 01:00:00:00, 25 frames a second, on the right channel
+// Timecode as sound: a WAV of an hour that starts at 01:00:00:00, 25 frames a second. `on` says which hour is on which channel, from 1 on
 const sound = path.join(data, 'timecode.wav');
-function makeSound(seconds) {
-  const rate = 48000;
-  const samples = Buffer.alloc(rate * seconds * 4);
-  let side = 1, at = 0;
-  const hold = (count) => { for (let i = 0; i < count; i++, at++) samples.writeInt16LE(side * 9000, at * 4 + 2); };
-  for (let n = 0; n < seconds * 25; n++) {
-    const bits = Array(80).fill(0);
-    const put = (from, value, count) => { for (let i = 0; i < count; i++) bits[from + i] = (value >> i) & 1; };
-    const both = (value, low, high, count) => { put(low, value % 10, 4); put(high, Math.floor(value / 10), count); };
-    both(n % 25, 0, 8, 2);
-    both(Math.floor(n / 25) % 60, 16, 24, 3);
-    both(1, 48, 56, 2);
-    [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1].forEach((bit, i) => { bits[64 + i] = bit; });
-    for (const bit of bits) { side = -side; hold(12); if (bit) side = -side; hold(12); }
+function makeSound(seconds, channels = 2, on = { 2: 1 }, rate = 48000) {
+  const half = rate / 4000; // samples in half a bit
+  const samples = Buffer.alloc(rate * seconds * channels * 2);
+  for (const [channel, hour] of Object.entries(on).map((one) => one.map(Number))) {
+    let side = 1, at = 0;
+    const hold = (count) => { for (let i = 0; i < count; i++, at++) samples.writeInt16LE(side * 9000, (at * channels + channel - 1) * 2); };
+    for (let n = 0; n < seconds * 25; n++) {
+      const bits = Array(80).fill(0);
+      const put = (from, value, count) => { for (let i = 0; i < count; i++) bits[from + i] = (value >> i) & 1; };
+      const both = (value, low, high, count) => { put(low, value % 10, 4); put(high, Math.floor(value / 10), count); };
+      both(n % 25, 0, 8, 2);
+      both(Math.floor(n / 25) % 60, 16, 24, 3);
+      both(hour, 48, 56, 2);
+      [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1].forEach((bit, i) => { bits[64 + i] = bit; });
+      for (const bit of bits) { side = -side; hold(half); if (bit) side = -side; hold(half); }
+    }
   }
   const head = Buffer.alloc(44);
   head.write('RIFF', 0); head.writeUInt32LE(36 + samples.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16);
-  head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22); head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 4, 28); head.writeUInt16LE(4, 32); head.writeUInt16LE(16, 34);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(channels, 22); head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * channels * 2, 28); head.writeUInt16LE(channels * 2, 32); head.writeUInt16LE(16, 34);
   head.write('data', 36); head.writeUInt32LE(samples.length, 40);
   fs.writeFileSync(sound, Buffer.concat([head, samples]));
 }
@@ -539,6 +541,32 @@ const choose = async (page, field, option) => {
   await setup.getByText('Lost', { exact: true }).waitFor();
   assert.equal(levels.artnet[1][1], 0, 'the lights stay as they are');
   await choose(again, 'Source', 'Off');
+  // Many channels, as Dante has. It finds the first one with timecode, and a chosen one can be higher than it looks
+  makeSound(20, 48, { 3: 2, 5: 3, 40: 4 }, 24000);
+  const hour = (no) => until(() => setup.locator('.tc__time').innerText().then((t) => t.slice(0, 2)), no);
+  await choose(again, 'Source', 'Sound timecode');
+  await hour('02');
+  await setup.getByText('Timecode found on channel 3', { exact: true }).waitFor();
+  await choose(again, 'Channel', 'Channel 5');
+  await hour('03');
+  // A long list only has the lines in view. `part` is how far down it is
+  const pickChannel = async (text, part) => {
+    await setup.getByRole('combobox', { name: 'Channel' }).click();
+    const wanted = again.locator('.q-menu .q-item', { hasText: text });
+    await until(async () => { await again.locator('.q-menu').evaluate((e, to) => { e.scrollTop = e.scrollHeight * to; }, part); return wanted.count(); }, 1);
+    await wanted.click();
+    await again.locator('.q-menu').waitFor({ state: 'detached' });
+  };
+  await pickChannel('Channel 40', 0.8);
+  await hour('04');
+  await setup.getByText('Following', { exact: true }).waitFor();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'timecode.json'), 'utf8')).channel, 40);
+  await pickChannel('Find it automatically', 0);
+  await hour('02');
+  await setup.getByText('Timecode found on channel 3', { exact: true }).waitFor();
+  if (shots) await again.screenshot({ path: `${shots}/console-timecode-channel.png` });
+  await choose(again, 'Source', 'Off');
+  console.log('PASS  a channel of the sound input can be chosen');
   await setup.getByRole('button', { name: 'Close' }).click();
   await setup.waitFor({ state: 'detached' });
   await again.getByRole('button', { name: /Blackout/ }).first().click();
