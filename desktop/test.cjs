@@ -31,7 +31,9 @@ async function stop(app) {
   arrives.catch(() => {});
   await new Promise((done) => lights.bind(5568, done));
   let app = await launch();
-  const page = await app.firstWindow();
+  // On a slow computer a small window comes first, that says to wait
+  let page;
+  while (!(page = app.windows().find((w) => w.url().startsWith('http://127.0.0.1:7790/')))) await new Promise((done) => setTimeout(done, 100));
   page.setDefaultTimeout(20000);
   await page.getByRole('button', { name: 'Lights off' }).click();
   for (const [field, option] of [['Send DMX as', 'sACN'], ['Network', 'This computer only']]) {
