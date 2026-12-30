@@ -1,7 +1,7 @@
 <template>
   <div class="form">
     <h3>{{ one ? `${one.id} ${one.name}` : `${ids.length} fixtures` }}</h3>
-    <p v-if="one" class="note">{{ typeText }}</p>
+    <p v-if="one" class="note">{{ typeText }}{{ sameType?.own && canReset(sameType) ? '. Changed from the library' : '' }}</p>
 
     <template v-if="one">
       <div class="form__row">
@@ -49,6 +49,7 @@
     <div v-else class="form__buttons form__buttons--start">
       <q-btn no-caps outline color="primary" @click="changing = true">Change type</q-btn>
       <q-btn v-if="sameType" no-caps outline color="primary" @click="editType(sameType, { fixture: one?.id ?? ids[0] })">Edit type</q-btn>
+      <q-btn v-if="sameType?.own && canReset(sameType)" no-caps outline color="primary" @click="resetType(sameType)">Reset type</q-btn>
       <q-btn no-caps outline color="negative" icon="delete_outline" @click="remove" label="Delete" />
     </div>
 
@@ -69,7 +70,7 @@ import EcNumberField from '@sj-tech-sweden/ui/vue/EcNumberField.vue';
 import TypePicker from './TypePicker.vue';
 import { freeAddress, leftAlone, LIMITS, MAX_UNIVERSE, placesIn, sizeOf, typeIn, typeName } from '../engine/patch.js';
 import { NUMBER, confirmDelete, engine, refresh, state } from '../useConsole.js';
-import { editType } from '../useTypes.js';
+import { canReset, editType, resetType } from '../useTypes.js';
 
 const props = defineProps({ ids: { type: Array, required: true } });
 const emit = defineEmits(['arrange', 'renumbered']);

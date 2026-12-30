@@ -30,6 +30,19 @@ export const libraryModes = (row) => {
   return modes.map(([mode, order, more]) => ({ maker, model, mode, channels: order.map((i) => unpack(channels[i])), ...(range.some(Boolean) ? { range } : {}), ...more }));
 };
 
+// How the library has a type that somebody changed: the mode with the same name, or else the only one with as
+// many channels. Null when it has none, as for a fixture that somebody made.
+const tidy = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+let places; // where each fixture is in the library
+export function libraryType({ maker, model, mode, channels }) {
+  places ??= new Map(rows.map((r, i) => [`${tidy(r[0])}|${tidy(r[1])}`, i]));
+  const row = places.get(`${tidy(maker)}|${tidy(model)}`);
+  if (row === undefined) return null;
+  const modes = libraryModes(row);
+  const alike = modes.filter((m) => m.channels.length === channels.length);
+  return modes.find((m) => tidy(m.mode) === tidy(mode)) ?? (alike.length === 1 ? alike[0] : null);
+}
+
 // A newer library knows more: what channel values mean, how cells sit, and what the parts of a channel do.
 // The types of a show that are still the way an older one had them, with what is known now.
 const plain = ({ channels, range, pixels, grid, cells }) => JSON.stringify([channels, range ?? null, pixels ?? 1, grid ?? null, cells ?? null]);

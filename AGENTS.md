@@ -41,8 +41,9 @@
 - **Timecode** (`app/src/engine/timecode.js`) is a hand that presses buttons: it runs ordinary commands, in the engine
   only. Times are seconds; frames are only how they are written. `engine/console/ltc.h` reads the sound.
 - **The connection to StageWire** lives in the engine (`app/src/engine/stagewire.js`, `engine/console/web.h`), so the key
-  never reaches the screen. The screen reads the job (`app/src/stagewire.js`) and `sync.js` decides what comes in:
-  a fixture keeps `sw.was`, what StageWire last said, and only what changed there since is taken over.
+  never reaches the screen. The screen reads the job and writes changes for it (`app/src/stagewire.js`), and `sync.js` decides what goes which way:
+  a fixture keeps `sw.was`, what StageWire last said, and `sw.mine`, how it was here then. What changed on one side goes to the other, what changed
+  on both is a question. What is sent has to fit StageWire's `api/app/domains/lighting/console_sync.py`. A new command that deletes fixtures or trusses calls `rememberGone`.
 - **Layouts** are split trees (`app/src/layout.js`): windows can't overlap or leave holes. They are kept
   per computer, apart from the show.
 - **Qt's JavaScript memory:** `QV4_GC_TIMELIMIT=0` in `main.cpp` has to stay. Without it Qt 6.10.2 crashes after a few hundred commands. The "busy hands"

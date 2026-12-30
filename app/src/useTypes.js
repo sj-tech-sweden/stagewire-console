@@ -3,9 +3,11 @@
 import { ref } from 'vue';
 import { createFixtures, fixtureKey } from './engine/fixtures.js';
 import { fillCells, modeOf, newRow } from './typeDraft.js';
+import { libraryType } from './library.js';
 import { typesFrom } from './qxf.js';
 import { ask, hosted, ownFixtures } from './link.js';
-import { say, state } from './useConsole.js';
+import { typeName } from './engine/patch.js';
+import { confirmDo, engine, refresh, say, state } from './useConsole.js';
 
 // { maker, model, weight, power, modes, at, gone, notes, fixture, done, from, was }. `at` is the mode that is
 // shown, `gone` the modes that were deleted, `fixture` the number of a fixture to try it on, `done` gets the
@@ -40,6 +42,36 @@ export function onlyInShow() {
   const found = new Map();
   for (const t of state.show.types ?? []) if (t.own && !ownOf(t)) found.set(fixtureKey(t), { maker: t.maker, model: t.model, types: modesInShow(t).filter((m) => m.own) });
   return [...found.values()];
+}
+
+// ── Back to the library ──
+// Everything of this fixture that was changed: in the show, and in My fixtures
+const changedOf = (type) => ({ show: modesInShow(type).filter((t) => t.own), kept: ownOf(type) });
+export function canReset(type) {
+  const { show, kept } = changedOf(type);
+  return [...show, ...(kept?.types ?? [])].some(libraryType);
+}
+export function resetType(type, done) {
+  const { show, kept } = changedOf(type);
+  const types = show.map((t) => ({ t, next: libraryType(t) })).filter(({ next }) => next).map(({ t, next }) => ({ ...next, id: t.id }));
+  const left = (kept?.types ?? []).filter((t) => !libraryType(t)); // modes that somebody added
+  const cleans = kept && left.length < kept.types.length;
+  const users = state.show.fixtures.filter((f) => types.some((t) => t.id === f.type)).length;
+  const added = [...new Set([...show, ...(kept?.types ?? [])].filter((t) => !libraryType(t)).map((t) => t.mode || 'without a name'))];
+  confirmDo(`Reset ${typeName(type)}?`, [
+    'Its channels are the way the library has them again',
+    users ? `, for ${users === 1 ? 'the fixture that uses' : `the ${users} fixtures that use`} it in this show. ` : '. ',
+    added.length ? `${added.length === 1 ? `The mode ${added[0]} is` : `The modes ${added.join(', ')} are`} not in the library and ${added.length === 1 ? 'stays' : 'stay'}. ` : '',
+    cleans ? `Your version goes away from My fixtures, and undo does not bring it back${types.length ? ' there' : ''}.` : 'You can undo this.',
+  ].join(''), 'Reset', () => {
+    const problem = types.length ? engine.run('typesReset', { types: JSON.parse(JSON.stringify(types)) }) : '';
+    refresh();
+    if (problem) return say(problem, true);
+    if (cleans && left.length) keepOwn({ ...kept, types: left });
+    else if (cleans) removeOwn(kept);
+    say(`${typeName(type)} is the way the library has it again.`);
+    done?.();
+  });
 }
 
 // ── The editor ──

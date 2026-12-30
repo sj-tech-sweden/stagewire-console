@@ -19,7 +19,7 @@ export const wantedLayout = shallowRef({}); // { no, window }: a button on a con
 
 export const stagewire = ref(null); // the connection to StageWire, as the engine sees it
 export const askStagewire = (what, more = {}) => socket?.send(JSON.stringify({ type: 'stagewire', do: what, ...more }));
-export const fromStagewire = ref(null); // the last answer: swJobs, swRig, swFixtures, swSent, swTaken, swProblem or swChanged
+export const fromStagewire = ref(null); // the last answer: swJobs, swRig, swSynced, swOutdated, swFixtures, swSent, swTaken, swProblem or swChanged
 
 export const timecode = ref(null); // the clock and where it comes from
 export const ownFixtures = shallowRef([]); // My fixtures, kept apart from the show
@@ -118,6 +118,8 @@ export function connect(engine, changed, say, keys) {
     },
     swJobs(message) { fromStagewire.value = message; },
     swRig(message) { fromStagewire.value = message; },
+    swSynced(message) { fromStagewire.value = message; },
+    swOutdated(message) { fromStagewire.value = message; },
     swProblem(message) { fromStagewire.value = message; },
     swFixtures(message) { fromStagewire.value = message; },
     swSent(message) { fromStagewire.value = message; },

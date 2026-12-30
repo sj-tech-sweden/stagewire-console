@@ -6,7 +6,7 @@ import { applyEffects, newEffect, placesOf } from '../src/engine/effects.js';
 import { placeInGrid, spotOf, tidyCells } from '../src/engine/cells.js';
 import { dmxOf, levelsOf } from '../src/engine/dmx.js';
 import { pixelsOf, TRY_FOR } from '../src/engine/patch.js';
-import { libraryModes, libraryOptions, withLibrary } from '../src/library.js';
+import { libraryModes, libraryOptions, libraryType, withLibrary } from '../src/library.js';
 import { readXml, typesFrom, writeFixture } from '../src/qxf.js';
 import { addFine, cellCount, fillCells, gridProblem, lightUp, modeOf, newRow, readList, readModes, roleFrom, typeOfMode } from '../src/typeDraft.js';
 
@@ -254,4 +254,43 @@ test('the tables of a manual can be pasted as they are, with every mode', () => 
   assert.deepEqual(readModes('1 Dimmer\n2-13 RGB').map((m) => [m.mode, m.rows.length]), [['', 13]]);
   const { rows } = readList('1 0-255 Red\n2 | 0-255 | Green\n3 Strobe 0-10 Open\n11-255 Strobe slow to fast\n4\tDimmer\t000-255\t0-100%\n5 Zoom');
   assert.deepEqual(rows.map((r) => [r.name, r.role, r.how]), [['Red', 'r', null], ['Green', 'g', null], ['Strobe', 'strobe', [0, 11, 255]], ['Dimmer', 'dim', null], ['Zoom', 'zoom', null]]);
+});
+
+test('a type of the library that somebody changed can be reset', () => {
+  const row = libraryOptions.findIndex(({ value }) => libraryModes(value).length > 1 && libraryModes(value)[0].channels.length > 5);
+  const [first, second] = libraryModes(row);
+  const engine = createEngine(emptyShow());
+  const run = (command, args) => engine.run(command, args);
+  run('patchAdd', { type: first, first: 1, count: 2, name: 'A', universe: 1, address: 1, place: 'Floor' });
+  const before = JSON.parse(JSON.stringify(engine.state.show.types[0]));
+  const changed = { ...before, channels: before.channels.map(([name], i) => (i ? [name, ''] : ['Mine', 'dim'])) };
+  assert.equal(run('typesSave', { types: [changed] }), undefined);
+  assert.equal(engine.state.show.types[0].own, true);
+  // found again by its maker, name and mode, and by its channels when the mode got another name
+  assert.equal(libraryType(changed).mode, first.mode);
+  assert.equal(libraryType({ ...changed, maker: ` ${first.maker.toUpperCase()}`, mode: second.mode }).mode, second.mode);
+  assert.equal(libraryType({ ...changed, model: 'Something I made' }), null);
+  assert.equal(libraryType({ ...changed, mode: 'Mine', channels: Array(300).fill(['x', '']) }), null);
+
+  assert.equal(run('typesReset', { types: [{ ...libraryType(changed), id: 1 }] }), undefined);
+  const [type, ...others] = engine.state.show.types;
+  assert.deepEqual([others.length, type.own, type.channels], [0, false, before.channels]);
+  assert.ok(engine.state.show.fixtures.every((f) => f.type === type.id));
+  run('undo', {});
+  assert.equal(engine.state.show.types[0].channels[0][0], 'Mine');
+
+  // The show has the library's too: it is kept once
+  run('patchAdd', { type: first, first: 11, count: 1, name: 'B', universe: 2, address: 1, place: 'Floor' });
+  assert.equal(engine.state.show.types.length, 2);
+  run('typesReset', { types: [{ ...first, id: 1 }] });
+  assert.equal(engine.state.show.types.length, 1);
+  assert.deepEqual(engine.state.show.fixtures.map((f) => f.type), Array(3).fill(engine.state.show.types[0].id));
+
+  // Nothing happens when a fixture would not fit any more, or when the type is gone
+  const id = engine.state.show.types[0].id;
+  run('typesSave', { types: [{ ...first, id, channels: [['Dimmer', 'dim']] }] });
+  run('patchAddress', { ids: [11], universe: 2, address: 512 });
+  assert.match(run('typesReset', { types: [{ ...first, id }] }), /Fixture 11 would go past address 512/);
+  assert.equal(engine.state.show.types[0].own, true);
+  assert.match(run('typesReset', { types: [{ ...first, id: 99 }] }), /not in the show/);
 });

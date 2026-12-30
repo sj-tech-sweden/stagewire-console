@@ -176,9 +176,20 @@ export function spread(show, place, count) {
 }
 
 // The commands that change the patch. Each one answers with a text when it could not do it.
-export function patchCommands({ state, remember, takeRig, now, regroup }) {
+export function patchCommands({ state, remember, takeRig, rememberGone, now, regroup }) {
   const get = (id) => state.show.fixtures.find((f) => f.id === id);
   const sort = () => state.show.fixtures.sort((a, b) => a.id - b.id);
+
+  // What is wrong with these types, also for the fixtures that use them now
+  function badTypes(types) {
+    const problem = types.map(badType).find(Boolean);
+    if (problem) return problem;
+    for (const type of types) {
+      const over = state.show.fixtures.find((f) => type.id && f.type === type.id && f.address && f.address + type.channels.length - 1 > UNIVERSE);
+      if (over) return `Fixture ${over.id} would go past address 512. Give it another address first`;
+    }
+    return '';
+  }
 
   // The same type is kept once, however many fixtures use it.
   function keepType(type) {
@@ -271,15 +282,17 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
     // The job in StageWire that this show belongs to: { id, title }, or nothing.
     stagewireJob({ job }) {
       remember();
+      const { id } = state.show.stagewire ?? {};
+      if (id) for (const one of [...state.show.fixtures, ...state.show.stage.trusses]) if (one.sw) one.sw.job ??= id;
       if (job) state.show.stagewire = { id: job.id, title: job.title };
       else delete state.show.stagewire;
     },
-    // The rig of that job. `remove` takes away what is not in it (sync.js).
-    takeRig({ rig, remove }) {
+    // The rig of that job, after what was changed here went there (sync.js)
+    takeRig({ rig, ...more }) {
       const problem = rig.fixtures.map((f) => badType(f.type)).find(Boolean);
       if (problem) return problem;
       remember();
-      regroup(() => takeRig(state, { rig, remove }, { keepType, giveType, placeKind, spread, dropFixtures, dropUnusedTypes, freeNumber, moveTruss }));
+      regroup(() => takeRig(state, { rig, ...more }, { keepType, giveType, placeKind, spread, dropFixtures, dropUnusedTypes, freeNumber, moveTruss }));
       sort();
     },
 
@@ -378,15 +391,10 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
     // Changes a type for every fixture that uses it, or keeps a new one in the show without a fixture.
     // Several at once are the modes of one fixture. `gone` are ids of types to take away.
     typesSave({ types = [], gone = [] }) {
-      const problem = types.map(badType).find(Boolean);
+      const problem = badTypes(types);
       if (problem) return problem;
       const used = state.show.fixtures.filter((f) => gone.includes(f.type)).map((f) => f.id);
       if (used.length) return `Fixture ${used.slice(0, 5).join(', ')}${used.length > 5 ? ' and more' : ''} would lose its type. Give it another one first`;
-      for (const type of types) {
-        const users = state.show.fixtures.filter((f) => type.id && f.type === type.id);
-        const over = users.find((f) => f.address && f.address + type.channels.length - 1 > UNIVERSE);
-        if (over) return `Fixture ${over.id} would go past address 512. Give it another address first`;
-      }
       remember();
       state.show.types = (state.show.types ?? []).filter((t) => !gone.includes(t.id));
       for (const type of types) {
@@ -400,6 +408,23 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
         state.show.types[state.show.types.indexOf(old)] = { id: old.id, ...next };
         for (const f of state.show.fixtures) if (f.type === old.id) giveType(f, next, old.id, old);
       }
+    },
+    // Types that somebody changed are the way the library has them again. `types` are the library's, each with
+    // the id of the one here, see libraryType in ../library.js.
+    typesReset({ types = [] }) {
+      const mine = types.filter((type) => state.show.types?.some((t) => t.id === type.id));
+      if (!mine.length) return 'This type is not in the show any more';
+      const problem = badTypes(mine);
+      if (problem) return problem;
+      remember();
+      for (const { id, ...type } of mine) {
+        const old = state.show.types.find((t) => t.id === id);
+        const users = state.show.fixtures.filter((f) => f.type === id);
+        state.show.types = state.show.types.filter((t) => t !== old);
+        const next = keepType({ ...type, own: false }); // the show can have the library's already
+        for (const f of users) giveType(f, next, next.id, old);
+      }
+      dropUnusedTypes();
     },
     // A newer library knows more about the types in the show than it did. Nothing to undo.
     typesKnow({ types }) {
@@ -485,6 +510,7 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
       const old = stage.trusses.find((t) => t.id === id);
       if (!old) return;
       remember();
+      rememberGone(state.show, 'trusses', [old]);
       stage.trusses = stage.trusses.filter((t) => t !== old);
       for (const f of state.show.fixtures) if (f.place === old.name) f.place = '';
     },
@@ -497,6 +523,7 @@ export function patchCommands({ state, remember, takeRig, now, regroup }) {
 
     patchRemove({ ids }) {
       remember();
+      rememberGone(state.show, 'fixtures', state.show.fixtures.filter((f) => ids.includes(f.id)));
       dropFixtures(ids);
       dropUnusedTypes();
     },

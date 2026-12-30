@@ -14,6 +14,8 @@
           <button type="button" @click="editOwn(f)"><b>{{ typeName(f) }}</b><small>{{ modes(f) }}</small></button>
           <ec-status-chip v-if="shared" :label="WHERE[where(f)]" :tone="where(f) === 'same' ? 'success' : where(f) === 'other' ? 'warning' : 'neutral'" />
           <q-btn v-if="connected && where(f) !== 'same'" flat round icon="cloud_upload" :disable="!!asking || tooOld || !stagewire.editor" :aria-label="`Send ${typeName(f)} to StageWire`" @click="sendFixture(f)"><q-tooltip>Send to StageWire</q-tooltip></q-btn>
+          <q-btn v-if="connected && where(f) === 'other'" flat round icon="cloud_download" :aria-label="`Get ${typeName(f)} from StageWire`" @click="getOther(f)"><q-tooltip>Get the one from StageWire</q-tooltip></q-btn>
+          <q-btn v-if="canReset(f)" flat round icon="restart_alt" :aria-label="`Reset ${typeName(f)} to the library`" @click="resetType(f)"><q-tooltip>Reset to the library</q-tooltip></q-btn>
           <q-btn flat round icon="delete_outline" :aria-label="`Delete ${typeName(f)}`" @click="confirmDelete(typeName(f), () => removeOwn(f), 'Shows that use it keep it. You can’t undo this.')" />
         </li>
       </ul>
@@ -60,9 +62,9 @@ import EcStatusChip from '@sj-tech-sweden/ui/vue/EcStatusChip.vue';
 import { fixtureKey } from '../engine/fixtures.js';
 import { typeName } from '../engine/patch.js';
 import { ownFixtures, stagewire } from '../link.js';
-import { confirmDelete, fixturesOpen, stagewireOpen } from '../useConsole.js';
+import { confirmDelete, confirmDo, fixturesOpen, stagewireOpen } from '../useConsole.js';
 import { asking, askShared, connected, sendFixture, shared, tooOld, trouble } from '../useStagewire.js';
-import { editOwn, keepOwn, newType, onlyInShow, openTypeFile, removeOwn } from '../useTypes.js';
+import { canReset, editOwn, keepOwn, newType, onlyInShow, openTypeFile, removeOwn, resetType } from '../useTypes.js';
 
 const WHERE = { same: 'In StageWire', other: 'Differs from StageWire', none: 'Only here' };
 watch([fixturesOpen, connected], ([open, on]) => { if (open && on) askShared(); }, { immediate: true });
@@ -71,8 +73,14 @@ const modes = ({ types }) => types.map((t) => [t.mode, `${t.channels.length} ch`
 const inShow = computed(onlyInShow);
 const theirs = computed(() => (shared.value ?? []).filter((f) => !ownFixtures.value.some((mine) => fixtureKey(mine) === fixtureKey(f))));
 const text = (f) => JSON.stringify([f.maker, f.model, f.types]);
+const thereOf = (f) => shared.value?.find((one) => fixtureKey(one) === fixtureKey(f));
+// They differ, and the one from StageWire is the right one
+function getOther(f) {
+  const there = thereOf(f);
+  confirmDo(`Replace your ${f.model}?`, `You get the one from StageWire${there.by ? `, from ${there.by}` : ''}. Shows that use yours keep it. You can’t undo this.`, 'Replace', () => keepOwn(there));
+}
 function where(f) {
-  const there = shared.value.find((one) => fixtureKey(one) === fixtureKey(f));
+  const there = thereOf(f);
   return !there ? 'none' : text(there) === text(f) && (!f.weight || f.weight === there.weight) && (!f.power || f.power === there.power) ? 'same' : 'other';
 }
 

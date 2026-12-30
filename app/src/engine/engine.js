@@ -16,7 +16,7 @@ import { holdLight, holdValues, parkCommands, parkedIn } from './park.js';
 import { patchCommands } from './patch.js';
 import { createPacker, peek, unpack } from './steps.js';
 import { FANS, inOrder, ORDERS, partOf, sharesOf, takePart } from './selection.js';
-import { takeRig } from './sync.js';
+import { rememberGone, takeRig } from './sync.js';
 import { forgetCue, moveCues, timecodeCommands } from './timecode.js';
 import { CUE_KINDS, goodTime, hasTimes, OFF_TIME, progressOf, timingOf } from './cuetimes.js';
 import { cueNumber, keepAfter, repeatsIn, tracked } from './tracking.js';
@@ -689,7 +689,7 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
   const gone = (found) => `The fixtures of "${found.name}" are not in the patch any more. Use Edit to give it others`;
 
   const commands = {
-    ...patchCommands({ state, remember, takeRig, now, regroup }),
+    ...patchCommands({ state, remember, takeRig, rememberGone, now, regroup }),
     ...timecodeCommands({ state, remember }),
     ...parkCommands({ state, remember, sent: () => output(now(), { live: true }).out }),
 

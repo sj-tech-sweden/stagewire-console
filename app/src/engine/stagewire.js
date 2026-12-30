@@ -230,6 +230,17 @@ export function createStagewire(io, saved, { engine, tell, send }) {
         });
       }
     },
+    // What was changed here to the job, all of it or nothing (changesFor in ../stagewire.js). The
+    // answer has the rig as it is there now.
+    push({ job, changes }, screen) {
+      api(`/jobs/${encodeURIComponent(job)}/lighting/console-sync`, (bad, text, status) => {
+        const { code } = (status === 409 && read(text)?.detail) || {};
+        if (code) send(screen, '{"type":"swOutdated"}');
+        else if ([404, 405].includes(status) && ['Not Found', 'Method Not Allowed'].includes(read(text)?.detail)) send(screen, JSON.stringify({ type: 'swProblem', text: 'This StageWire is too old to get changes from the console. Update StageWire first.' }));
+        else if (status === 422) send(screen, JSON.stringify({ type: 'swProblem', text: 'StageWire did not accept the changes. Nothing was changed there.' }));
+        else send(screen, bad ? JSON.stringify({ type: 'swProblem', text: bad }) : `{"type":"swSynced","job":${JSON.stringify(job)},"answer":${text}}`);
+      }, { method: 'POST', body: changes });
+    },
     // The fixtures that this company made itself, with every channel
     fixtures(_, screen) {
       api(OWN, (bad, text, status) => {
@@ -253,7 +264,7 @@ export function createStagewire(io, saved, { engine, tell, send }) {
     status,
     message(screen, message, now) {
       time = now;
-      if (Object.hasOwn(wants, message.do) && (step === 'on' || !['jobs', 'rig', 'fixtures', 'send'].includes(message.do))) wants[message.do](message, screen);
+      if (Object.hasOwn(wants, message.do) && (step === 'on' || !['jobs', 'rig', 'push', 'fixtures', 'send'].includes(message.do))) wants[message.do](message, screen);
       say();
     },
     web(id, code, text, url, now) {

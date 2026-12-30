@@ -77,7 +77,7 @@ Change a preset later, and every cue that uses it changes along. At a new venue 
 | Guide | What you learn |
 |---|---|
 | [Controllers and other devices](docs/controllers.md) | MIDI faders, Stream Deck with Companion, phones and tablets |
-| [Work with StageWire](docs/stagewire.md) | Bring in the rig, and light in the 3D view |
+| [Work with StageWire](docs/stagewire.md) | Bring in the rig, send your changes back, and light in the 3D view |
 | [Timecode](docs/timecode.md) | Record a show and run it in time with music |
 
 ## For developers
