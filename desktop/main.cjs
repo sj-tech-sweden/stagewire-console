@@ -23,15 +23,28 @@ let failures = 0;
 const answers = () => fetch(address).then((r) => r.ok, () => false);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
+// What the engine said the last times stays, because it says why it stopped. When it gets long it becomes
+// the log before, and a new one starts.
+const LONG = 1e6;
+function openLog(file) {
+  try {
+    if (fs.statSync(file).size > LONG) fs.renameSync(file, file.replace(/\.log$/, '.before.log'));
+  } catch { /* the first time there is none */ }
+  return fs.openSync(file, 'a');
+}
+
 // The engine lives on its own: when this app crashes the lights go on, and the next start finds it again.
 function startEngine() {
   const data = app.getPath('userData');
-  const log = fs.openSync(path.join(data, 'engine.log'), 'w');
+  const log = openLog(path.join(data, 'engine.log'));
+  const note = (text) => { try { fs.writeSync(log, `\n${new Date().toISOString()} ${text}\n`); } catch (error) { console.error(error); } };
   const started = Date.now();
   engine = spawn(binary, ['--port', PORT, '--app', parts, '--data', path.join(data, 'show')], { detached: true, stdio: ['ignore', log, log], windowsHide: true });
   engine.unref();
+  note(`StageWire Console ${app.getVersion()} on ${process.platform} ${process.getSystemVersion()} started its engine, process ${engine.pid}`);
   engine.once('error', (error) => { failures = 9; console.error(error); });
-  engine.once('exit', () => {
+  engine.once('exit', (code, signal) => {
+    note(`The engine stopped with ${signal ?? `code ${code}`}${quitting ? ', because the app was closed' : ''}`);
     fs.closeSync(log);
     if (quitting) return;
     failures = Date.now() - started > 10000 ? 0 : failures + 1;

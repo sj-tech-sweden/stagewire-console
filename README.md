@@ -10,8 +10,10 @@ it can take the rig from a job in [StageWire](https://github.com/sj-tech-sweden/
 **[Getting started](docs/getting-started.md)** · **[All guides](#guides)**
 
 > **Not tried on real lights yet.** Tests check the DMX that arrives, but nobody has run a show with it. The same goes for a real
-> MIDI controller and a real Stream Deck. USB DMX adapters don't work. The app is not signed, so Mac and Windows warn the first
-> time you open it.
+> MIDI controller and a real Stream Deck. USB DMX adapters don't work. The app is not signed, so Windows and Mac warn the first
+> time you open it, and macOS can block it from the network. [Install it](docs/getting-started.md#1-install-it) says what to do.
+
+It needs Windows 10 (version 1809 or later), Windows 11, or macOS 13 or later.
 
 ## How it works
 
@@ -87,9 +89,15 @@ changing the code are in [AGENTS.md](AGENTS.md).
 
 ## Licences
 
+StageWire Console is under the [MIT licence](LICENSE). What it is made with keeps its own licence:
+
 QLC+ gives the engine for the outputs, and its fixture library. It is Apache 2.0, copyright Heikki Junnila, Massimo Callegari and
 contributors. None of its code is copied into this repository. `app/src/library.json` holds names and channel orders from its fixture
-library, in another form.
+library, in another form, and stays under [Apache 2.0](engine/licences/Apache-2.0.txt).
 
-RtMidi, by Gary P. Scavone, has a licence like MIT's. miniaudio, by David Reid, is in the public domain. All three are downloaded
-at a fixed commit when the program is built.
+Qt, by The Qt Company and contributors, runs the program that sends the DMX. It is used unmodified under the LGPL, version 3, as
+separate files that you can replace. RtMidi, by Gary P. Scavone, has a licence like MIT's. miniaudio, by David Reid, is in the public
+domain. QLC+, RtMidi and miniaudio are downloaded at a fixed commit when the program is built.
+
+The app has all the licence texts with it, in its folder `resources/console` (on a Mac `Contents/Resources/console`). `Licences.txt` there says what
+is what, with the packages that the screen is made with.

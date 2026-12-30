@@ -1,6 +1,8 @@
 # Builds the parts of QLC+ that the console needs (its engine and its sACN plugin), unmodified and
 # without its interface, and the tests that run on them. test.py does all of it in one go.
 cmake_minimum_required(VERSION 3.16)
+# The oldest macOS that Qt and Electron run on. Without it the program needs the one it was built on.
+set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "Oldest macOS")
 project(stagewire_console_engine LANGUAGES C CXX)
 set(QLC_SRC "${CMAKE_CURRENT_SOURCE_DIR}/qlcplus" CACHE PATH "QLC+ checkout")
 

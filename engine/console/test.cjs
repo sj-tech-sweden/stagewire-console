@@ -171,7 +171,7 @@ const choose = async (page, field, option) => {
   const direct = [process.env.no_proxy ?? process.env.NO_PROXY, lan].filter(Boolean).join();
   const browser = await chromium.launch({ env: { ...process.env, no_proxy: direct, NO_PROXY: direct } });
   const problems = [];
-  const open = async () => {
+  const open = async (prepare = () => {}) => {
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', (e) => problems.push(e.message));
@@ -180,6 +180,7 @@ const choose = async (page, field, option) => {
       const send = WebSocket.prototype.send;
       WebSocket.prototype.send = function (text) { if (text.includes('"command"')) window.sentAt = performance.timeOrigin + performance.now(); return send.call(this, text); };
     });
+    await prepare(page);
     await page.goto(`http://127.0.0.1:${PORT}/`);
     await page.getByRole('button', { name: 'Lights off' }).or(page.getByRole('button', { name: /sACN/ })).waitFor();
     return page;
@@ -196,8 +197,16 @@ const choose = async (page, field, option) => {
   }), PORT), 'refused');
   await refused.close();
 
-  const page = await open();
+  const page = await open(async (it) => {
+    await it.route('https://api.github.com/**', (route) => route.fulfill({ json: { tag_name: 'v99.0.0' }, headers: { 'access-control-allow-origin': '*' } }));
+  });
   await wait(300);
+  // The version is at the end of the menu, with a newer one when there is one
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByText(`Version ${require('../../desktop/package.json').version}`).waitFor();
+  assert.match(await page.getByRole('link', { name: 'Version 99.0.0 is out' }).getAttribute('href'), /^https:\/\/github\.com\/.+\/releases\/latest$/);
+  await page.keyboard.press('Escape');
+  await page.locator('.q-menu').waitFor({ state: 'detached' });
   assert.deepEqual(levels.sacn, {}, 'nothing is sent before it is switched on');
   await page.getByRole('button', { name: 'Lights off' }).click();
   const pick = async (field, option) => {
@@ -211,6 +220,16 @@ const choose = async (page, field, option) => {
   assert.equal(await page.getByLabel('Only to this address').inputValue(), '127.0.0.1');
   await page.getByLabel('Only to this address').press('Tab');
   await page.getByText(/Sending 3 universes, [1-9]\d* times/).waitFor();
+  // An address that this network can't reach: it says so instead of counting on
+  const address = page.getByLabel('Only to this address');
+  await address.fill('192.0.2.1');
+  await address.press('Tab');
+  await page.getByText(/^Nothing gets out to the lights \(.+\)/).waitFor();
+  await page.getByText('Lights: problem').waitFor();
+  await address.fill('127.0.0.1');
+  await address.press('Tab');
+  await page.getByText(/Sending 3 universes, [1-9]\d* times/).waitFor();
+  console.log('PASS  the console says when nothing gets out');
   if (shots) await page.screenshot({ path: `${shots}/console-lights.png` });
   await page.getByRole('button', { name: 'Close' }).click();
   await wait(300);

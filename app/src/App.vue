@@ -19,6 +19,7 @@
         <q-icon name="touch_app" size="20px" /><b>{{ state.bpm }}</b><span class="gt-xs">BPM</span>
       </q-btn>
       <q-btn flat dense round icon="more_vert" aria-label="More">
+        <q-badge v-if="newer" floating rounded color="primary" />
         <q-menu>
           <q-list style="min-width: 220px">
             <ec-theme-options :model-value="theme" :labels="{ light: 'Light', dark: 'Dark', auto: 'Auto' }" @update:model-value="setTheme" />
@@ -48,6 +49,9 @@
             <q-item v-close-popup clickable @click="renameShow"><q-item-section>Rename the show</q-item-section></q-item>
             <q-item v-close-popup clickable @click="resetShow"><q-item-section>Load the demo show</q-item-section></q-item>
             </template>
+            <q-separator />
+            <q-item v-if="newer" v-close-popup clickable tag="a" :href="DOWNLOAD" target="_blank" rel="noopener"><q-item-section>Version {{ newer }} is out<q-item-label caption>Opens the download page</q-item-label></q-item-section></q-item>
+            <q-item dense><q-item-section><q-item-label caption>Version {{ version }}{{ build && `, build ${build}` }}</q-item-label></q-item-section></q-item>
           </q-list>
         </q-menu>
       </q-btn>
@@ -148,6 +152,7 @@ import { canOpen, openAnother, share } from './windows.js';
 import { countParked } from './engine/park.js';
 import { door, earlierShows, forget, level, lights, link, outside } from './link.js';
 import { first, news, waiting } from './useStagewire.js';
+import { build, DOWNLOAD, newer, version } from './useVersion.js';
 import { condition, isUsed, label, timecode, timecodeOpen } from './useTimecode.js';
 import { armed, confirmDelete, devicesOpen, earlierOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, parkOpen, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state, type } from './useConsole.js';
 
