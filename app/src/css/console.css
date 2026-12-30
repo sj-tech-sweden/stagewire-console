@@ -361,10 +361,12 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
 .patch__universe > i { overflow: hidden; height: 4px; background: var(--lc-line, var(--ec-border)); border-radius: 2px; grid-column: 1 / -1; }
 .patch__universe > i i { display: block; height: 100%; background: var(--ec-accent); }
 .patch__table { overflow: auto; flex: 1; min-height: 0; }
+.moves .patch__table { flex: none; }
 .patch__table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .patch__table th { position: sticky; z-index: 1; top: 0; padding: 8px; font-size: var(--ec-size-sm); text-align: left; background: var(--ec-surface); }
 .patch__table td { height: 44px; padding: 2px 8px; border-top: 1px solid var(--ec-border); }
 .patch__table tbody tr { cursor: pointer; }
+.moves .patch__table tbody tr { cursor: default; }
 .patch__table .is-picked td { background: var(--ec-tint-warning); }
 .patch__table .is-wrong { color: var(--ec-text-warning); }
 .patch__table button { min-height: 40px; padding: 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }

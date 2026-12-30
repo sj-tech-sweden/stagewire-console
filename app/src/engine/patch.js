@@ -153,6 +153,70 @@ export function inARow({ universe, address }, sizes) {
   });
 }
 
+// Fixture id -> how many channels it has after patchType, typesSave or typesReset with these arguments
+export function sizesAfter(show, { ids, type, types = [] }) {
+  const out = new Map();
+  for (const f of show.fixtures) {
+    const next = ids ? ids.includes(f.id) && type : types.find((t) => (t.id && t.id === f.type) || t.takes?.includes(f.type));
+    if (next) out.set(f.id, next.channels.length);
+  }
+  return out;
+}
+
+// Where fixtures can go that don't fit any more with those sizes: they would go past the end of the universe, or
+// listen to channels of another one that they didn't share before. `moves` are { id, name, size, from, to }, `sharing` the ids
+// that share channels when nothing moves, and `must` is true when that is no choice. Nothing is changed.
+export function suggestAddresses(show, sizes) {
+  const old = ranges(show);
+  const now = old.map((r) => ({ ...r, to: r.from + (sizes.get(r.id) ?? r.to - r.from + 1) - 1 }));
+  const meet = (a, b) => a.universe === b.universe && a.from <= b.to && b.from <= a.to;
+  const before = new Map(old.map((r) => [r.id, new Set(old.filter((o) => o !== r && meet(o, r)).map((o) => o.id))]));
+  const clash = (a, b) => meet(a, b) && !before.get(a.id).has(b.id);
+  const grows = (r, i) => r.to > old[i].to;
+
+  // Those on the same address are meant to do the same, and stay together
+  const units = new Map();
+  now.forEach((r, i) => {
+    if (!grows(r, i)) return;
+    const key = `${r.universe}.${r.from}`;
+    const unit = units.get(key);
+    if (unit) unit.push(r);
+    else units.set(key, [r]);
+  });
+  const all = [...units.values()].sort(([a], [b]) => a.universe - b.universe || a.from - b.from);
+  const wrong = (unit) => unit.some((r) => r.to > UNIVERSE || now.some((o) => o !== r && clash(r, o)));
+  // What fits stays where it is
+  const taken = now.filter((r, i) => !grows(r, i));
+  for (const unit of all) if (!wrong(unit)) taken.push(...unit);
+  const moves = [];
+  // Of a row that doesn't fit the first one can stay, and the others come after it
+  for (const unit of all.filter(wrong)) {
+    const [{ universe, from }] = unit;
+    const size = Math.max(...unit.map((r) => r.to - r.from + 1));
+    if (size > UNIVERSE) return { moves: [], sharing: [], must: true };
+    const stays = unit.every((r) => r.to <= UNIVERSE && !taken.some((o) => clash(r, o)));
+    const to = stays ? { universe, address: from } : freeFrom(taken, size, universe, from);
+    if (!to) return { moves: [], sharing: [], must: true };
+    for (const r of unit) {
+      taken.push({ id: r.id, universe: to.universe, from: to.address, to: to.address + r.to - r.from });
+      if (!stays) moves.push({ id: r.id, name: show.fixtures.find((f) => f.id === r.id).name, size: r.to - r.from + 1, from: { universe, address: from }, to });
+    }
+  }
+  return { moves, sharing: now.filter((r) => now.some((o) => o !== r && clash(r, o))).map((r) => r.id), must: now.some((r) => r.to > UNIVERSE) };
+}
+// The first room for this many channels from here on, then earlier in the same universe, then in the next ones
+function freeFrom(taken, size, universe, address) {
+  for (let u = universe; u <= MAX_UNIVERSE; u++) {
+    const there = taken.filter((r) => r.universe === u).sort((a, b) => a.from - b.from);
+    for (const start of u === universe ? [address, 1] : [1]) {
+      let at = start;
+      for (const r of there) if (r.to >= at && r.from < at + size) at = r.to + 1;
+      if (at + size - 1 <= UNIVERSE) return { universe: u, address: at };
+    }
+  }
+  return null;
+}
+
 export function freeNumber(show, count = 1) {
   const taken = new Set(show.fixtures.map((f) => f.id));
   const last = Math.max(0, ...taken);
@@ -181,14 +245,27 @@ export function patchCommands({ state, remember, takeRig, rememberGone, now, reg
   const sort = () => state.show.fixtures.sort((a, b) => a.id - b.id);
 
   // What is wrong with these types, also for the fixtures that use them now
-  function badTypes(types) {
+  function badTypes(types, at) {
     const problem = types.map(badType).find(Boolean);
     if (problem) return problem;
     for (const type of types) {
-      const over = state.show.fixtures.find((f) => type.id && f.type === type.id && f.address && f.address + type.channels.length - 1 > UNIVERSE);
-      if (over) return `Fixture ${over.id} would go past address 512. Give it another address first`;
+      const past = pastEnd(state.show.fixtures.filter((f) => type.id && f.type === type.id), type, at);
+      if (past) return past;
     }
     return '';
+  }
+  // Fixtures that get another type can get another address with it, in one step: `at` is [{ id, universe, address }],
+  // as suggestAddresses gives them.
+  function pastEnd(fixtures, type, at = []) {
+    const over = fixtures.find((f) => {
+      const { address } = at.find((one) => one.id === f.id) ?? f;
+      return address && address + type.channels.length - 1 > UNIVERSE;
+    });
+    return over ? `Fixture ${over.id} would go past address 512. Give it another address first` : '';
+  }
+  const badMoves = (at = []) => at.map(({ id, universe, address }) => (get(id) ? badAddress(universe, address, 1) : `Fixture ${id} is gone`)).find(Boolean) ?? '';
+  function move(at = []) {
+    for (const { id, universe, address } of at) Object.assign(get(id), { universe, address });
   }
 
   // The same type is kept once, however many fixtures use it.
@@ -377,27 +454,25 @@ export function patchCommands({ state, remember, takeRig, rememberGone, now, reg
     },
 
     // Values that the new type has too stay in cues and presets. The first address stays.
-    patchType({ ids, type }) {
-      const problem = badType(type);
+    patchType({ ids, type, at }) {
+      const problem = badType(type) || badMoves(at) || pastEnd(ids.map(get), type, at);
       if (problem) return problem;
-      const size = type.channels.length;
-      const over = ids.map(get).find((f) => f.address && f.address + size - 1 > UNIVERSE);
-      if (over) return `Fixture ${over.id} would go past address 512. Give it another address first`;
       remember();
       const kept = keepType(type);
       for (const id of ids) giveType(get(id), kept);
+      move(at);
       dropUnusedTypes();
     },
 
     // Changes a type for every fixture that uses it, or keeps a new one in the show without a fixture.
     // Several at once are the modes of one fixture. `gone` are ids of types to take away. A type can have
     // `takes`, the ids of those whose fixtures get this one instead.
-    typesSave({ types = [], gone = [] }) {
-      const problem = badTypes(types);
+    typesSave({ types = [], gone = [], at }) {
+      const problem = badMoves(at) || badTypes(types, at);
       if (problem) return problem;
       const takers = types.map((type) => state.show.fixtures.filter((f) => gone.includes(f.type) && type.takes?.includes(f.type)).map((f) => ({ f, was: typeIn(state.show, f) })));
-      const past = takers.flatMap((list, i) => list.filter(({ f }) => f.address && f.address + types[i].channels.length - 1 > UNIVERSE))[0];
-      if (past) return `Fixture ${past.f.id} would go past address 512. Give it another address first`;
+      const past = takers.map((list, i) => pastEnd(list.map(({ f }) => f), types[i], at)).find(Boolean);
+      if (past) return past;
       const used = state.show.fixtures.filter((f) => gone.includes(f.type) && !takers.some((list) => list.some((one) => one.f === f))).map((f) => f.id);
       if (used.length) return `Fixture ${used.slice(0, 5).join(', ')}${used.length > 5 ? ' and more' : ''} would lose its type. Give it another one first`;
       remember();
@@ -415,13 +490,14 @@ export function patchCommands({ state, remember, takeRig, rememberGone, now, reg
         for (const f of state.show.fixtures) if (f.type === old.id) giveType(f, next, old.id, old);
         take(old.id);
       });
+      move(at);
     },
     // Types that somebody changed are the way the library has them again. `types` are the library's, each with
     // the id of the one here, see libraryType in ../library.js.
-    typesReset({ types = [] }) {
+    typesReset({ types = [], at }) {
       const mine = types.filter((type) => state.show.types?.some((t) => t.id === type.id));
       if (!mine.length) return 'This type is not in the show any more';
-      const problem = badTypes(mine);
+      const problem = badMoves(at) || badTypes(mine, at);
       if (problem) return problem;
       remember();
       for (const { id, ...type } of mine) {
@@ -431,6 +507,7 @@ export function patchCommands({ state, remember, takeRig, rememberGone, now, reg
         const next = keepType({ ...type, own: false }); // the show can have the library's already
         for (const f of users) giveType(f, next, next.id, old);
       }
+      move(at);
       dropUnusedTypes();
     },
     // A newer library knows more about the types in the show than it did. Nothing to undo.

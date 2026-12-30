@@ -7,7 +7,8 @@ import { libraryType } from './library.js';
 import { typesFrom } from './qxf.js';
 import { ask, hosted, ownFixtures } from './link.js';
 import { typeName } from './engine/patch.js';
-import { confirmDo, engine, refresh, say, state } from './useConsole.js';
+import { changeTypes } from './changeTypes.js';
+import { confirmDo, say, state } from './useConsole.js';
 
 // { maker, model, weight, power, modes, at, gone, notes, fixture, done, from, was }. `at` is the mode that is
 // shown, `gone` the modes that were deleted, `fixture` the number of a fixture to try it on, `done` gets the
@@ -64,13 +65,15 @@ export function resetType(type, done) {
     added.length ? `${added.length === 1 ? `The mode ${added[0]} is` : `The modes ${added.join(', ')} are`} not in the library and ${added.length === 1 ? 'stays' : 'stay'}. ` : '',
     cleans ? `Your version goes away from My fixtures, and undo does not bring it back${types.length ? ' there' : ''}.` : 'You can undo this.',
   ].join(''), 'Reset', () => {
-    const problem = types.length ? engine.run('typesReset', { types: JSON.parse(JSON.stringify(types)) }) : '';
-    refresh();
-    if (problem) return say(problem, true);
-    if (cleans && left.length) keepOwn({ ...kept, types: left });
-    else if (cleans) removeOwn(kept);
-    say(`${typeName(type)} is the way the library has it again.`);
-    done?.();
+    const after = (problem) => {
+      if (problem) return say(problem, true);
+      if (cleans && left.length) keepOwn({ ...kept, types: left });
+      else if (cleans) removeOwn(kept);
+      say(`${typeName(type)} is the way the library has it again.`);
+      done?.();
+    };
+    if (types.length) changeTypes('typesReset', { types: JSON.parse(JSON.stringify(types)) }, after);
+    else after('');
   });
 }
 

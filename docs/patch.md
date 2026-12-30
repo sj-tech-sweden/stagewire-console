@@ -37,6 +37,10 @@ What you change then goes for all of them.
 | Correct a wrong channel list | **Edit type**, see [Fixture types](fixture-types.md) |
 | See what each channel does | **Channels**, at the bottom |
 
+When a new type or mode has more channels than there is room for, the console suggests a new address for every fixture that doesn't fit.
+Nothing moves before you choose **Move them**. **Keep the addresses** changes the mode and lets the fixtures share channels, and **Cancel**
+changes nothing. Remember to set the new addresses on the fixtures too.
+
 Fixtures that share addresses get a warning. It is allowed, for fixtures that should always do the same.
 
 **When a head moves the wrong way:** use **Turn pan the other way** or **Turn tilt the other way**, and set **Pan zero

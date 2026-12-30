@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createEngine } from '../src/engine/engine.js';
 import { demoShow } from '../src/engine/demo.js';
 import { emptyShow } from '../src/engine/show.js';
-import { attrsOf, clashes, freeAddress, freeNumber, pixelsOf, ROLES, usage } from '../src/engine/patch.js';
+import { attrsOf, clashes, freeAddress, freeNumber, pixelsOf, ROLES, sizesAfter, suggestAddresses, usage } from '../src/engine/patch.js';
 
 const rgb = { model: 'My par', own: true, channels: [['Red', 'r'], ['Green', 'g'], ['Blue', 'b']] };
 const head = { maker: 'X', model: 'Head', mode: 'Short', channels: [['Pan', 'pan'], ['Tilt', 'tilt'], ['Dimmer', 'dim'], ['Cyan', 'c'], ['Magenta', 'm'], ['Yellow', 'y']] };
@@ -95,6 +95,70 @@ test('a type that has left the show can still be given to a fixture', () => {
   assert.ok(!show().types.some((t) => t.model === 'Head'));
   assert.equal(run('patchType', { ids: [1], type: gone }), undefined);
   assert.equal(show().types.find((t) => t.id === get(1).type).model, 'Head');
+});
+
+const long = (mode, count) => ({ model: 'Long', mode, channels: Array.from({ length: count }, (_, i) => [`c${i}`, i ? '' : 'dim']) });
+// Four of ten channels in a row from `address` on, and what is suggested when some get another mode
+function row(address = 1) {
+  const s = setup();
+  s.run('patchAdd', { type: long('S', 10), count: 4, first: 1, universe: 1, address });
+  s.suggest = (args) => suggestAddresses(s.show(), sizesAfter(s.show(), args));
+  s.to = (args) => s.suggest(args).moves.map(({ id, to }) => [id, `${to.universe}.${to.address}`]);
+  s.at = () => s.show().fixtures.map((f) => `${f.universe}.${f.address}`);
+  return s;
+}
+
+test('fixtures that get more channels than there is room for get addresses suggested', () => {
+  const s = row();
+  const type = long('L', 20);
+  // a whole row stays a row, and the first one stays
+  assert.deepEqual(s.to({ ids: [1, 2, 3, 4], type }), [[2, '1.21'], [3, '1.41'], [4, '1.61']]);
+  assert.deepEqual(s.suggest({ ids: [1, 2, 3, 4], type }).sharing, [1, 2, 3, 4]);
+  // one of them goes to the first room after it, and the others stay
+  assert.deepEqual(s.to({ ids: [1], type }), [[1, '1.41']]);
+  assert.deepEqual(s.to({ ids: [4], type }), []);
+  assert.deepEqual(s.to({ ids: [1, 4], type }), [[1, '1.51']], 'the last one has room where it is');
+  assert.deepEqual(s.to({ ids: [1, 2, 3, 4], type: long('T', 5) }), []);
+  assert.deepEqual(s.at(), ['1.1', '1.11', '1.21', '1.31'], 'asking changes nothing');
+  // two on the same address are meant to do the same, and stay together
+  s.run('patchAddress', { ids: [2], universe: 1, address: 1 });
+  assert.deepEqual(s.to({ ids: [1, 2], type }), []);
+  assert.deepEqual(s.to({ ids: [1, 2], type: long('XL', 30) }), [[1, '1.41'], [2, '1.41']]);
+  // not patched, so nothing to move
+  s.run('patchAddress', { ids: [1, 2, 3, 4], address: null });
+  assert.deepEqual(s.to({ ids: [1, 2, 3, 4], type }), []);
+});
+
+test('at the end of a universe the suggestion goes to earlier room, and then to the next universe', () => {
+  const s = row(473);
+  const type = long('L', 20);
+  assert.equal(s.suggest({ ids: [4], type }).must, true);
+  assert.deepEqual(s.to({ ids: [4], type }), [[4, '1.1']]);
+  s.run('patchAdd', { type: long('F', 472), first: 9, universe: 1, address: 1 });
+  assert.deepEqual(s.to({ ids: [3, 4], type }), [[4, '2.1']], 'number 3 has room when number 4 goes');
+  assert.match(s.run('patchType', { ids: [4], type }), /past address 512/);
+  assert.match(s.run('patchType', { ids: [4], type, at: [{ id: 4, universe: 1, address: 600 }] }), /1 to 512/);
+  assert.equal(s.run('patchType', { ids: [4], type, at: [{ id: 4, universe: 2, address: 1 }] }), undefined);
+  assert.deepEqual(s.at(), ['1.473', '1.483', '1.493', '2.1', '1.1']);
+  s.run('undo');
+  assert.deepEqual([s.get(4).address, s.show().types.length], [503, 2], 'the type and the address are one step');
+});
+
+test('a changed, deleted or reset mode moves its fixtures in the same step', () => {
+  const change = {
+    changed: (id) => ['typesSave', { types: [{ ...long('S', 20), id }] }],
+    deleted: (id) => ['typesSave', { types: [{ ...long('L', 20), takes: [id] }], gone: [id] }],
+    reset: (id) => ['typesReset', { types: [{ ...long('S', 20), id }] }],
+  };
+  for (const [name, make] of Object.entries(change)) {
+    const s = row();
+    const [command, args] = make(s.show().types[0].id);
+    const at = s.suggest(args).moves.map(({ id, to }) => ({ id, ...to }));
+    assert.equal(s.run(command, { ...args, at }), undefined);
+    assert.deepEqual([s.at(), clashes(s.show()).size, s.show().types.map((t) => t.channels.length)], [['1.1', '1.21', '1.41', '1.61'], 0, [20]], name);
+    s.run('undo');
+    assert.deepEqual(s.at(), ['1.1', '1.11', '1.21', '1.31'], name);
+  }
 });
 
 test('another show opens, and undo brings the old one back', () => {
