@@ -100,7 +100,8 @@ export const typeIn = (show, fixture) => show.types?.find((t) => t.id === fixtur
 export const sizeOf = (show, fixture) => typeIn(show, fixture)?.channels.length ?? 0;
 export const addressText = (fixture) => (fixture.address ? `${fixture.universe}.${String(fixture.address).padStart(3, '0')}` : 'Not patched');
 
-const ranges = (show, without = []) => show.fixtures
+// The channels that every patched fixture listens to
+export const ranges = (show, without = []) => show.fixtures
   .filter((f) => f.address && !without.includes(f.id))
   .map((f) => ({ id: f.id, universe: f.universe, from: f.address, to: f.address + Math.max(1, sizeOf(show, f)) - 1 }));
 
@@ -164,20 +165,43 @@ export function sizesAfter(show, { ids, type, types = [] }) {
 }
 
 // Where fixtures can go that don't fit any more with those sizes: they would go past the end of the universe, or
-// listen to channels of another one that they didn't share before. `moves` are { id, name, size, from, to }, `sharing` the ids
-// that share channels when nothing moves, and `must` is true when that is no choice. Nothing is changed.
+// listen to channels of another one that they didn't share before. Nothing is changed.
 export function suggestAddresses(show, sizes) {
-  const old = ranges(show);
-  const now = old.map((r) => ({ ...r, to: r.from + (sizes.get(r.id) ?? r.to - r.from + 1) - 1 }));
+  const now = ranges(show).map((r) => ({ ...r, to: r.from + (sizes.get(r.id) ?? r.to - r.from + 1) - 1 }));
+  return findRoom(show, now, movedSince(ranges(show), now), sharedIn(show));
+}
+// Those that listen to channels that they didn't listen to before
+export function movedSince(before, now) {
+  const old = new Map(before.map((r) => [r.id, r]));
+  return new Set(now.filter((r) => {
+    const was = old.get(r.id);
+    return !was || r.universe !== was.universe || r.from < was.from || r.to > was.to;
+  }).map((r) => r.id));
+}
+// Which ones share channels, as a test for two ids
+export function sharedIn(show) {
+  const all = clashes(show);
+  return (a, b) => !!all.get(a)?.includes(b);
+}
+
+// `now` is where every fixture is, `movers` the ids that can get another address, and `shared` says of two whether they shared
+// channels already. `moves` are { id, name, size, from, to }, `sharing` the ids that share channels when nothing moves,
+// and `must` is true when that is no choice.
+export function findRoom(show, now, movers, shared) {
   const meet = (a, b) => a.universe === b.universe && a.from <= b.to && b.from <= a.to;
-  const before = new Map(old.map((r) => [r.id, new Set(old.filter((o) => o !== r && meet(o, r)).map((o) => o.id))]));
-  const clash = (a, b) => meet(a, b) && !before.get(a.id).has(b.id);
-  const grows = (r, i) => r.to > old[i].to;
+  // Two on the same address with as many channels, or that come there together, are meant to do the same. This is about
+  // where they are now, not about where one of them goes
+  const here = new Map(now.map((r) => [r.id, r]));
+  const alike = (a, b) => {
+    const [one, two] = [here.get(a.id), here.get(b.id)];
+    return one.universe === two.universe && one.from === two.from && (one.to === two.to || (movers.has(a.id) && movers.has(b.id)));
+  };
+  const clash = (a, b) => meet(a, b) && !shared(a.id, b.id) && !alike(a, b);
 
   // Those on the same address are meant to do the same, and stay together
   const units = new Map();
-  now.forEach((r, i) => {
-    if (!grows(r, i)) return;
+  now.forEach((r) => {
+    if (!movers.has(r.id)) return;
     const key = `${r.universe}.${r.from}`;
     const unit = units.get(key);
     if (unit) unit.push(r);
@@ -186,7 +210,7 @@ export function suggestAddresses(show, sizes) {
   const all = [...units.values()].sort(([a], [b]) => a.universe - b.universe || a.from - b.from);
   const wrong = (unit) => unit.some((r) => r.to > UNIVERSE || now.some((o) => o !== r && clash(r, o)));
   // What fits stays where it is
-  const taken = now.filter((r, i) => !grows(r, i));
+  const taken = now.filter((r) => !movers.has(r.id));
   for (const unit of all) if (!wrong(unit)) taken.push(...unit);
   const moves = [];
   // Of a row that doesn't fit the first one can stay, and the others come after it
@@ -441,9 +465,17 @@ export function patchCommands({ state, remember, takeRig, rememberGone, now, reg
       sort();
     },
 
-    // Several fixtures get addresses in a row, in the order of `ids`. No address takes them off.
-    patchAddress({ ids, universe, address }) {
+    // Several fixtures get addresses in a row, in the order of `ids`. No address takes them off. With `at` each one
+    // gets its own, see findRoom.
+    patchAddress({ ids, universe, address, at: own }) {
       const fixtures = ids.map(get).filter(Boolean);
+      if (own) {
+        const mine = own.filter(({ id }) => ids.includes(id));
+        const problem = mine.map((one) => badAddress(one.universe, one.address, sizeOf(state.show, get(one.id)))).find(Boolean);
+        if (problem) return problem;
+        remember();
+        return move(mine);
+      }
       const at = address ? inARow({ universe, address }, fixtures.map((f) => Math.max(1, sizeOf(state.show, f)))) : [];
       if (address) {
         const problem = badAddress(universe, address, sizeOf(state.show, fixtures[0])) || tooFar(at);

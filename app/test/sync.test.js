@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createEngine } from '../src/engine/engine.js';
 import { emptyShow, readShow } from '../src/engine/show.js';
 import { demoShow } from '../src/engine/demo.js';
-import { hasChanges, isEmpty, isNothing, leftOut, planRig, questions, sentOf, settle } from '../src/engine/sync.js';
+import { clashes } from '../src/engine/patch.js';
+import { afterSync, hasChanges, isEmpty, isNothing, landed, leftOut, planRig, questions, sentOf, settle } from '../src/engine/sync.js';
 import { changesFor, rigFrom, withIds } from '../src/stagewire.js';
 
 const layout = (...attributes) => ({ channels: attributes.map((attribute, i) => ({ offset: i + 1, attribute })) });
@@ -149,6 +150,69 @@ test('the end of the universe counts for the type and the address that were chos
   t.sync({ send: false });
   assert.deepEqual([t.get('Par 1').address, leftOut(t.show()).map((f) => f.id)], [null, [1]]);
   assert.ok(!hasChanges(t.plan()), 'StageWire keeps the address it has');
+});
+
+// A sync, and what is suggested after it. `move` says yes to that.
+function take(s) {
+  const before = JSON.parse(JSON.stringify(s.show()));
+  s.sync();
+  const last = landed(before, s.show());
+  const look = () => afterSync(s.show(), last);
+  return { look, to: () => look().moves.map(({ id, to }) => [id, `${to.universe}.${to.address}`]), move: () => s.run('patchAddress', { ids: look().moves.map((m) => m.id), at: look().moves.map(({ id, to }) => ({ id, ...to })) }) };
+}
+
+test('fixtures that a sync puts on top of others get addresses suggested, and StageWire gets them with the next one', () => {
+  const s = setup();
+  s.raw.types[0].modes.push(TEN);
+  s.node('f1').attributes.fixture_mode_id = 'par10';
+  const one = take(s);
+  assert.deepEqual([one.to(), one.look().sharing], [[[1, '1.17']], [1, 2, 3]], 'the one with the new mode moves');
+  assert.equal(s.get('Par 1').address, 1, 'and not by itself');
+  one.move();
+  s.run('undo');
+  assert.equal(s.get('Par 1').address, 1, 'undo takes back the move and not the sync');
+  assert.deepEqual(one.to(), [[1, '1.17']], 'the bigger mode is still there');
+  one.move();
+  assert.deepEqual([one.to(), one.look().sharing, clashes(s.show()).size], [[], [], 0]);
+  assert.equal(s.node('f1').attributes.dmx_address, 1, 'StageWire has the old one until the next sync');
+  s.sync();
+  assert.equal(s.node('f1').attributes.dmx_address, 17);
+  s.same();
+  // all of them stay a row
+  for (const n of [2, 3, 4]) s.node(`f${n}`).attributes.fixture_mode_id = 'par10';
+  assert.deepEqual(take(s).to(), [[3, '1.27'], [4, '1.37']]);
+});
+
+test('what a sync left out gets another address suggested, also later', () => {
+  const s = setup();
+  s.raw.types[0].modes.push(TEN);
+  Object.assign(s.node('f4').attributes, { dmx_address: 505, fixture_mode_id: 'par10' });
+  s.sync();
+  assert.deepEqual(leftOut(s.show()).map((f) => f.id), [4]);
+  const later = () => afterSync(s.show()).moves.map((m) => [m.id, m.from.address, `${m.to.universe}.${m.to.address}`]);
+  assert.deepEqual([later(), afterSync(s.show()).sharing], [[[4, 505, '1.13']], []]);
+  s.run('patchAddress', { ids: [4], at: [{ id: 4, universe: 1, address: 13 }] });
+  assert.deepEqual([s.get('Par 4').address, later()], [13, []]);
+  s.sync();
+  assert.equal(s.node('f4').attributes.dmx_address, 13);
+  s.same();
+  assert.match(s.engine.run('patchAddress', { ids: [4], at: [{ id: 4, universe: 1, address: 510 }] }), /last address it can start on is 503/);
+});
+
+test('fixtures that share an address on purpose are left alone after a sync', () => {
+  const s = setup();
+  s.node('f2').attributes.dmx_address = 1; // the same type on the same address
+  assert.deepEqual(take(s).look(), { moves: [], sharing: [], must: false });
+  // and one that was put on top of another one here before
+  s.run('patchAddress', { ids: [3], universe: 1, address: 3 });
+  s.node('f4').attributes.dmx_address = 101;
+  assert.deepEqual(take(s).look().moves, []);
+  // one that is moved by hand after the sync is no question any more
+  s.node('f4').attributes.dmx_address = 2;
+  const last = take(s);
+  assert.equal(last.to().length, 1);
+  s.run('patchAddress', { ids: [4], universe: 1, address: 4 });
+  assert.deepEqual(last.to(), []);
 });
 
 test('new fixtures and trusses go there, with what they hang on and what their channels do', () => {

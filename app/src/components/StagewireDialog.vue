@@ -34,11 +34,13 @@
       <p v-if="trouble" class="problem" role="alert">{{ trouble }}</p>
       <template v-if="job">
         <p v-if="outside.length" class="problem" role="alert">
-          {{ outside.length === 1 ? 'One fixture has' : `${outside.length} fixtures have` }} too many channels for the address in StageWire, and no address here: {{ names(outside.map((f) => `${f.id} on ${f.sw.was.address}`)) }}. Choose another address in Patch.
+          {{ outside.length === 1 ? 'One fixture has' : `${outside.length} fixtures have` }} too many channels for the address in StageWire, and no address here: {{ names(outside.map((f) => `${f.id} on ${f.sw.was.address}`)) }}.
         </p>
-        <p v-if="overlaps.length" class="problem" role="alert">
-          These fixtures share channels now, with the addresses from StageWire: {{ names(overlaps) }}. That is fine if they should always do the same. Otherwise give them other addresses in Patch.
+        <p v-if="misfits.sharing.length" class="problem" role="alert">
+          These fixtures share channels now, with the addresses from StageWire: {{ names(misfits.sharing) }}.
         </p>
+        <div v-if="misfits.moves.length" class="form__buttons form__buttons--start"><q-btn no-caps outline color="primary" label="Suggest new addresses" @click="suggest" /></div>
+        <p v-else-if="outside.length || misfits.sharing.length" class="note">There is no free room for {{ outside.length + misfits.sharing.length === 1 ? 'it' : 'them' }}. Change the addresses in Patch.</p>
         <section v-if="plan && busy" class="form" aria-label="What is new">
           <template v-if="lines.length">
             <h3>{{ first ? 'In this job' : 'Changed in StageWire' }}</h3>
@@ -97,11 +99,13 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, shallowRef, watch } from 'vue';
+import { Dialog } from 'quasar';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
 import EcSelect from '@sj-tech-sweden/ui/vue/EcSelect.vue';
-import { addressText, clashes, typeIn, typeName } from '../engine/patch.js';
-import { leftOut } from '../engine/sync.js';
+import { addressText, typeIn, typeName } from '../engine/patch.js';
+import { afterSync, landed, leftOut } from '../engine/sync.js';
+import NewAddresses from './NewAddresses.vue';
 import { askStagewire, hosted, link, stagewire } from '../link.js';
 import { sameName } from '../stagewire.js';
 import { asking, askJobs, askRig, asks, blank, connected, first, job, jobs, plan, rig, searched, searching, sync, trouble } from '../useStagewire.js';
@@ -132,14 +136,18 @@ function choose(id) {
 const some = (count, what) => `${count} ${what}${count === 1 ? '' : what.endsWith('s') ? 'es' : 's'}`;
 const NAMES = { name: 'name', address: 'address', type: 'type or mode', spot: 'place' };
 const names = (list) => (list.length > 8 ? `${list.slice(0, 8).join(', ')} and ${list.length - 8} more` : list.join(', '));
-// What the last sync put on top of each other, until that is solved. StageWire's addresses are not changed here
-const clashed = ref([]); // [id, id]
-const pairs = () => [...clashes(state.show)].flatMap(([id, others]) => others.filter((other) => other > id).map((other) => [id, other]));
-const overlaps = computed(() => {
-  const now = clashes(state.show);
-  return [...new Set(clashed.value.filter(([a, b]) => now.get(a)?.includes(b)).flat())].sort((a, b) => a - b);
-});
-watch(() => job.value?.id, () => { clashed.value = []; });
+// What the last sync put on top of each other, until that is solved
+const last = shallowRef();
+watch(() => job.value?.id, () => { last.value = undefined; });
+const misfits = computed(() => afterSync(state.show, last.value));
+function suggest() {
+  const found = misfits.value;
+  if (!found.moves.length) return;
+  Dialog.create({ component: NewAddresses, componentProps: { ...found, synced: true } }).onOk(() => {
+    if (JSON.stringify(misfits.value) !== JSON.stringify(found)) return suggest(); // changed on another screen
+    if (run('patchAddress', { ids: found.moves.map((m) => m.id), at: found.moves.map(({ id, to }) => ({ id, ...to })) })) say(`${some(found.moves.length, 'fixture')} moved to ${found.moves.length === 1 ? 'a new address' : 'new addresses'}.`);
+  });
+}
 const outside = computed(() => leftOut(state.show));
 const fieldLines = (change) => Object.entries(NAMES).flatMap(([key, name]) => {
   const ids = change.filter((c) => !c.what.includes('link') && c.what.includes(key)).map((c) => c.id);
@@ -220,12 +228,12 @@ const label = computed(() => (first.value && incoming.value ? 'Bring in the rig'
 
 function go() {
   const [sent, took, title] = [sends.value, incoming.value, job.value.title];
-  const before = new Set(pairs().map(String));
   sync({
     answers: { ...answers }, send: canSend.value, others: others.value,
-    done: () => {
-      clashed.value = pairs().filter((pair) => !before.has(String(pair)));
+    done: (before) => {
+      last.value = landed(before, state.show);
       say(sent ? `The rig here and in "${title}" are the same now.` : took ? `The rig of "${title}" is here. Undo brings the old one back.` : '');
+      suggest();
     },
   });
 }

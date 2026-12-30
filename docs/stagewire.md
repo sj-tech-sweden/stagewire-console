@@ -71,9 +71,11 @@ with the next sync, or you can choose **Keep only here**, for example for the ho
 
 ### Good to know
 
-- Addresses from StageWire are never moved by the console. If a new mode there makes fixtures share channels, the window lists them after the sync.
+- If fixtures don't fit on the addresses from StageWire, because a mode got bigger, the console suggests new ones after the sync. Nothing
+  moves before you choose **Move them**, and StageWire gets the new addresses with your next sync. **Not now** leaves them as they are, and
+  **Suggest new addresses** in the window asks again.
 - A fixture whose new mode has too many channels for its address, at the end of a universe, comes in without an address. The window
-  says which ones. Give them another address in the [patch](patch.md#change-fixtures), and send that back with **Sync**.
+  says which ones and suggests another address.
 - **Undo** in the console takes back what changed in the console. What was sent is one step in the history of the job in StageWire,
   and can be undone there.
 - If somebody changes the rig in StageWire while you press **Sync**, nothing is sent and the console shows you the new changes first.
