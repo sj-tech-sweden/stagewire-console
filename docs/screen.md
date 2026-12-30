@@ -1,7 +1,7 @@
 # The screen
 
 **In this guide:** [The parts](#the-parts) · [What the colours mean](#what-the-colours-mean) · [Layouts](#layouts) ·
-[Make your own layout](#make-your-own-layout) · [More screens](#more-screens) · [On a phone](#on-a-phone) ·
+[Make your own layout](#make-your-own-layout) · [Clocks](#clocks) · [More screens](#more-screens) · [On a phone](#on-a-phone) ·
 [On a touch screen](#on-a-touch-screen) · [Keys on the keyboard](#keys-on-the-keyboard)
 
 ## The parts
@@ -61,6 +61,20 @@ Four layouts are ready. Choose one at the top. Changing the layout never changes
 
 **Restore standard** brings the four standard layouts back and keeps your own. Layouts belong to the computer, not to the
 show.
+
+## Clocks
+
+![Two clocks under the groups: the time of day, and the timecode](images/clocks.webp)
+
+A layout can have as many clocks as you like, each with its own setup.
+
+1. [Change a layout](#make-your-own-layout) and choose **Clock** from the list of a window.
+2. Press the gear beside the list and choose **Time of day** or **Timecode**. The time of day can be with or without seconds, and
+   with AM and PM.
+3. Drag the lines around the window. The time grows with it.
+
+The time of day is the one of the computer. A timecode clock shows the time of the [timeline](timecode.md), and under it whether timecode comes
+in. It turns red when the timecode is lost. To start, stop or record, use the window called **Timecode** instead.
 
 ## More screens
 

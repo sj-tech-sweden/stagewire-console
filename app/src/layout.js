@@ -18,7 +18,21 @@ export const KINDS = {
   faders: { name: 'Faders', icon: 'equalizer' },
   buttons: { name: 'Buttons', icon: 'grid_view' },
   timecode: { name: 'Timecode', icon: 'timer' },
+  clock: { name: 'Clock', icon: 'schedule' },
 };
+
+// What a clock window shows. Each one has its own choices in `clock`, and one without them has the first.
+export const CLOCKS = { day: 'Time of day', timecode: 'Timecode' };
+export function clockOf({ clock } = {}) {
+  return { shows: Object.hasOwn(CLOCKS, clock?.shows ?? '') ? clock.shows : 'day', half: clock?.half === true, seconds: clock?.seconds !== false };
+}
+// The time of day in words: { time, half }, where half is AM or PM on a clock of twelve hours
+export function dayTime(date, { half, seconds }) {
+  const two = (n) => String(n).padStart(2, '0');
+  const h = date.getHours();
+  const time = [half ? h % 12 || 12 : two(h), two(date.getMinutes()), ...(seconds ? [two(date.getSeconds())] : [])].join(':');
+  return { time, half: half ? (h < 12 ? 'AM' : 'PM') : '' };
+}
 
 let count = 0;
 const newId = () => `w${Date.now().toString(36)}${(count++).toString(36)}`;
@@ -97,6 +111,7 @@ export function swapWindows(layout, a, b) {
   const [one, two] = [find(layout.root, a), find(layout.root, b)];
   if (!one || !two || one === two) return;
   [one.kind, two.kind] = [two.kind, one.kind];
+  [one.clock, two.clock] = [two.clock, one.clock];
 }
 
 // Moves the line after child `index`. `share` is a part of the whole split, and both sides keep some room.

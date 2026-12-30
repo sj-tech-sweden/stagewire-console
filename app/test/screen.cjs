@@ -475,6 +475,40 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       assert.equal(await windows.count(), 1);
       await page.getByRole('button', { name: 'Cancel' }).click();
       assert.equal(await page.locator('.layouts__tab').count(), 5);
+      // two clocks beside each other, one for each kind of time
+      await layout('Busk').click();
+      await page.getByRole('button', { name: 'New layout' }).click();
+      await page.getByText('Start from Busk').click();
+      await page.locator('.q-menu').waitFor({ state: 'detached' });
+      await windows.nth(0).getByRole('button', { name: 'Add a window below' }).click();
+      await windows.nth(1).locator('select').selectOption('clock');
+      await windows.nth(1).getByRole('button', { name: 'Add a window below' }).click();
+      await windows.nth(2).locator('select').selectOption('clock');
+      const lost = await page.$$eval('.window__edit', (all) => all.flatMap((w) => [...w.querySelectorAll('select, button')].filter((b) => {
+        const [out, own] = [w.getBoundingClientRect(), b.getBoundingClientRect()];
+        return own.top < out.top - 1 || own.bottom > out.bottom + 1 || own.left < out.left - 1 || own.right > out.right + 1;
+      }).map((b) => b.ariaLabel || 'the list')));
+      assert.deepEqual(lost, [], `${name}: cut off in a small window`);
+      await windows.nth(2).getByRole('button', { name: 'Set up this clock' }).click();
+      await page.locator('.clock-setup').getByRole('radio', { name: 'Timecode' }).click();
+      await shot('9-clock-setup');
+      await page.keyboard.press('Escape');
+      await page.locator('.q-menu').waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: 'Done' }).click();
+      await page.reload();
+      await page.waitForTimeout(400);
+      const clocks = page.locator('.clock');
+      assert.match(await clocks.nth(0).innerText(), /^\d\d:\d\d:\d\d\s+Time of day$/);
+      assert.match(await clocks.nth(1).innerText(), /^--:--:--:--\s+Timecode is off$/);
+      const first = await clocks.nth(0).innerText();
+      await page.waitForTimeout(1300);
+      assert.notEqual(await clocks.nth(0).innerText(), first, 'the clock goes on');
+      const spills = await page.$$eval('.clock', (all) => all.filter((c) => c.querySelector('.clock__time').getBoundingClientRect().width > c.clientWidth).length);
+      assert.equal(spills, 0, `${name}: a clock is wider than its window`);
+      await shot('9-clocks');
+      await page.getByRole('button', { name: 'Change My layout 1' }).click();
+      await page.getByRole('button', { name: 'Delete', exact: true }).click();
+      await page.getByRole('button', { name: 'Done' }).click();
       await layout('Busk').click();
     }
     // a look needs no selection; effects are toggles that can be edited; faders and buttons can be chosen
