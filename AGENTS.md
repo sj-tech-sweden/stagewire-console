@@ -45,7 +45,7 @@
   a fixture keeps `sw.was`, what StageWire last said, and `sw.mine`, how it was here then. What changed on one side goes to the other, what changed
   on both is a question. What is sent has to fit StageWire's `api/app/domains/lighting/console_sync.py`. A new command that deletes fixtures or trusses calls `rememberGone`.
 - **Layouts** are split trees (`app/src/layout.js`): windows can't overlap or leave holes. They are kept
-  per computer, apart from the show.
+  per computer, apart from the show. What one window has of its own, such as `clock`, is on its node and moves along in `swapWindows`.
 - **Qt's JavaScript memory:** `QV4_GC_TIMELIMIT=0` in `main.cpp` has to stay. Without it Qt 6.10.2 crashes after a few hundred commands. The "busy hands"
   part of `engine/console/test.cjs` shows it at once, so run that when Qt is updated.
 - **Names that keep coming and going** in the rules belong in a `Map`, not in an object with `delete`, as `moves` and `clocks` in `engine.js`. Qt's

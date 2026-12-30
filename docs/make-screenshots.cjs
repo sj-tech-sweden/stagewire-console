@@ -153,6 +153,32 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
     await t.page.locator('.q-menu').waitFor({ state: 'detached' });
     await t.shot('layout-change');
     await t.key('Cancel');
+    // two clocks under the groups
+    await t.menu('Timecode');
+    await t.choose('Source', 'Its own clock');
+    await t.key('Source and setup');
+    await t.key('Play');
+    await t.key('Close');
+    await t.page.locator('.q-dialog').waitFor({ state: 'detached' });
+    await t.layout('Busk');
+    await t.key('New layout');
+    await t.page.getByText('Start from Busk').click();
+    await t.page.locator('.q-menu').waitFor({ state: 'detached' });
+    const windows = t.page.locator('.window');
+    for (const no of [0, 1]) {
+      await windows.nth(no).getByRole('button', { name: 'Add a window below' }).click();
+      await windows.nth(no + 1).locator('select').selectOption('clock');
+    }
+    await windows.nth(2).getByRole('button', { name: 'Set up this clock' }).click();
+    await t.page.locator('.clock-setup').getByRole('radio', { name: 'Timecode' }).click();
+    await t.page.keyboard.press('Escape');
+    await t.page.locator('.q-menu').waitFor({ state: 'detached' });
+    await t.by('button', 'Done').click();
+    await t.shot('clocks');
+    await t.menu('Timecode');
+    await t.key('Pause');
+    await t.key('Source and setup');
+    await t.choose('Source', 'Off');
   });
   await part('values', async (t) => {
     await running(t);

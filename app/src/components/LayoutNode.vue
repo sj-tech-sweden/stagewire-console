@@ -16,6 +16,10 @@
         <label><span class="sr-only">What this window shows</span>
           <select v-model="kind"><option v-for="(k, id) in KINDS" :key="id" :value="id">{{ k.name }}</option></select>
         </label>
+        <button v-if="node.kind === 'clock'" type="button" class="key" aria-label="Set up this clock" title="Set up this clock">
+          <q-icon name="settings" size="20px" />
+          <q-menu><clock-setup v-model="clock" /></q-menu>
+        </button>
         <button type="button" class="key" aria-label="Add a window to the right" title="Add a window to the right" @click="splitIt(node.id, 'row')"><q-icon name="vertical_split" size="20px" /></button>
         <button type="button" class="key" aria-label="Add a window below" title="Add a window below" @click="splitIt(node.id, 'column')"><q-icon name="horizontal_split" size="20px" /></button>
         <button type="button" class="key" aria-label="Remove this window" title="Remove this window" :disabled="alone" @click="removeIt(node.id)"><q-icon name="close" size="20px" /></button>
@@ -34,13 +38,16 @@ import EncoderBar from './EncoderBar.vue';
 import ExecutorBar from './ExecutorBar.vue';
 import KeyWindow from './KeyWindow.vue';
 import TimecodeWindow from './TimecodeWindow.vue';
-import { KINDS } from '../layout.js';
+import ClockWindow from './ClockWindow.vue';
+import ClockSetup from './ClockSetup.vue';
+import { clockOf, KINDS } from '../layout.js';
 import { carried, editing, moveLine, removeIt, splitIt, swapIt } from '../useLayouts.js';
 
 defineOptions({ name: 'LayoutNode' });
 const props = defineProps({ node: { type: Object, required: true }, alone: { type: Boolean, default: true } });
 
 const kind = computed({ get: () => props.node.kind, set: (value) => { props.node.kind = value; } }); // eslint-disable-line vue/no-mutating-props
+const clock = computed({ get: () => clockOf(props.node), set: (value) => { props.node.clock = value; } }); // eslint-disable-line vue/no-mutating-props
 const part = computed(() => {
   const id = props.node.kind;
   if (id === 'stage' || id === 'sheet') return { is: StagePanel, props: { asSheet: id === 'sheet' } };
@@ -48,6 +55,7 @@ const part = computed(() => {
   if (id === 'values') return { is: EncoderBar, props: {} };
   if (id === 'buttons') return { is: KeyWindow, props: {} };
   if (id === 'timecode') return { is: TimecodeWindow, props: {} };
+  if (id === 'clock') return { is: ClockWindow, props: { clock: clock.value } };
   if (id === 'faders') return { is: ExecutorBar, props: {} };
   return { is: PresetPool, props: { only: id === 'presets' ? '' : id } };
 });

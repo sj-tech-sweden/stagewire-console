@@ -50,7 +50,7 @@ Tap a line to change its time, what happens, and with what. **Now** gives it the
 ## Play
 
 **Armed** means that the timeline works the lights. Press it for **Disarmed**, and only you do. The chip at the top always shows
-the time and which of the two it is.
+the time and which of the two it is. For a larger one, put a [clock](screen.md#clocks) in your layout.
 
 Your hands still work while it runs. A fader you take stays yours until the timeline's next move for it. Presets from the timeline
 lie over the executors and under what you hold yourself.

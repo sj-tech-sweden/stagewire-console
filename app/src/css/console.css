@@ -66,7 +66,18 @@ body.body--light .window__edit { background: rgb(255 255 255 / 0.78); }
 .window__tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 .window__tools .key { width: 40px; min-height: 40px; padding: 0; }
 .window__tools select { height: 40px; max-width: 170px; padding: 0 8px; font: inherit; font-weight: 600; color: inherit; background: var(--ec-surface); border: 1px solid var(--lc-line); border-radius: var(--ec-radius-sm); }
+@container (max-height: 96px) and (min-width: 240px) { .window__tools { flex-wrap: nowrap; } .window__tools label { flex: 0 1 auto; min-width: 0; } .window__tools select { width: 100%; } }
 .window__hint { display: flex; align-items: center; font-size: var(--ec-size-sm); }
+/* In a low window, such as a clock, the list and the keys still have to fit: beside each other, or in two smaller rows */
+.window__edit { container-type: size; }
+@container (max-height: 96px) and (min-width: 240px) { .window__tools { flex-wrap: nowrap; } .window__tools label { flex: 0 1 auto; min-width: 0; } .window__tools select { width: 100%; } }
+@container (max-height: 110px) and (max-width: 239.9px) {
+  .window__hint { display: none; }
+  .window__tools { gap: 2px; }
+  .window__tools .key { width: 32px; min-height: 34px; }
+  .window__tools label { flex: 1 0 100%; }
+  .window__tools select { width: 100%; max-width: none; height: 34px; }
+}
 .sr-only { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
 .layout-bar__name { display: flex; align-items: center; gap: 8px; font-size: var(--ec-size-sm); white-space: nowrap; }
 .layout-bar__name input { width: 150px; height: 44px; padding: 0 10px; font: inherit; font-size: 1rem; color: inherit; background: var(--lc-panel); border: 1px solid var(--lc-line); border-radius: var(--ec-radius-sm); user-select: text; -webkit-user-select: text; }
@@ -526,6 +537,18 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
 .curve .q-btn { justify-self: start; }
 .tc__level { overflow: hidden; height: 8px; background: var(--ec-border); border-radius: 4px; }
 .tc__level i { display: block; height: 100%; background: var(--ec-accent); }
+/* A clock is as large as its window allows. --wide is how wide the time is, in em */
+.clock { container-type: size; }
+.clock__face { display: flex; align-items: center; flex: 1; flex-direction: column; justify-content: center; min-height: 0; padding: 4px 8px; }
+.clock__time { font-size: min(calc((100cqw - 16px) / var(--wide)), 62cqh); font-weight: 700; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.clock__time small { margin-left: 0.2em; font-size: 0.4em; }
+.clock__name { overflow: hidden; max-width: 100%; font-size: var(--ec-size-sm); color: var(--ec-text-secondary); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.clock.is-warning .clock__name { color: var(--ec-text-warning); }
+.clock.is-danger :is(.clock__time, .clock__name) { color: var(--ec-text-danger); }
+@container (max-height: 60px) { .clock__name { display: none; } }
+.clock-setup { display: grid; gap: 4px; min-width: 220px; padding: 12px; }
+.clock-setup fieldset { display: grid; margin: 0; padding: 0; border: 0; }
+.clock-setup legend { padding: 0; font-weight: 600; }
 .chip-time { font-variant-numeric: tabular-nums; }
 .window .tc { grid-template-columns: auto minmax(0, 1fr); }
 .window .tc__keys { justify-content: flex-start; grid-column: 1 / -1; }

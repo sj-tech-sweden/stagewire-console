@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeLayouts, moveLine, readLayouts, removeWindow, splitWindow, standardLayouts, swapWindows, windows } from '../src/layout.js';
+import { clockOf, dayTime, mergeLayouts, moveLine, readLayouts, removeWindow, splitWindow, standardLayouts, swapWindows, windows } from '../src/layout.js';
 
 const kinds = (layout) => [...windows(layout.root)].map((w) => w.kind);
 const sizes = (node) => node.children.map((c) => Math.round(c.size));
@@ -50,4 +50,30 @@ test('two windows can change the list without losing what the other one did', ()
   assert.deepEqual(mergeLayouts(theirs, mine).map((l) => l.name), ['Mine', ...theirs.slice(1).map((l) => l.name)]);
   // and one that is new here, or that they deleted, stays
   assert.equal(mergeLayouts(list, theirs.at(-1)).at(-1).name, 'Theirs');
+});
+
+test('every clock has its own choices, which move along and are kept', () => {
+  const [busk] = standardLayouts();
+  const [groups, stage] = windows(busk.root);
+  splitWindow(busk, groups.id, 'column', 'clock');
+  splitWindow(busk, stage.id, 'column', 'clock');
+  const clocks = () => [...windows(busk.root)].filter((w) => w.kind === 'clock');
+  assert.deepEqual(clockOf(clocks()[0]), { shows: 'day', half: false, seconds: true });
+  clocks()[1].clock = { shows: 'timecode', half: false, seconds: true };
+  assert.deepEqual(clocks().map((w) => clockOf(w).shows), ['day', 'timecode']);
+  swapWindows(busk, clocks()[0].id, clocks()[1].id);
+  assert.deepEqual(clocks().map((w) => clockOf(w).shows), ['timecode', 'day']);
+  const [again] = readLayouts(JSON.stringify([busk]));
+  assert.deepEqual([...windows(again.root)].filter((w) => w.kind === 'clock').map((w) => clockOf(w).shows), ['timecode', 'day']);
+  // choices from another version
+  assert.deepEqual(clockOf({ clock: { shows: 'moon', half: 3 } }), { shows: 'day', half: false, seconds: true });
+});
+
+test('the time of day in 24 and in 12 hours', () => {
+  const at = (h, m = 5, s = 9) => new Date(2026, 0, 1, h, m, s);
+  assert.deepEqual(dayTime(at(20), { half: false, seconds: true }), { time: '20:05:09', half: '' });
+  assert.deepEqual(dayTime(at(0), { half: false, seconds: false }), { time: '00:05', half: '' });
+  assert.deepEqual(dayTime(at(0), { half: true, seconds: false }), { time: '12:05', half: 'AM' });
+  assert.deepEqual(dayTime(at(12), { half: true, seconds: true }), { time: '12:05:09', half: 'PM' });
+  assert.deepEqual(dayTime(at(20), { half: true, seconds: true }), { time: '8:05:09', half: 'PM' });
 });
