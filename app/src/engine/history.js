@@ -63,6 +63,11 @@ const TEXTS = (args, was, is) => {
     cueTime: () => `changed the times of ${cue()}`,
     trimCue: () => `took values out of ${cue()}`,
     blockCue: () => `${args.on === false ? 'unblocked' : 'blocked'} ${cue()}`,
+    moveExec: () => {
+      const [from, to] = [args.exec, args.to].map((id) => was.show.executors.find((x) => x.id === id));
+      return to.cues.length || to.kind ? `swapped ${exec(from.id)} and ${exec(to.id)}` : `moved ${exec()} to executor ${to.id}`;
+    },
+    copyExec: () => `copied ${exec()} to executor ${args.to}`,
     removeCue: () => `deleted ${cue()}`,
     rename: () => `renamed ${find(args.kind, args.id)?.name || `${KINDS[args.kind]} ${args.id}`} to ${args.name}`,
     remove: () => `deleted ${args.kind === 'executors' ? exec(args.id) : find(args.kind, args.id)?.name ?? `a ${KINDS[args.kind]}`}`,

@@ -114,9 +114,20 @@ An executor with a fader has one to four buttons. Besides the usual three there 
 Fixtures you never want to lose in a swap, such as front light: tick **Its fixtures stay lit when another executor swaps** on
 the executor that has them.
 
+### Move or copy one
+
+Open its settings, press **Move it** or **Copy it**, and tap the executor where it goes. You can turn the page first, or type the number
+and press Enter. **Esc** stops it.
+
+- **Move it** to a place that is used, and the two change places. What plays goes on, and events on the [timeline](timecode.md) go along.
+- **Copy it** goes to an empty executor only. The copy has cues of its own, so a change in one leaves the other alone.
+- Between an executor with a fader and one that is only a button, it gets the usual buttons of its new place, and its level goes to full.
+
+A MIDI fader or a Stream Deck key belongs to the place, not to what is on it. After a move it plays what is there now.
+
 ### Lock one
 
-**Locked** protects one executor from being stored over, changed or deleted. It still plays. To lock the whole show, see
+**Locked** protects one executor from being stored over, changed, moved or deleted. It still plays. To lock the whole show, see
 [Show day](show-day.md#lock-the-show).
 
 ## Who wins

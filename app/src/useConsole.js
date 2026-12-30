@@ -1,6 +1,6 @@
 // The one engine of the app, what it puts out right now, and what the operator is doing on the screen.
 
-import { computed, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue';
 import { Dialog } from 'quasar';
 import EcConfirmDialog from '@sj-tech-sweden/ui/vue/EcConfirmDialog.vue';
 import EcPromptDialog from '@sj-tech-sweden/ui/vue/EcPromptDialog.vue';
@@ -8,6 +8,7 @@ import { createEngine } from './engine/engine.js';
 import { ask as tellEngine, connect, earlierShow, GONE, hosted, level, link, now, outside } from './link.js';
 import { runCommand } from './engine/command.js';
 import { darkText } from './engine/dark.js';
+import { execName } from './engine/desk.js';
 import { LOCKED } from './engine/lock.js';
 import { demoShow } from './engine/demo.js';
 import { canPlay, emptyShow, isShow, readShow } from './engine/show.js';
@@ -30,7 +31,8 @@ export const state = engine.state;
 export const frame = shallowRef(engine.output());
 
 export const type = ref('colour'); // the kind of preset in view
-export const armed = ref(''); // 'store', 'edit' or 'delete': the next tap picks the target
+export const armed = ref(''); // 'store', 'edit', 'delete', 'move' or 'copy': the next tap picks the target
+export const carrying = ref(null); // the executor that 'move' or 'copy' is about
 export const line = ref(''); // what is typed on the command line
 export const message = ref('');
 export const failed = ref(false);
@@ -182,6 +184,25 @@ watch([() => state.locked, ...panels], ([locked, ...open]) => {
   say(LOCKED, true);
 });
 
+const titleOf = (exec) => (exec && execName(exec) ? `"${execName(exec)}"` : `executor ${exec?.id}`);
+// The next tap on an executor says where this one goes: how is 'move' or 'copy'
+export function carry(exec, how) {
+  if (shut()) return;
+  if (armed.value) arm(armed.value);
+  setupOf.value = null;
+  carrying.value = exec.id;
+  nextTick(() => arm(how)); // after the panel, which takes the message along when it closes
+}
+function putDown(kind, item) {
+  const [how, exec] = [armed.value, state.show.executors.find((x) => x.id === carrying.value)];
+  if (kind !== 'executors') return say(`Tap an executor for ${titleOf(exec)}, or press Esc`, true);
+  if (exec?.id === item.id) return arm(how); // on itself: never mind
+  const [name, there] = [titleOf(exec), titleOf(item)];
+  const swaps = item.cues.length > 0 || !!item.kind;
+  arm(how);
+  if (run(how === 'move' ? 'moveExec' : 'copyExec', { exec: exec?.id, to: item.id })) say(how === 'copy' ? `Copied ${name} to executor ${item.id}` : swaps ? `${name} and ${there} changed places` : `Moved ${name} to executor ${item.id}`);
+}
+
 export function arm(mode) {
   if (!armed.value && shut()) return;
   armed.value = armed.value === mode ? '' : mode;
@@ -189,8 +210,12 @@ export function arm(mode) {
 // Also when it was lit in another window
 watch(armed, (mode) => {
   const verb = { store: 'Store', edit: 'Edit', delete: 'Delete' }[mode];
-  say(verb ? `${verb}: tap an executor, a group or a preset` : '');
+  const taken = state.show.executors.find((x) => x.id === carrying.value);
+  if (mode === 'move') say(`Move ${titleOf(taken)}: tap where it goes. If something is there, they change places`);
+  else if (mode === 'copy') say(`Copy ${titleOf(taken)}: tap an empty executor`);
+  else say(verb ? `${verb}: tap an executor, a group or a preset` : '');
 }, { flush: 'sync' });
+share('carrying', carrying); // before armed, which says its name
 share('armed', armed);
 share('effect', effectId); // the encoders can be in another window than the effects
 
@@ -208,6 +233,10 @@ export const confirmDelete = (what, done, text = 'You can undo this.') => confir
 export function tapTarget(kind, item) {
   const mode = armed.value;
   if (!mode) return false;
+  if (['move', 'copy'].includes(mode)) {
+    putDown(kind, item);
+    return true;
+  }
   arm(mode);
   const kindName = { groups: 'group', presets: 'preset', executors: 'executor' }[kind];
   if (mode === 'edit') {

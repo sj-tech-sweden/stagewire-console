@@ -47,9 +47,9 @@ A Stream Deck works through [Bitfocus Companion](https://bitfocus.io/companion),
 [module for this console](https://github.com/sj-tech-sweden/companion-module-stagewire-console). It has ready-made keys for
 executors, groups, presets, park, and a keypad for programming.
 
-1. Get `stagewire-console-<version>.tgz` from the latest
-   [Build run](https://github.com/sj-tech-sweden/companion-module-stagewire-console/actions) of the module. In Companion, open
-   **Modules** and import it.
+1. Download `stagewire-console-<version>.tgz` from the
+   [latest release](https://github.com/sj-tech-sweden/companion-module-stagewire-console/releases/latest) of the module. In
+   Companion, open **Modules** and import it.
 2. In the console, choose **⋮ → Other devices** and switch on **Allow other devices**.
 3. Choose **Only this computer, for Companion** when Companion runs on the same computer. Otherwise choose the network both are on.
 4. Press **Add a device**.

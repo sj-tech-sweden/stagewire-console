@@ -208,7 +208,7 @@ body.body--light .window__edit { background: rgb(255 255 255 / 0.78); }
 .groups .cell.is-on .cell__name { color: var(--ec-text-warning); }
 .console .cell--new { align-items: center; flex-direction: row; justify-content: center; padding: 6px; color: var(--ec-text-secondary); background: none; border-style: dashed; }
 /* Store or Delete is lit: these are the places it can go */
-.is-armed :is(.pool .cell:not(.cell--new) , .exec:not(.exec--master)) { border-color: var(--ec-text-danger); border-style: dashed; }
+.is-armed:not(.is-carrying) :is(.pool .cell:not(.cell--new) , .exec:not(.exec--master)), .is-carrying :is(.keys .cell, .exec:not(.exec--master)) { border-color: var(--ec-text-danger); border-style: dashed; }
 
 .types { display: grid; flex: none; overflow-x: auto; scrollbar-width: none; grid-auto-columns: minmax(50px, 1fr); grid-auto-flow: column; margin-bottom: 8px; border-bottom: 1px solid var(--lc-line); }
 .types button { position: relative; display: flex; align-items: center; flex-direction: column; gap: 2px; min-height: 52px; padding: 7px 2px 5px; font-size: var(--ec-size-xs); font-weight: 600; color: var(--ec-text-secondary); background: none; border: 0; border-bottom: 2px solid transparent; }

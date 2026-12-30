@@ -113,6 +113,7 @@ export function createHost(io, saved, at, savedMidi = '', savedStagewire = '', s
     feed.changed();
     if (command === 'undo' || command === 'redo') everyone(snapshot());
     else if (!problem) everyone({ type: 'command', at: time, command, args }, but);
+    if (command === 'moveExec' && !problem) timecode.swapped(args);
     timecode.after(was, time);
     return problem;
   }

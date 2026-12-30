@@ -152,6 +152,12 @@ export function forgetCue(show, exec, cue = null) {
 export function moveCues(show, exec, to) {
   for (const e of show.timecode.events) if (e.exec === exec && e.do === 'cue') e.cue = to(e.cue);
 }
+// Two executors changed places
+const swappedIn = (a, b) => (id) => (id === a ? b : id === b ? a : id);
+export function swapInTimeline(show, a, b) {
+  const to = swappedIn(a, b);
+  for (const e of [...show.timecode.events, show.timecode]) if (e.exec !== undefined) e.exec = to(e.exec);
+}
 // These give cues other places in the list, which is not the same as going to one
 const REORDER = ['storeCue', 'editCue', 'removeCue', 'undo', 'redo'];
 
@@ -358,10 +364,14 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
   function runCurves(now) {
     if (!curves.size) return;
     const at = position(now);
+    // An event can be for another executor since it began, when that was moved
+    const found = [...curves.values()].map((one) => [line().events.find((e) => e.id === one.id), one]).filter(([e]) => e?.do === 'fader');
+    curves.clear();
+    for (const [e, one] of found) curves.set(faderTarget(e), one);
     for (const [target, { id, from, since }] of [...curves]) {
       const e = line().events.find((one) => one.id === id);
-      const t = since === undefined ? at - e?.at : now - since;
-      if (!e || e.do !== 'fader' || t < -NEAR || placeOf(state, e) === null) { curves.delete(target); continue; }
+      const t = since === undefined ? at - e.at : now - since;
+      if (t < -NEAR || placeOf(state, e) === null) { curves.delete(target); continue; }
       const value = Math.round(curveAt(e.points, Math.max(0, t), from) * 10) / 10;
       if (value !== placeOf(state, e)) moveTo(e, value);
       if (t >= lengthOf(e)) curves.delete(target);
@@ -533,8 +543,12 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
     const at = Math.round(position(now) * 1000) / 1000;
     const is = picture();
     const found = [];
+    // One that plays on in another place was moved there, which is nothing to record
+    const same = (one, other) => !!one && !!other && one.order === other.order && one.start === other.start;
+    const wentOn = (run, id, runs) => Object.entries(runs).some(([other, one]) => other !== id && same(run, one));
     for (const id of new Set([...Object.keys(was.running), ...Object.keys(is.running)])) {
       const [a, b] = [was.running[id], is.running[id]];
+      if (wentOn(a, id, is.running) || wentOn(b, id, was.running)) continue;
       const exec = Number(id);
       if (!!a?.flash !== !!b?.flash) found.push({ do: 'flash', exec, down: !!b?.flash, ...(b?.swap ? { swap: true } : {}) });
       else if (isOn(b) && (!isOn(a) || (a.cue !== b.cue && !REORDER.includes(command)) || a.start !== b.start)) found.push({ do: 'cue', exec, cue: b.cue, ...(isOn(a) ? {} : levelOf(exec)), ...byFader });
@@ -663,7 +677,7 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
     // Around every command, to record what it changed. `before()` gives what `after` needs, or null.
     before(command, args) {
       if (playing) return null;
-      if (command === 'lock' && moves.size) settle();
+      if (['lock', 'moveExec'].includes(command) && moves.size) settle();
       if (state.locked) recording = false;
       if (command === 'openShow') { // what is on it now belongs to another show
         settle();
@@ -677,5 +691,12 @@ export function createTimecode(io, saved, { engine, run, tell, ports = () => [],
       return recording && clock.running ? { was: picture(), command, args } : null;
     },
     after(seen, now) { if (seen) record(seen, now); },
+    // Two executors changed places, and so did what the timeline started on them
+    swapped({ exec, to }) {
+      const other = swappedIn(exec, to);
+      const targets = [...mine].map((target) => target.replace(/^(exec|flash|fader) (\d+)$/, (_, what, id) => `${what} ${other(+id)}`));
+      mine.clear();
+      for (const target of targets) mine.add(target);
+    },
   };
 }

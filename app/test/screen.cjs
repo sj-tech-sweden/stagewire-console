@@ -191,6 +191,37 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     await lock.dispatchEvent('click');
     assert.equal(await lock.getAttribute('aria-pressed'), 'false');
 
+    {
+      // an executor moves to an empty place, changes places with another one, and is copied
+      const title = (id) => page.locator('.exec').nth(id - 1).locator('.exec__name');
+      const place = async (from, how) => {
+        await press(page.locator('.exec').nth(from - 1).getByRole('button', { name: /^Set up/ }));
+        await press(page.getByRole('button', { name: how }));
+        await page.locator('.is-carrying').waitFor();
+        await page.locator('.q-dialog').waitFor({ state: 'detached' });
+      };
+      const told = page.locator('.command__message');
+      const both = [await title(1).innerText(), await title(2).innerText()].map((text) => text.replace(/^\d+\s*/, ''));
+      await place(1, 'Move it');
+      assert.match(await told.innerText(), /^Move ".+": tap where it goes/);
+      await shot('4-move');
+      await press(title(2));
+      assert.match(await told.innerText(), /changed places/);
+      assert.ok((await title(2).innerText()).includes(both[0]) && (await title(1).innerText()).includes(both[1]));
+      await page.keyboard.press('Control+z');
+      assert.ok((await title(1).innerText()).includes(both[0]));
+      await place(1, 'Copy it');
+      await press(title(2));
+      assert.match(await told.innerText(), /is used/);
+      assert.equal(await page.locator('.is-armed').count(), 0);
+      await place(1, 'Copy it');
+      await page.locator('#command-line').fill('14');
+      await page.locator('#command-line').press('Enter');
+      assert.match(await told.innerText(), /^Copied ".+" to executor 14/);
+      await page.locator('#command-line').blur();
+      await page.keyboard.press('Control+z');
+    }
+
     // a priority shows on the executor
     await press(page.locator('.exec').nth(0).getByRole('button', { name: /^Set up/ }));
     await press(page.getByRole('combobox', { name: 'Priority' }));
