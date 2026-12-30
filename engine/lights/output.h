@@ -107,8 +107,10 @@ static std::string lastError()
 {
 #ifdef _WIN32
     const int code = WSAGetLastError();
-    char text[256] = "";
-    FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, DWORD(code), 0, text, sizeof text, nullptr);
+    wchar_t wide[256] = L"";
+    char text[1024] = ""; // in the language of this computer, so as UTF-8
+    FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, DWORD(code), 0, wide, 256, nullptr);
+    WideCharToMultiByte(CP_UTF8, 0, wide, -1, text, sizeof text, nullptr, nullptr);
     std::string found = text;
 #else
     std::string found = strerror(errno);
@@ -171,13 +173,6 @@ public:
         own.sin_family = AF_INET;
         const int yes = 1;
         m_to = 0;
-        // A network that can't keep up must not hold up the beat. Then it says so, and the next packet is newer anyway
-#ifdef _WIN32
-        u_long now = 1;
-        ioctlsocket(m_socket, FIONBIO, &now);
-#else
-        fcntl(m_socket, F_SETFL, fcntl(m_socket, F_GETFL) | O_NONBLOCK);
-#endif
         if (m_socket == INVALID_SOCKET || inet_pton(AF_INET, network.c_str(), &own.sin_addr) != 1 || bind(m_socket, reinterpret_cast<sockaddr *>(&own), sizeof own) != 0)
             m_why = lastError();
         else if (!target.empty())
@@ -202,6 +197,13 @@ public:
             m_to = network == "127.0.0.1" ? own.sin_addr.s_addr : broadcastOf(own.sin_addr.s_addr);
             setsockopt(m_socket, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char *>(&yes), sizeof yes);
         }
+        // A network that can't keep up must not hold up the beat. Then it says so, and the next packet is newer anyway
+#ifdef _WIN32
+        u_long now = 1;
+        ioctlsocket(m_socket, FIONBIO, &now);
+#else
+        fcntl(m_socket, F_SETFL, fcntl(m_socket, F_GETFL) | O_NONBLOCK);
+#endif
         if (!m_why.empty() && m_socket != INVALID_SOCKET)
         {
             closesocket(m_socket);

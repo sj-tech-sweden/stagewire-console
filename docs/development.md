@@ -81,9 +81,10 @@ The parts are `overview`, `start`, `layouts`, `values`, `presets`, `cues`, `show
 
 ## Versions of Windows and macOS
 
-Electron decides the oldest versions that work: Windows 10 and macOS 13. When it gets a new version, look in its release notes whether that
-changed. The numbers are in [Getting started](getting-started.md#1-install-it), `README.md`, `engine/CMakeLists.txt` and `engine/package.py`,
-which stops when the lights program needs a newer macOS.
+Electron decides the oldest versions that work: Windows 10 and macOS 13. When Electron gets a new version, look in its release notes whether
+that changed. The guide asks for version 1809 of Windows 10, which was the limit of Qt when the console still used that. The numbers are in
+[Getting started](getting-started.md#1-install-it), `README.md`, `engine/CMakeLists.txt` and `engine/package.py`, which stops when the lights
+program needs a newer macOS.
 
 ## Releases
 
