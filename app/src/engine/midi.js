@@ -36,7 +36,7 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
   const global = (d, [status, ...rest]) => send(d, [status | (d.set.channel - 1), ...rest]);
 
   // Forgets what the device shows, so all of it is sent again
-  const fresh = (d) => { d.shown = {}; };
+  const fresh = (d) => { d.shown = new Map(); }; // a map for the same reason as in engine.js
 
   function open(d, now) {
     const on = d.set.on || clock.wanted() === d.name;
@@ -200,18 +200,18 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
         put(action, share);
         d.took[key] = placeOf(action, settled());
       }
-      d.shown[key] = raw(key, share);
+      d.shown.set(key, raw(key, share));
       d.moved[key] = now;
     } else if (places) {
       turn(action, steps === 'steps' ? stepsOf(value) : turned(d, key, value));
-      delete d.shown[key]; // the device drew its ring by itself
+      d.shown.delete(key); // the device drew its ring by itself
     } else if (down !== d.down.has(key)) {
       if (down) d.down.set(key, action && press(action));
       else {
         d.down.get(key)?.();
         d.down.delete(key);
       }
-      for (const lit of d.known?.relit?.(key) ?? [key]) delete d.shown[lit];
+      for (const lit of d.known?.relit?.(key) ?? [key]) d.shown.delete(lit);
     }
     if (kind !== 'note' || down) use(d, key, share, now);
   }
@@ -244,8 +244,8 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
 
   // ── To the device ──
   function show(d, key, value, how) {
-    if (d.shown[key] === value) return;
-    d.shown[key] = value;
+    if (d.shown.get(key) === value) return;
+    d.shown.set(key, value);
     how();
   }
   // `out` is what the engine puts out now
@@ -301,7 +301,7 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
         open(devices.get(name), now);
         continue;
       }
-      const d = { name, known: knownAs(name), set: setOf(name), open: false, busy: false, other: false, since: now, down: new Map(), touched: new Set(), at: {}, took: {}, shown: {}, moved: {}, drove: {} };
+      const d = { name, known: knownAs(name), set: setOf(name), open: false, busy: false, other: false, since: now, down: new Map(), touched: new Set(), at: {}, took: {}, shown: new Map(), moved: {}, drove: {} };
       devices.set(name, d);
       open(d, now);
     }

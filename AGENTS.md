@@ -47,6 +47,8 @@
   per computer, apart from the show.
 - **Qt's JavaScript memory:** `QV4_GC_TIMELIMIT=0` in `main.cpp` has to stay. Without it Qt 6.10.2 crashes after a few hundred commands. The "busy hands"
   part of `engine/console/test.cjs` shows it at once, so run that when Qt is updated.
+- **Names that keep coming and going** in the rules belong in a `Map`, not in an object with `delete`, as `moves` and `clocks` in `engine.js`. Qt's
+  JavaScript up to 6.11.2 mixes such an object up and then crashes. Plain numbers as names, as in `state.running`, are fine.
 - **Several windows** on one computer are separate pages (`app/src/windows.js`), numbered by `#window=2`. What only the screen knows and
   every window needs, such as `armed`, goes through `share()`. The app opens and remembers them (`desktop/main.cjs`).
 - **Executors** 1 to 16 have a fader; from 101 on they are one button (`isKey` in `desk.js`).
