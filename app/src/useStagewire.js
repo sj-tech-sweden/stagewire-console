@@ -62,13 +62,14 @@ export const blank = computed(() => {
 });
 
 // Makes both the same, with the answers to what was changed in both places. StageWire comes first: when it
-// doesn't take the changes, nothing happens here either.
+// doesn't take the changes, nothing happens here either. `done` gets the show as it was just before.
+const copy = () => JSON.parse(JSON.stringify(state.show));
 let pushed = null; // { take, sent, done } until it answers
 export function sync({ done, ...choices }) {
   if (state.locked) return say(LOCKED, true);
-  const show = JSON.parse(JSON.stringify(state.show)); // as it is now, whatever happens before the answer
+  const show = copy(); // as it is now, whatever happens before the answer
   const { push, take } = settle(show, planRig(show, rig.value), choices);
-  if (isNothing(push)) return run('takeRig', { rig: rig.value, ...take }) && done();
+  if (isNothing(push)) return run('takeRig', { rig: rig.value, ...take }) && done(show);
   pushed = { take, sent: sentOf(show, push), done };
   asking.value = 'push';
   trouble.value = '';
@@ -97,7 +98,8 @@ watch(fromStagewire, (message) => {
       raw = { ...raw, graph, types };
       const now = rigFrom(raw, ownFixtures.value);
       rig.value = now;
-      if (run('takeRig', { rig: now, ...take, sent: withIds(sent, ids) })) done();
+      const before = copy();
+      if (run('takeRig', { rig: now, ...take, sent: withIds(sent, ids) })) done(before);
     }
   } else if (message.type === 'swOutdated') {
     pushed = null;

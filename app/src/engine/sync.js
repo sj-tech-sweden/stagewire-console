@@ -11,7 +11,7 @@
 // planRig says what is different, settle turns that and the answers into what to send to StageWire
 // (changesFor in ../stagewire.js) and what to give to takeRig, and takeRig brings the show up to date.
 
-import { FLOOR, LIMITS, placesIn, sizeOf, typeIn, UNIVERSE } from './patch.js';
+import { findRoom, FLOOR, LIMITS, movedSince, placesIn, ranges, sharedIn, sizeOf, typeIn, UNIVERSE } from './patch.js';
 
 const spotOf = (f) => (f.pos ? f.pos.join(' ') : `on ${f.on ?? f.place ?? ''}`);
 const addressOf = (f) => (f.address ? `${f.universe}.${f.address}` : '');
@@ -79,6 +79,33 @@ const changedHere = (show, kind, one) => (one.sw.mine ? changedIn(mineOf(show, k
 // The fixtures that have an address in StageWire and none here, because they don't fit there. One that
 // somebody took off its address here is not among them.
 export const leftOut = (show) => show.fixtures.filter((f) => f.sw?.was.address && !f.address && f.sw.mine?.address === '');
+
+// What a sync changed about the addresses, for afterSync: `before` is the show as it was. `at` is where each fixture came,
+// and `shared` whether two of them shared channels already.
+const spotIn = ({ universe, from, to }) => `${universe}.${from}-${to}`;
+export function landed(before, show) {
+  const now = ranges(show);
+  const came = movedSince(ranges(before), now);
+  return { at: new Map(now.filter((r) => came.has(r.id)).map((r) => [r.id, spotIn(r)])), shared: sharedIn(before) };
+}
+// Other addresses for fixtures that came on top of another one with a sync, and for the ones that were left out, as
+// findRoom gives them. One that got another address since then is left alone.
+export function afterSync(show, { at, shared } = { at: new Map(), shared: () => false }) {
+  const now = ranges(show);
+  const out = leftOut(show).map((f) => {
+    const [universe, from] = f.sw.was.address.split('.').map(Number);
+    return { id: f.id, universe, from, to: from + sizeOf(show, f) - 1 };
+  });
+  const movers = new Set([...now.filter((r) => at.get(r.id) === spotIn(r)), ...out].map((r) => r.id));
+  // what was left out shares nothing as long as it has no address
+  const found = { ...findRoom(show, [...now, ...out], movers, shared), sharing: findRoom(show, now, movers, shared).sharing };
+  // One that was left out and fits there after all, because something changed since
+  for (const r of out) {
+    if (!found.moves.length && found.must) break; // there is no room at all
+    if (!found.moves.some((m) => m.id === r.id)) found.moves.push({ id: r.id, name: show.fixtures.find((f) => f.id === r.id).name, size: r.to - r.from + 1, from: { universe: r.universe, address: r.from }, to: { universe: r.universe, address: r.from } });
+  }
+  return found;
+}
 
 // What is different. Nothing is changed.
 //   add, change { id, from, what }   comes from StageWire
