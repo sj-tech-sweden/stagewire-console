@@ -23,7 +23,8 @@ export function modeOf(type) {
     rows: type.channels.map(([name, role, how], i) => ({ name, role, how: how ?? null, cell: cells[i] })),
   };
 }
-export function typeOfMode({ maker, model }, { id, mode, range, grid, rows }) {
+export function typeOfMode({ maker, model }, draft) {
+  const { id, mode, range, grid, rows } = draft;
   const tidy = tidyCells({
     channels: rows.map(({ name, role, how }) => [name.trim() || ROLES[role], role, ...(how === null ? [] : [how])]), cells: rows.map((r) => r.cell), grid,
   });

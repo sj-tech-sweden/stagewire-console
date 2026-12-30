@@ -3,13 +3,27 @@ name: Rules
 # Only on Linux: engine.yml does Mac and Windows, when engine/ or desktop/ changes and for a release.
 on:
   pull_request:
-    paths: [app/src/engine/**, .github/workflows/rules.yml]
+    paths: [app/src/engine/**, app/test/**, .github/workflows/rules.yml, .github/workflows/engine.yml]
 permissions:
   contents: read
 concurrency:
   group: rules-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # The program below gets Ubuntu's Qt. This has the version that the app has, with the tests that `npm test` runs in Node.
+  tests:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci
+        working-directory: app
+      - run: python3 -m venv qt && qt/bin/pip install "PySide6-Essentials==$(python3 app/test/qt/run.py --version)"
+      - run: qt/bin/python app/test/qt/run.py
+
   program:
     runs-on: ubuntu-26.04
     timeout-minutes: 30

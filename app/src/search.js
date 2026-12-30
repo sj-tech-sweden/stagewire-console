@@ -5,7 +5,7 @@ const SHORT = {
   adj: 'American DJ', 'clay paky': 'Clay Paky', claypaky: 'Clay Paky', chauvetdj: 'Chauvet', hes: 'High End Systems', jbl: 'JB-Lighting', jb: 'JB-Lighting', prolights: 'Pro-Lights',
   varilite: 'Vari-Lite', vl: 'Vari-Lite', beamz: 'beamZ', img: 'IMG Stageline', fos: 'FOS Technologies', blizzard: 'Blizzard Lighting', selecon: 'Philips Selecon',
 };
-const plain = (text) => String(text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+const plain = (text) => String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const starts = (text, word) => text.startsWith(word) || text.split(/[\s-]+/).some((part) => part.startsWith(word));
 
 // How well a word fits: 0 is best, null not at all

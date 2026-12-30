@@ -5,7 +5,7 @@ const NAMED = [
   [/\buv\b|ultra ?violet|black ?light|congo/, '#5a00ff'], [/turquoise|aqua|teal/, '#00e0c8'], [/lavender/, '#b98cff'],
   [/magenta|fuchsia|mauve/, '#ff00ff'], [/pink|rose/, '#ff69b4'], [/purple|violet/, '#9000ff'], [/indigo/, '#4b00ff'],
   [/cyan/, '#00ffff'], [/amber/, '#ffa500'], [/orange/, '#ff7000'], [/yellow/, '#ffff00'], [/lime/, '#b0ff00'], [/mint/, '#60ffb0'],
-  [/salmon|coral/, '#ff8066'], [/straw|gold/, '#ffd060'], [/(?<!infra)red/, '#ff0000'], [/green/, '#00ff00'], [/blue/, '#0000ff'],
+  [/salmon|coral/, '#ff8066'], [/straw|gold/, '#ffd060'], [/(^|[^a])red/, '#ff0000'], [/green/, '#00ff00'], [/blue/, '#0000ff'],
   [/\bcto\b|warm|tungsten/, '#ffb46b'], [/\bctb\b|cold|cool|daylight/, '#cfe2ff'], [/white/, '#ffffff'],
 ];
 const LETTERS = { r: 'red', g: 'green', b: 'blue', w: 'white', a: 'amber' };

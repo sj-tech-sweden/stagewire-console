@@ -40,6 +40,11 @@ On Ubuntu 24.04:
     node test/screen.cjs            # uses the built page in a browser (needs Playwright)
     node test/touch.cjs             # and with several fingers at once
 
+The rules also run in Qt, whose JavaScript is older than Node's. To run their tests there, in the version that the app has:
+
+    pip install "PySide6-Essentials==$(python3 app/test/qt/run.py --version)"
+    python3 app/test/qt/run.py
+
 ## The console program
 
     python3 engine/test.py --build-only
