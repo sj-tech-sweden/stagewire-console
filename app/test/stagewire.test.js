@@ -119,13 +119,14 @@ test('later changes come in, and numbers, cues and what was changed here stay', 
 });
 
 test('what is patched here already is the same light, and the rest can go', () => {
-  const { engine, take, get } = setup(demoShow());
+  const { engine, take } = setup(demoShow());
   engine.run('patchAdd', { type: { model: 'Mine', channels: [['d', 'dim'], ['r', 'r'], ['g', 'g'], ['b', 'b']] }, first: 900, name: 'Old par', universe: 9, address: 1, place: 'Floor' });
   const from = raw();
   from.graph.devices.find((d) => d.attributes.fixture_id === 'f2').attributes = { ...from.graph.devices.find((d) => d.attributes.fixture_id === 'f2').attributes, universe: 9, dmx_address: 1 };
   take(from, true);
-  assert.equal(get('Old par').id, 900);
-  assert.equal(get('Old par').sw.id, 'f2');
+  const old = engine.state.show.fixtures.find((f) => f.id === 900);
+  assert.equal(old.sw.id, 'f2');
+  assert.equal(old.name, from.graph.devices.find((d) => d.attributes.fixture_id === 'f2').name, 'without an answer the name in StageWire counts');
   assert.equal(engine.state.show.fixtures.length, 5);
   assert.deepEqual(engine.state.show.groups.map((g) => g.name), [], 'the empty groups went with them');
   assert.deepEqual(engine.state.show.stage.trusses.map((t) => t.name).sort(), ['Back', 'FOH truss']);

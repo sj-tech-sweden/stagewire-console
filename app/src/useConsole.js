@@ -195,7 +195,7 @@ export function carry(exec, how) {
 }
 function putDown(kind, item) {
   const [how, exec] = [armed.value, state.show.executors.find((x) => x.id === carrying.value)];
-  if (kind !== 'executors') return say(`Tap an executor for ${titleOf(exec)}, or press Esc`, true);
+  if (kind !== 'executors') return say(`Tap an executor for ${titleOf(exec)}, or tap it again to stop`, true);
   if (exec?.id === item.id) return arm(how); // on itself: never mind
   const [name, there] = [titleOf(exec), titleOf(item)];
   const swaps = item.cues.length > 0 || !!item.kind;
@@ -211,8 +211,8 @@ export function arm(mode) {
 watch(armed, (mode) => {
   const verb = { store: 'Store', edit: 'Edit', delete: 'Delete' }[mode];
   const taken = state.show.executors.find((x) => x.id === carrying.value);
-  if (mode === 'move') say(`Move ${titleOf(taken)}: tap where it goes. If something is there, they change places`);
-  else if (mode === 'copy') say(`Copy ${titleOf(taken)}: tap an empty executor`);
+  if (mode === 'move') say(`Move ${titleOf(taken)}: tap where it goes, or tap it again to stop. If something is there, they change places`);
+  else if (mode === 'copy') say(`Copy ${titleOf(taken)}: tap an empty executor, or tap it again to stop`);
   else say(verb ? `${verb}: tap an executor, a group or a preset` : '');
 }, { flush: 'sync' });
 share('carrying', carrying); // before armed, which says its name

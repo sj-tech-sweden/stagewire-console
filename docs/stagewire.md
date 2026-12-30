@@ -29,7 +29,7 @@ StageWire has to be a version that knows the console. If the connection fails wi
 3. Press **Bring in the rig**.
 
 Fixtures come with their type, mode, address, place and truss. One that you patched by hand on the same address is taken as the
-same one. If StageWire doesn't know the channels of a fixture, choose its type in the [patch](patch.md#change-fixtures) afterwards.
+same one. If it has another name in StageWire, the console asks which one to keep. If StageWire doesn't know the channels of a fixture, choose its type in the [patch](patch.md#change-fixtures) afterwards.
 
 **Undo** brings the old rig back.
 
