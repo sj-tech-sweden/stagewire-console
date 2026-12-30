@@ -78,7 +78,8 @@ The places are used for the picture, and to put a selection in order from left t
 | **New show** | An empty show with ready-made presets, and the patch open |
 | **Save to a file** | A copy of the whole show, fixtures included, as `name.console.json` |
 | **Open a show file** | Replaces the show that is open |
+| **Earlier shows** | The last 20 shows that made place for another one. Open one to go on with it |
 | **Rename the show** | The name at the top |
 
 The console saves by itself while you work. If that fails, **Show not saved** comes up at the top. Tap it to save to a file.
-Opening another show can be undone until you quit the console.
+When you open or start another show, the one before it is kept under **Earlier shows**, also after you quit the console.

@@ -1462,7 +1462,8 @@ export function createEngine(show, { now = () => performance.now() / 1000, wrap 
     executor,
     tracked,
     // Everything another engine needs to go on from here
-    snapshot: () => clone({ state: raw, order, beat, clocks: Object.fromEntries(clocks), moves: Object.fromEntries(moves), turned }),
+    // `without` are parts of the state that are not needed. The show takes a while to copy
+    snapshot: (without = []) => clone({ state: without.length ? Object.fromEntries(Object.entries(raw).filter(([key]) => !without.includes(key))) : raw, order, beat, clocks: Object.fromEntries(clocks), moves: Object.fromEntries(moves), turned }),
     restore(from) {
       for (const [key, value] of Object.entries(from.state)) state[key] = value;
       undo.length = redo.length = 0; // those are at the other end

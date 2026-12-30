@@ -467,6 +467,29 @@ public:
         status["unsaved"] = unsaved();
         return QJsonDocument(status).toJson(QJsonDocument::Compact);
     }
+    // What plays, for when the program stops by accident. Nothing when it is closed as it should be
+    Q_INVOKABLE void savePlaying(const QString &playing)
+    {
+        m_saver->save(m_data.filePath("playing.json"), playing.toUtf8());
+    }
+    // Shows that made place for another one. The rules check the names
+    Q_INVOKABLE QString earlierShows()
+    {
+        return QJsonDocument(QJsonArray::fromStringList(QDir(m_data.filePath("earlier")).entryList({"*.json"}, QDir::Files))).toJson(QJsonDocument::Compact);
+    }
+    Q_INVOKABLE void keepShow(const QString &file, const QString &show)
+    {
+        m_data.mkpath("earlier");
+        m_saver->save(m_data.filePath("earlier/" + file), show.toUtf8());
+    }
+    Q_INVOKABLE QString earlierShow(const QString &file)
+    {
+        return QString::fromUtf8(readFile(m_data.filePath("earlier/" + file)));
+    }
+    Q_INVOKABLE void dropShow(const QString &file)
+    {
+        QFile::remove(m_data.filePath("earlier/" + file));
+    }
     /** The show on the disk is not the last one, because writing it failed */
     bool unsaved()
     {
@@ -653,7 +676,8 @@ int main(int argc, char **argv)
                         .call({js.newQObject(&outside), QString::fromUtf8(saved), seconds(), QString::fromUtf8(readFile(data.filePath("midi.json"))),
                                QString::fromUtf8(readFile(data.filePath("stagewire.json"))), QString::fromUtf8(readFile(data.filePath("timecode.json"))),
                                QString::fromUtf8(readFile(data.filePath("remote.json"))), QString::fromUtf8(readFile(data.filePath("fixtures.json"))),
-                               QString::fromUtf8(readFile(data.filePath("show.before.json")))});
+                               QString::fromUtf8(readFile(data.filePath("show.before.json"))),
+                               QString::fromUtf8(readFile(data.filePath("playing.json")))});
     if (!check(host, "start"))
         return 1;
     // The last good show stays as a copy, in case the next one can't be read. One that can't is kept too, for someone to look at.

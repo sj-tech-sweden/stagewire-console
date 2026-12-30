@@ -5,7 +5,7 @@ import { Dialog } from 'quasar';
 import EcConfirmDialog from '@sj-tech-sweden/ui/vue/EcConfirmDialog.vue';
 import EcPromptDialog from '@sj-tech-sweden/ui/vue/EcPromptDialog.vue';
 import { createEngine } from './engine/engine.js';
-import { ask as tellEngine, connect, GONE, hosted, level, link, now, outside } from './link.js';
+import { ask as tellEngine, connect, earlierShow, GONE, hosted, level, link, now, outside } from './link.js';
 import { runCommand } from './engine/command.js';
 import { LOCKED } from './engine/lock.js';
 import { demoShow } from './engine/demo.js';
@@ -49,6 +49,7 @@ export const steppingOf = ref(null); // the effect that gets its steps from the 
 export const arranging = ref(false); // dragging moves fixtures instead of picking them
 export const fixturesOpen = ref(false); // My fixtures
 export const parkOpen = ref(false);
+export const earlierOpen = ref(false); // the shows that made place for another one
 export const lightsOpen = ref(false); // where the DMX goes
 export const midiOpen = ref(false); // the MIDI controllers
 export const stagewireOpen = ref(false); // the job in StageWire
@@ -171,7 +172,7 @@ export function shut() {
 }
 
 // What was open to change something closes when the show is locked, on this screen or another
-const panels = [presetOf, groupOf, setupOf, storeTo, staging, patching, arranging, choosing, naming, fixturesOpen, stagewireOpen, steppingOf];
+const panels = [presetOf, groupOf, setupOf, storeTo, staging, patching, arranging, choosing, naming, fixturesOpen, stagewireOpen, steppingOf, earlierOpen];
 watch([() => state.locked, ...panels], ([locked, ...open]) => {
   if (!locked) return;
   if (armed.value) arm(armed.value);
@@ -307,7 +308,7 @@ function change(title, okLabel, done) {
   if (shut()) return;
   Dialog.create({
     component: EcConfirmDialog,
-    componentProps: { title, message: `"${state.show.name}" is replaced. You can undo this until you close the console.`, okLabel, cancelLabel: 'Cancel' },
+    componentProps: { title, message: `"${state.show.name}" is replaced. ${hosted ? 'You find it again under Earlier shows.' : 'You can undo this until you close the console.'}`, okLabel, cancelLabel: 'Cancel' },
   }).onOk(done);
 }
 export const resetShow = () => change('Load the demo show?', 'Load demo', () => {
@@ -332,11 +333,23 @@ export async function openFile(file) {
   let show;
   try { ({ show } = JSON.parse(await file.text())); } catch { /* not our kind of file */ }
   if (!isShow(show)) return say(`"${file.name}" is not a show from this console`, true);
+  openShow(show, file.name);
+}
+function openShow(show, name) {
   let next;
   try { next = withLibrary(readShow(show, demoShow)); } catch { /* said below */ }
-  if (!next || !canPlay(next)) return say(`"${file.name}" can't be opened. It is damaged, or made with a newer version of the console`, true);
-  change(`Open "${show.name}"?`, 'Open', () => run('openShow', { show: next }));
+  if (!next || !canPlay(next)) return say(`"${name}" can't be opened. It is damaged, or made with a newer version of the console`, true);
+  change(`Open "${show.name}"?`, 'Open', () => { if (run('openShow', { show: next })) earlierOpen.value = false; });
 }
+// One that made place for another. The engine keeps them
+export const openEarlier = ({ file }) => tellEngine('earlier', { file });
+watch(earlierShow, (found) => {
+  if (!found) return;
+  let show;
+  try { show = JSON.parse(found.text); } catch { /* said below */ }
+  if (isShow(show)) openShow(show, show.name);
+  else say("That show can't be read any more", true);
+});
 
 // The console program keeps the show itself
 let saving;

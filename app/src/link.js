@@ -23,6 +23,8 @@ export const fromStagewire = ref(null); // the last answer: swJobs, swRig, swFix
 
 export const timecode = ref(null); // the clock and where it comes from
 export const ownFixtures = shallowRef([]); // My fixtures, kept apart from the show
+export const earlierShows = shallowRef([]); // { file, name, at }: the ones that made place for another, the last one first
+export const earlierShow = shallowRef(null); // { file, text }: one that was asked for
 export const ask = (type, message) => { if (socket?.readyState === 1) socket.send(JSON.stringify({ type, ...message })); };
 
 export const remote = ref(null); // the other devices, for a screen on the engine's own computer
@@ -97,6 +99,8 @@ export function connect(engine, changed, say, keys) {
     stagewire({ type, ...now_ }) { stagewire.value = now_; },
     timecode(message) { timecode.value = message; },
     fixtures({ list }) { ownFixtures.value = list; },
+    earlier({ shows }) { earlierShows.value = shows; },
+    earlierShow({ file, text }) { earlierShow.value = { file, text }; },
     remote({ type, ...now_ }) { remote.value = now_; },
     welcome({ level: mine, name, token }) {
       if (token) store({ token });
