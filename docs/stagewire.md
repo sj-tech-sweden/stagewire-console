@@ -1,10 +1,10 @@
 # Work with StageWire
 
 The console works by itself. If you plan your shows in [StageWire](https://github.com/sj-tech-sweden/stagewire), it can take the rig from
-there and light up its 3D view.
+there, send back what you change at the desk, and light up its 3D view.
 
 **In this guide:** [Connect](#connect) · [Bring in the rig](#bring-in-the-rig) ·
-[When the plan changes](#when-the-plan-changes) · [Light in the 3D view](#light-in-the-3d-view) ·
+[Keep both the same](#keep-both-the-same) · [Light in the 3D view](#light-in-the-3d-view) ·
 [Share your own fixtures](#share-your-own-fixtures)
 
 ## Connect
@@ -18,7 +18,7 @@ You stay signed in for 30 days after you last used it. **Sign out** is at the bo
 | Your role in StageWire | What you can do from the console |
 |---|---|
 | Viewer | Bring in the rig |
-| Manager or admin | Also light up the 3D view, and send fixtures |
+| Manager or admin | Also send your changes to the rig, light up the 3D view, and send fixtures |
 
 StageWire has to be a version that knows the console. If the connection fails with the right address, update StageWire first.
 
@@ -33,15 +33,40 @@ same one. If StageWire doesn't know the channels of a fixture, choose its type i
 
 **Undo** brings the old rig back.
 
-## When the plan changes
+## Keep both the same
 
-When somebody changes the rig in StageWire, **Rig changed in StageWire** comes up at the top. Tap it to see what is new, and press
-**Take the changes** when it suits you. Nothing changes before that.
+You can change the rig in StageWire and in the console. Nothing goes either way until you say so, so a change in the plan never
+surprises you during a show.
 
-Fixture numbers, looks and cues stay. So does what you changed in the console yourself: if you moved a fixture to another
-address at the venue, the plan does not move it back.
+- **Rig changed in StageWire** at the top means that somebody changed the plan.
+- **Not in StageWire yet** means that you changed something here.
 
-The console never changes the rig in StageWire.
+Tap it, or choose **⋮ → StageWire**. The window shows what is new in both places. Press **Sync**, and both are the same.
+
+Names, addresses, types with their mode, places and trusses go both ways, and so do new and deleted fixtures. Fixture numbers, groups,
+looks and cues are only in the console and stay as they are.
+
+### When both changed the same
+
+If you changed the address of a fixture and somebody else gave it another one in StageWire, the console shows both and asks which
+one to keep. It asks for each thing by itself. **All from here** and **All from StageWire** answer everything at once.
+
+![Two questions about the same fixture](images/stagewire-sync.webp)
+
+It also asks when a fixture was deleted in StageWire, because deleting it here takes it out of your looks and cues too.
+
+### Fixtures that are only here
+
+The first time, fixtures that were in the show already stay **only here**, unless you choose something else. One that you add later is sent
+with the next sync, or you can choose **Keep only here**, for example for the house lights. The same window can send it later.
+
+### Good to know
+
+- **Undo** in the console takes back what changed in the console. What was sent is one step in the history of the job in StageWire,
+  and can be undone there.
+- If somebody changes the rig in StageWire while you press **Sync**, nothing is sent and the console shows you the new changes first.
+- Towers are only in the console, because StageWire has none. Fixtures on a tower are sent with their place.
+- A **Viewer** can take changes, but not send any.
 
 ## Light in the 3D view
 
@@ -57,3 +82,6 @@ A [fixture you made](fixture-types.md) can be used for planning in StageWire.
 
 It is then under **Your own fixtures** in the fixture library of every job. Fixtures that others sent are at the bottom of the
 window. **Get it** brings one to this console.
+
+A fixture that **differs from StageWire** was changed in one of the two places. The cloud with the arrow up replaces the one in StageWire,
+and the one with the arrow down replaces yours. The console asks before it replaces anything.

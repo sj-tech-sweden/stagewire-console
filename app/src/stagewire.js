@@ -1,6 +1,7 @@
 // Turns what StageWire's API says about a job into a rig the console can take (engine/sync.js):
-// GET /jobs/{id}, /jobs/{id}/graph and /jobs/{id}/fixture-types. And a fixture of our own into what
-// StageWire keeps of it (its api/app/domains/lighting/own_fixtures.py).
+// GET /jobs/{id}, /jobs/{id}/graph and /jobs/{id}/fixture-types. The other way, what was changed here
+// into what goes to its api/app/domains/lighting/console_sync.py, and a fixture of our own into what
+// StageWire keeps of it (own_fixtures.py there).
 //
 // StageWire measures in centimetres from the back left corner of the stage, y towards the audience.
 // The console measures in metres from the middle of the front edge of the stage, z up from the deck.
@@ -8,7 +9,7 @@
 import { cellsOf } from './engine/cells.js';
 import { rangesOf } from './engine/channels.js';
 import { readOwn } from './engine/fixtures.js';
-import { pixelsOf, ROLES } from './engine/patch.js';
+import { pixelsOf, ROLES, typeIn } from './engine/patch.js';
 import { libraryModes, libraryOptions, libraryRow } from './library.js';
 
 const ROLE_OF = {
@@ -77,23 +78,41 @@ function typeOf(attributes, types, theirs, ours) {
   const size = Math.min(512, number(mode?.footprint) || number(attributes.footprint) || number(attributes.footprint_channels) || 1);
   const { channels, pixels, cells } = channelsOf(size, mode?.visual);
   const shared = amongOwn(theirs, maker, model, called, size, channels);
-  const found = shared ?? amongOwn(ours, maker, model, called, size, channels) ?? inLibrary(maker, model, called, size, channels);
+  const listed = inLibrary(maker, model, called, size, channels);
+  const found = shared ?? amongOwn(ours, maker, model, called, size, channels) ?? listed;
   const { pan_deg: pan, tilt_deg: tilt, beam_deg: from, beam_full_deg: to } = mode?.visual ?? {};
   const own = { maker, model, mode: called, channels, pixels, ...(cells ? { cells } : {}), ...(pan || tilt || (from && to) ? { range: [pan ?? 0, tilt ?? 0, to && from ? Math.min(from, to) : 0, to && from ? Math.max(from, to) : 0] } : {}) };
-  // The layout is part of it, so a layout that is filled in later in StageWire comes here too
-  return { type: found ?? own, key: [maker, model, called, size, shared ? JSON.stringify([shared.channels.map((c) => c.slice(1)), shared.grid ?? 0, shared.cells ?? 0]) : found ? '' : channels.map(([, role, how]) => (how ? `${role} ${JSON.stringify(how)}` : role)).join()].join('|') };
+  // The layout is part of it, so a layout that is filled in later in StageWire comes here too. What is in
+  // My fixtures is not, or deleting something there would look like a change in StageWire.
+  return { type: found ?? own, key: [maker, model, called, size, shared ? JSON.stringify([shared.channels.map((c) => c.slice(1)), shared.grid ?? 0, shared.cells ?? 0]) : listed ? '' : channels.map(([, role, how]) => (how ? `${role} ${JSON.stringify(how)}` : role)).join()].join('|') };
 }
+
+// The stage of the job, and the way from StageWire's centimetres to our metres
+function measuresOf(job) {
+  const stageW = number(job.stage_width_cm) || 1000;
+  const stageD = number(job.stage_height_cm) || 600;
+  const deck = number(job.venue_stage_deck_height_cm) ?? 0;
+  return {
+    stageW, stageD,
+    at: (x, y) => [round((x - stageW / 2) / 100), round((y - stageD) / 100)],
+    back: (x, y) => [Math.round(x * 100 + stageW / 2), Math.round(y * 100 + stageD)],
+    // How high the floor is there, seen from the stage: beside the stage it is the hall's own floor
+    floor: (x, y, level) => (level !== 'ground' && x >= 0 && x <= stageW && y >= 0 && y <= stageD ? 0 : -deck),
+    height: (cm) => round(Math.max(0, cm / 100)),
+  };
+}
+// From the corner that StageWire keeps to the middle of the fixture
+function middleOf(d) {
+  const turn = ((number(d?.canvas_rotation) ?? 0) * Math.PI) / 180;
+  const [w, h] = [number(d?.attributes.width_cm) || 40, number(d?.attributes.depth_cm) || 40];
+  return [(w / 2) * Math.cos(turn) - (h / 2) * Math.sin(turn), (w / 2) * Math.sin(turn) + (h / 2) * Math.cos(turn)];
+}
+const LAMP = 20; // cm from the bottom of a fixture to where its light is
 
 // `own` are the fixtures StageWire has from consoles, and `ours` those that are kept here
 export function rigFrom({ job, graph, types, own = [] }, ours = []) {
   const theirs = own.map(fromStagewireOwn).filter(Boolean);
-  const stageW = number(job.stage_width_cm) || 1000;
-  const stageD = number(job.stage_height_cm) || 600;
-  const deck = number(job.venue_stage_deck_height_cm) ?? 0;
-  const at = (x, y) => [round((x - stageW / 2) / 100), round((y - stageD) / 100)];
-  // How high the floor is there, seen from the stage: beside the stage it is the hall's own floor
-  const floor = (x, y, level) => (level !== 'ground' && x >= 0 && x <= stageW && y >= 0 && y <= stageD ? 0 : -deck);
-  const height = (cm) => round(Math.max(0, cm / 100));
+  const { stageW, stageD, at, floor, height } = measuresOf(job);
 
   const points = graph.devices.filter((d) => d.kind === 'rigging_point');
   const trusses = [];
@@ -123,12 +142,10 @@ export function rigFrom({ job, graph, types, own = [] }, ours = []) {
     const fixture = { sw: a.fixture_id, name: (d.name || type.model).trim(), universe: number(a.universe) || 1, address: number(a.dmx_address), type, key, place: (a.location ?? '').trim() };
     if (hook?.sw) fixture.on = hook.sw;
     if (number(d.canvas_x_cm) !== null && number(d.canvas_y_cm) !== null) {
-      const turn = ((number(d.canvas_rotation) ?? 0) * Math.PI) / 180;
-      const [w, h] = [number(a.width_cm) || 40, number(a.depth_cm) || 40];
-      const cx = d.canvas_x_cm + (w / 2) * Math.cos(turn) - (h / 2) * Math.sin(turn);
-      const cy = d.canvas_y_cm + (w / 2) * Math.sin(turn) + (h / 2) * Math.cos(turn);
+      const [mx, my] = middleOf(d);
+      const [cx, cy] = [d.canvas_x_cm + mx, d.canvas_y_cm + my];
       const own = number(d.canvas_elevation_cm);
-      const z = own === null && hook ? hook.z ?? hook.pos[2] : height((own ?? 0) + floor(cx, cy, d.canvas_level) + 20);
+      const z = own === null && hook ? hook.z ?? hook.pos[2] : height((own ?? 0) + floor(cx, cy, d.canvas_level) + LAMP);
       fixture.pos = [...at(cx, cy), z];
     } else if (hook?.pos) fixture.pos = hook.pos;
     return fixture;
@@ -185,6 +202,69 @@ function visualOf(type) {
     ...(narrow && has('zoom') ? { beam_deg: back ? wide : narrow, beam_full_deg: back ? narrow : wide } : narrow ? { beam_deg: narrow } : {}),
   };
 }
+
+// What was changed here, for StageWire. `push` comes from settle in engine/sync.js, `raw` is the job as
+// StageWire sent it. New ones get a key: the answer says which id they became. Only what was changed
+// goes along, because the rest may be more exact there than it is here.
+const keyOf = (kind, id) => `${kind}${id}`;
+// The type kept its name and still counts as changed, so its channels were: reset to the library. Then they
+// replace the layout that StageWire has, as those of a type of our own do.
+const sameName = (a, b) => !!a && plain(a.maker + a.model) === plain(b.maker + b.model) && plain(modeName(a)) === plain(modeName(b)) && a.channels.length === b.channels.length;
+
+export function changesFor(show, raw, push) {
+  const { back, floor } = measuresOf(raw.job);
+  const nodes = new Map(raw.graph.devices.flatMap((d) => [[d.id, d], ...(d.attributes?.fixture_id ? [[d.attributes.fixture_id, d]] : [])]));
+  const row = (kind, { id, sw }) => (sw ? { id: sw, revision: nodes.get(sw).revision } : { key: keyOf(kind, id) });
+
+  const trusses = push.trusses.map((one) => {
+    const t = show.stage.trusses.find((x) => x.id === one.id);
+    const out = row('truss', one);
+    if (one.what.includes('name')) out.name = t.name;
+    if (one.what.includes('spot')) {
+      const { from } = one;
+      const drawn = nodes.get(one.sw)?.attributes.plot_shape?.points?.map(([x, y]) => [Number(x), Number(y)]) ?? [];
+      const [x, y] = back(t.x, t.y);
+      if (drawn.length < 2) out.points = [[x - t.length * 50, y], [x + t.length * 50, y]];
+      else if (t.x !== from.x || t.y !== from.y || t.length !== from.length) {
+        // One that hangs at an angle keeps it
+        const [mx, my] = [0, 1].map((i) => drawn.reduce((sum, end) => sum + end[i], 0) / drawn.length);
+        const longer = drawn.length === 2 && t.length !== from.length ? t.length / from.length : 1;
+        const by = [t.x === from.x ? mx : x, t.y === from.y ? my : y];
+        out.points = drawn.map(([px, py]) => [by[0] + (px - mx) * longer, by[1] + (py - my) * longer].map((cm) => Math.round(cm * 10) / 10));
+      }
+      // The height there is above the floor under it, and that can be another one now
+      const under = floor(x, y);
+      if (drawn.length < 2 || t.z !== from.z || under !== floor(...back(from.x, from.y))) out.trim_height_cm = Math.max(0, Math.round(t.z * 100 - under));
+    }
+    return out;
+  });
+
+  const fixtures = push.fixtures.map((one) => {
+    const f = show.fixtures.find((x) => x.id === one.id);
+    const type = typeIn(show, f);
+    const out = row('fixture', one);
+    if (one.what.includes('name')) out.name = f.name;
+    if (one.what.includes('address')) Object.assign(out, { universe: f.universe, dmx_address: f.address || null });
+    if (one.what.includes('type') && type) out.type = { manufacturer: type.maker, name: type.model, mode: modeName(type), footprint: type.channels.length, visual: visualOf(type), own: !!type.own || sameName(one.from?.type, type) };
+    if (one.what.includes('spot')) {
+      const node = nodes.get(one.sw);
+      const truss = show.stage.trusses.find((t) => t.name === f.place);
+      const theirs = truss && (truss.sw && nodes.has(truss.sw.id) ? truss.sw.id : push.trusses.some((t) => t.id === truss.id) ? keyOf('truss', truss.id) : null);
+      out.truss = theirs || null;
+      if (!theirs) out.location = f.place;
+      const [cx, cy] = back(f.pos[0], f.pos[1]);
+      const [mx, my] = middleOf(node);
+      Object.assign(out, { canvas_x_cm: Math.round(cx - mx), canvas_y_cm: Math.round(cy - my) });
+      // One at the height of its truss hangs on it, and goes along when that gets another height
+      out.canvas_elevation_cm = theirs && Math.abs(f.pos[2] - truss.z) < 0.05 ? null : Math.max(0, Math.round(f.pos[2] * 100 - floor(cx, cy, node?.canvas_level) - LAMP));
+    }
+    return out;
+  });
+  const gone = (list) => list.map(({ sw }) => ({ id: sw, revision: nodes.get(sw).revision }));
+  return { trusses, fixtures, gone_trusses: gone(push.gone.trusses), gone_fixtures: gone(push.gone.fixtures) };
+}
+// The ones that were new there get their id from the answer
+export const withIds = (sent, ids) => sent.map((one) => (one.sw ? one : { ...one, sw: ids[keyOf(one.kind === 'trusses' ? 'truss' : 'fixture', one.id)] }));
 
 export function toStagewire({ maker, model, weight, power, types }, replace = false) {
   const used = new Set();

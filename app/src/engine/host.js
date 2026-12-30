@@ -4,12 +4,12 @@
 //
 // To a screen:   snapshot { at, mine, state }, command { at, command, args }, ack { n }, sync { at, digest, beat }, lights { ... },
 //                midi { devices }, moved { name, key, share }, layout { no, window }, say { text }, stagewire { step, ... }, timecode { ... }, swChanged,
-//                swJobs { search, jobs }, swRig { job, graph, types, own }, swFixtures { fixtures }, swSent { name },
+//                swJobs { search, jobs }, swRig { job, graph, types, own }, swSynced { job, answer }, swOutdated, swFixtures { fixtures }, swSent { name },
 //                earlier { shows } and earlierShow { file, text } (earlier.js),
 //                swTaken { name, maker } and swProblem { text }, for the one that asked
 // From a screen: command { n, command, args }, again {} (asks for a snapshot), lights { set }, midi { set },
 //                timecode { do: 'source', 'arm', 'record', 'play', 'pause', 'to', 'test' or 'look', ... },
-//                stagewire { do: 'connect', 'cancel', 'signOut', 'jobs', 'rig', 'fixtures' or 'send', ... },
+//                stagewire { do: 'connect', 'cancel', 'signOut', 'jobs', 'rig', 'push', 'fixtures' or 'send', ... },
 //                earlier { file }, fixtures { do: 'save' or 'remove', ... } (fixtures.js), here {} every second,
 //                pad { front, armed, line, text, bad, asks }: what is lit and typed on it, for a screen on this computer
 // To the one of those that was used last, from the keys of another device: key { key }, tap { kind, id }. pad {} asks for what is typed.

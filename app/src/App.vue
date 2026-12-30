@@ -10,6 +10,7 @@
       <button v-if="wide && state.highlight" type="button" class="chip-lights" title="Turn highlight off" @click="run('highlight', { on: false })"><ec-status-chip label="Highlight on" tone="warning" /></button>
       <button v-if="wide && parkedCount" type="button" class="chip-lights" aria-haspopup="dialog" title="Parked fixtures don't follow the console" @click="parkOpen = true"><ec-status-chip :label="`${parkedCount} parked`" tone="warning" /></button>
       <button v-if="news && !first" type="button" class="chip-lights" aria-haspopup="dialog" @click="stagewireOpen = true"><ec-status-chip label="Rig changed in StageWire" tone="warning" /></button>
+      <button v-else-if="wide && waiting && !first" type="button" class="chip-lights" aria-haspopup="dialog" title="What you changed in the rig is not in StageWire yet" @click="stagewireOpen = true"><ec-status-chip label="Not in StageWire yet" tone="neutral" /></button>
       <button v-if="isUsed" type="button" class="chip-lights chip-time" aria-haspopup="dialog" :title="condition.text" @click="timecodeOpen = true"><ec-status-chip :label="timecode.armed ? label : `${label} disarmed`" :tone="condition.tone" /></button>
       <layout-tabs v-if="wide && !only" />
       <q-btn v-if="wide && !only" flat dense no-caps class="patch-button" icon="cable" label="Patch" @click="patching = true" />
@@ -146,7 +147,7 @@ import { editing, hasTabs, layout } from './useLayouts.js';
 import { canOpen, openAnother, share } from './windows.js';
 import { countParked } from './engine/park.js';
 import { door, earlierShows, forget, level, lights, link, outside } from './link.js';
-import { first, news } from './useStagewire.js';
+import { first, news, waiting } from './useStagewire.js';
 import { condition, isUsed, label, timecode, timecodeOpen } from './useTimecode.js';
 import { armed, confirmDelete, devicesOpen, earlierOpen, fixturesOpen, lightsOpen, midiOpen, newShow, openFile, parkOpen, patching, renameShow, resetShow, run, saveFile, stagewireOpen, staging, state, type } from './useConsole.js';
 

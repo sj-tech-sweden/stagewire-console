@@ -33,21 +33,50 @@
       />
       <p v-if="trouble" class="problem" role="alert">{{ trouble }}</p>
       <template v-if="job">
-        <section v-if="plan && news" class="own" aria-label="What is new">
-          <h3>{{ first ? 'In this job' : 'Changed in StageWire' }}</h3>
-          <ul class="sw__news"><li v-for="line in lines" :key="line">{{ line }}</li></ul>
+        <section v-if="plan && busy" class="form" aria-label="What is new">
+          <template v-if="lines.length">
+            <h3>{{ first ? 'In this job' : 'Changed in StageWire' }}</h3>
+            <ul class="sw__news"><li v-for="line in lines" :key="line">{{ line }}</li></ul>
+          </template>
+          <p v-else-if="first" class="note">There are no fixtures in this job yet.</p>
           <p v-if="blank" class="note">StageWire doesn’t know what the channels of {{ blank === 1 ? 'one fixture do' : `${blank} fixtures do` }}. Choose the type in Patch afterwards.</p>
-          <q-checkbox v-if="extra" v-model="remove" dense :label="extra" />
-          <p v-if="!first" class="note">Fixture numbers, looks and cues stay as they are, and so does what you changed here yourself.</p>
+
+          <template v-if="changedHere.length">
+            <h3>Changed here</h3>
+            <ul class="sw__news"><li v-for="line in changedHere" :key="line">{{ line }}</li></ul>
+          </template>
+          <template v-if="asks.length">
+            <h3>Changed in both places</h3>
+            <p class="note">Which one do you want to keep?</p>
+            <div v-if="asks.length > 1" class="form__buttons form__buttons--start">
+              <q-btn no-caps flat dense color="primary" label="All from here" @click="answerAll('here')" />
+              <q-btn no-caps flat dense color="primary" label="All from StageWire" @click="answerAll('there')" />
+            </div>
+            <fieldset v-for="q in questionsOf" :key="q.key" class="sw__ask">
+              <legend>{{ q.title }}</legend>
+              <q-option-group v-model="answers[q.key]" dense :options="q.options" />
+            </fieldset>
+          </template>
+          <template v-if="count">
+            <h3>{{ count === 1 ? 'One fixture is only here' : `${count} fixtures are only here` }}</h3>
+            <q-option-group v-model="others" dense :options="otherOptions" :aria-label="`What to do with ${count === 1 ? 'it' : 'them'}`" />
+          </template>
+
+          <q-checkbox v-if="editor && !first && (changedHere.length || asks.length)" v-model="send" dense label="Send my changes to StageWire" />
+          <p v-if="!editor && (changedHere.length || asks.length)" class="note">Your StageWire account can only look, so what you changed stays here.</p>
+          <p v-if="!first" class="note">Fixture numbers, looks and cues stay as they are.</p>
           <div class="form__buttons form__buttons--start">
-            <q-btn no-caps unelevated color="primary" icon="download" :label="first ? 'Bring in the rig' : 'Take the changes'" @click="take" />
+            <q-btn no-caps unelevated color="primary" :icon="label === 'Sync' ? 'sync' : incoming ? 'download' : 'upload'" :label="label" :disable="!ready || !!asking" :loading="asking === 'push'" @click="go" />
           </div>
         </section>
         <template v-else-if="plan">
           <p role="status"><q-icon name="check_circle" color="positive" size="20px" /> {{ rig.fixtures.length ? 'The rig here is the same as in StageWire.' : 'There are no fixtures in this job yet. They come here when somebody adds them in StageWire.' }}</p>
-          <template v-if="extra && !first">
-            <p class="note">{{ left }}</p>
-            <div class="form__buttons form__buttons--start"><q-btn no-caps flat color="negative" label="Remove them" @click="confirmDelete('them', () => run('takeRig', { rig, remove: true }), 'They also go out of the looks and cues. You can undo this.')" /></div>
+          <template v-if="alone.length">
+            <p class="note">{{ alone.length === 1 ? 'One fixture is only here.' : `${alone.length} fixtures are only here.` }}</p>
+            <div class="form__buttons form__buttons--start">
+              <q-btn v-if="editor" no-caps flat color="primary" :label="`Send ${them} to StageWire`" :disable="!!asking" :loading="asking === 'push'" @click="sync({ others: 'send', also: alone, done: () => say('They are in StageWire now.') })" />
+              <q-btn no-caps flat color="negative" :label="`Remove ${them}`" @click="confirmDelete(them, () => run('takeRig', { rig, drop: { fixtures: alone } }), `Also out of the looks and cues. You can undo this.`)" />
+            </div>
           </template>
         </template>
         <p v-else-if="!trouble" class="note" role="status">Reading the job…</p>
@@ -62,15 +91,15 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
 import EcSelect from '@sj-tech-sweden/ui/vue/EcSelect.vue';
+import { addressText, typeName } from '../engine/patch.js';
 import { askStagewire, hosted, link, stagewire } from '../link.js';
-import { askJobs, askRig, blank, connected, first, job, jobs, news, plan, rig, searched, searching, trouble } from '../useStagewire.js';
-import { confirmDelete, run, say, stagewireOpen } from '../useConsole.js';
+import { asking, askJobs, askRig, asks, blank, connected, first, job, jobs, plan, rig, searched, searching, sync, trouble } from '../useStagewire.js';
+import { confirmDelete, run, say, stagewireOpen, state } from '../useConsole.js';
 
 const address = ref('');
-const remove = ref(false);
 watch([stagewireOpen, connected], ([open, on]) => {
   if (!open) return;
   address.value ||= stagewire.value?.address ?? '';
@@ -94,28 +123,84 @@ function choose(id) {
 
 const some = (count, what) => `${count} ${what}${count === 1 ? '' : what.endsWith('s') ? 'es' : 's'}`;
 const NAMES = { name: 'name', address: 'address', type: 'type or mode', spot: 'place' };
+const names = (list) => (list.length > 8 ? `${list.slice(0, 8).join(', ')} and ${list.length - 8} more` : list.join(', '));
+const fieldLines = (change) => Object.entries(NAMES).flatMap(([key, name]) => {
+  const ids = change.filter((c) => !c.what.includes('link') && c.what.includes(key)).map((c) => c.id);
+  return ids.length ? [`New ${name} for fixture ${names(ids)}`] : [];
+});
 const lines = computed(() => {
   const { add, change, trusses } = plan.value;
   const out = [];
   if (add.length) out.push(some(add.length, first.value ? 'fixture' : 'new fixture'));
   const linked = change.filter((c) => c.what.includes('link')).length;
   if (linked) out.push(`${some(linked, 'fixture')} that ${linked === 1 ? 'is' : 'are'} patched here already, on the same address`);
-  for (const [key, name] of Object.entries(NAMES)) {
-    const ids = change.filter((c) => !c.what.includes('link') && c.what.includes(key)).map((c) => c.id);
-    if (ids.length) out.push(`New ${name} for fixture ${ids.length > 8 ? `${ids.slice(0, 8).join(', ')} and ${ids.length - 8} more` : ids.join(', ')}`);
-  }
-  if (trusses.add.length) out.push(`${some(trusses.add.length, first.value ? 'truss' : 'new truss')}: ${trusses.add.map((t) => t.name).join(', ')}`);
-  if (trusses.change.length) out.push(`${some(trusses.change.length, 'changed truss')}: ${trusses.change.map((c) => c.from.name).join(', ')}`);
+  out.push(...fieldLines(change));
+  if (trusses.add.length) out.push(`${some(trusses.add.length, first.value ? 'truss' : 'new truss')}: ${names(trusses.add.map((t) => t.name))}`);
+  if (trusses.change.length) out.push(`${some(trusses.change.length, 'changed truss')}: ${names(trusses.change.map((c) => c.from.name))}`);
   return out;
 });
-const count = computed(() => plan.value?.extra.length ?? 0);
-const extra = computed(() => (count.value ? `Also remove the ${count.value === 1 ? 'one fixture' : `${count.value} fixtures`} here that ${count.value === 1 ? 'is' : 'are'} not in the job` : ''));
-const left = computed(() => (count.value === 1 ? 'One fixture here is not in the job.' : `${count.value} fixtures here are not in the job.`));
+const trussOf = (id) => state.show.stage.trusses.find((t) => t.id === id);
+const fixtureOf = (id) => state.show.fixtures.find((f) => f.id === id);
+const changedHere = computed(() => {
+  if (first.value) return [];
+  const { send: mine, trusses: { send: hung } } = plan.value;
+  const out = fieldLines(mine.change);
+  if (mine.gone.length) out.push(`Deleted: ${names(mine.gone.map((g) => g.from.name))}`);
+  if (hung.change.length) out.push(`${some(hung.change.length, 'changed truss')}: ${names(hung.change.map((c) => trussOf(c.id).name))}`);
+  if (hung.gone.length) out.push(`Deleted ${hung.gone.length === 1 ? 'truss' : 'trusses'}: ${names(hung.gone.map((g) => g.from.name))}`);
+  return out;
+});
 
-function take() {
-  if (!run('takeRig', { rig: rig.value, remove: remove.value })) return;
-  remove.value = false;
-  say(`The rig of "${job.value.title}" is here. Undo brings the old one back.`);
+// ── What was changed in both places ──
+const answers = reactive({});
+const answerAll = (side) => { for (const q of asks.value) answers[q.key] = side; };
+const metres = (list) => list.map((value, i) => `${['x', 'y', 'z'][i]} ${value}`).join(', ');
+const VALUES = {
+  name: [(one) => one.name, (from) => from.name],
+  address: [addressText, (from) => addressText(from)],
+  type: [(one) => { const type = state.show.types.find((t) => t.id === one.type); return [typeName(type), type?.mode].filter(Boolean).join(', '); }, ({ type }) => [typeName(type), type.mode].filter(Boolean).join(', ')],
+  spot: [(one) => [one.place, one.pos ? metres(one.pos) : `${metres([one.x, one.y, one.z])}, ${one.length} m long`].filter(Boolean).join(', '),
+    (from) => [rig.value.trusses.find((t) => t.sw === from.on)?.name, from.pos ? metres(from.pos) : from.length ? `${metres([from.x, from.y, from.z])}, ${from.length} m long` : ''].filter(Boolean).join(', ') || 'No place'],
+};
+const questionsOf = computed(() => asks.value.map((q) => {
+  const one = q.kind === 'fixtures' ? fixtureOf(q.id) : trussOf(q.id);
+  const called = !one ? q.from.name : q.kind === 'fixtures' ? `Fixture ${one.id}, ${one.name}` : one.name;
+  const pair = (here, there) => [{ value: 'here', label: here }, { value: 'there', label: there }];
+  if (q.field === 'gone') return { key: q.key, title: `${called} was deleted in StageWire`, options: pair(canSend.value ? 'Keep it, and put it back in StageWire' : 'Keep it here', 'Delete it here too') };
+  if (q.field === 'deleted') return { key: q.key, title: `${called} was deleted here, and changed in StageWire`, options: pair(canSend.value ? 'Delete it in StageWire too' : 'Leave it out here', 'Bring it back') };
+  const [here, there] = VALUES[q.field];
+  return { key: q.key, title: `${called}: ${NAMES[q.field]}`, options: pair(`Here: ${here(one)}`, `StageWire: ${there(q.from)}`) };
+}));
+
+// ── The fixtures that are only here ──
+const count = computed(() => plan.value?.send.add.length ?? 0);
+const alone = computed(() => plan.value?.local ?? []);
+const them = computed(() => (alone.value.length === 1 ? 'it' : 'them'));
+const editor = computed(() => !!stagewire.value?.editor);
+const others = ref('keep');
+const send = ref(true);
+const canSend = computed(() => editor.value && send.value);
+const otherOptions = computed(() => [
+  ...(editor.value ? [{ value: 'send', label: 'Send to StageWire' }] : []),
+  { value: 'keep', label: 'Keep only here' },
+  { value: 'delete', label: 'Delete, also out of the looks and cues' },
+]);
+// The first time, what is here may be from another show. Afterwards it was added to this one.
+watch([first, editor, () => job.value?.id], ([isFirst, may]) => { others.value = isFirst || !may ? 'keep' : 'send'; send.value = true; }, { immediate: true });
+
+const incoming = computed(() => lines.value.length > 0);
+const sends = computed(() => canSend.value && (changedHere.value.length > 0 || asks.value.some((q) => answers[q.key] === 'here')) || (count.value > 0 && others.value === 'send'));
+// Without anything else to do, changes that only look can't send are no reason to press a button
+const busy = computed(() => incoming.value || asks.value.length > 0 || count.value > 0 || changedHere.value.length > 0);
+const ready = computed(() => asks.value.every((q) => answers[q.key]) && (incoming.value || asks.value.length > 0 || count.value > 0 || sends.value));
+const label = computed(() => (first.value && incoming.value ? 'Bring in the rig' : sends.value || (canSend.value && !ready.value) ? (incoming.value || asks.value.length ? 'Sync' : 'Send to StageWire') : incoming.value ? 'Take the changes' : asks.value.length ? 'Done' : others.value === 'delete' ? 'Delete here' : 'Keep only here'));
+
+function go() {
+  const [sent, took, title] = [sends.value, incoming.value, job.value.title];
+  sync({
+    answers: { ...answers }, send: canSend.value, others: others.value,
+    done: () => say(sent ? `The rig here and in "${title}" are the same now.` : took ? `The rig of "${title}" is here. Undo brings the old one back.` : ''),
+  });
 }
 const light = computed(() => {
   const { editor, live, seen } = stagewire.value;

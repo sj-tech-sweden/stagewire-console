@@ -879,6 +879,31 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       await press(page.getByRole('button', { name: 'Load demo' }));
       await page.waitForTimeout(200);
 
+      // A type of the library that was changed goes back to how the library has it, here and in My fixtures
+      await more('Patch');
+      await press(dialog.locator('.patch__table tbody tr', { hasText: 'Spot 1' }));
+      const reset = dialog.getByRole('button', { name: 'Reset type' });
+      assert.equal(await reset.count(), 0, 'nothing was changed yet');
+      await press(dialog.getByRole('button', { name: 'Edit type' }));
+      await page.getByLabel('Name of channel 1', { exact: true }).fill('Wrong');
+      await press(page.getByRole('button', { name: 'Save type' }));
+      await page.locator('.type').waitFor({ state: 'detached' });
+      await dialog.getByText('Changed from the library').waitFor();
+      await shot('31-changed');
+      await press(reset);
+      await page.getByText('Your version goes away from My fixtures').waitFor();
+      await page.waitForTimeout(300);
+      await shot('32-reset');
+      await press(page.getByRole('button', { name: 'Reset', exact: true }));
+      await dialog.getByText('Changed from the library').waitFor({ state: 'detached' });
+      assert.equal(await reset.count(), 0);
+      await press(page.getByRole('button', { name: 'Close' }));
+      await page.locator('.q-dialog').waitFor({ state: 'detached' });
+      await more('My fixtures');
+      await page.getByText('None yet').waitFor();
+      await press(page.getByRole('button', { name: 'Close' }));
+      await page.locator('.q-dialog').waitFor({ state: 'detached' });
+
       // The colour wheel of a spot: what its values do from the manual, and a colour by hand
       await more('Patch');
       await press(dialog.locator('.patch__table tbody tr', { hasText: 'Spot 1' }));

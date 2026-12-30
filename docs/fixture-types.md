@@ -5,7 +5,7 @@ When a fixture is not in the library, or its channels are wrong, make or correct
 **In this guide:** [Start](#start) · [Paste the channels from the manual](#paste-the-channels-from-the-manual) ·
 [Channels by hand](#channels-by-hand) · [Cells: LED bars and matrices](#cells-led-bars-and-matrices) ·
 [Colour wheels and other ranges](#colour-wheels-and-other-ranges) · [Try it on the real fixture](#try-it-on-the-real-fixture) ·
-[My fixtures](#my-fixtures)
+[Back to the library](#back-to-the-library) · [My fixtures](#my-fixtures)
 
 ![The fixture editor, with the ranges of a colour wheel](images/fixture-editor.webp)
 
@@ -80,6 +80,17 @@ When you opened the type from a patched fixture, switch on **Try it on fixture �
 editor. Pick cells in the picture to light only those, or choose a channel and drag its level.
 
 It stops when you close the editor.
+
+## Back to the library
+
+A type from the library that you changed can be the way it was again. Click a fixture that uses it in the patch and press
+**Reset type**, or press the round arrow beside it in **⋮ → My fixtures**. The patch says **Changed from the library** for these.
+
+- Every fixture in the show that uses the type is reset, with all its modes. **Undo** takes that back.
+- Your version goes away from My fixtures, so new fixtures get the library's too. Undo does not bring that back.
+- A mode you added yourself stays, because the library has none like it. So does a type you gave another name.
+- If the rig is in StageWire, the reset goes there with the next [sync](stagewire.md#keep-both-the-same). A version you shared
+  under **Your own fixtures** in StageWire stays there, because others may use it.
 
 ## My fixtures
 

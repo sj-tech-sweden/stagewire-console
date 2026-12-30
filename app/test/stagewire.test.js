@@ -194,6 +194,24 @@ test('a fixture goes to StageWire, and replaces the one there only when asked', 
   assert.deepEqual(s.got.at(-1).fixtures, [{ id: '1' }]);
 });
 
+test('what was changed here goes to the job, and only the one that sent it gets the answer', () => {
+  const s = stage('', JSON.stringify({ address: 'https://a.se', api: 'https://a.se', refresh: 'long1', who: 'Kim', editor: true }));
+  const changes = { fixtures: [{ id: 'f1', revision: 2, name: 'Par SL' }] };
+  const push = (status, reply) => {
+    s.ask('push', { job: 'job1', changes });
+    if (s.asked[0]?.url.includes('/refresh')) s.answer('/refresh', 200, TOKEN(2));
+    const sent = s.answer('/jobs/job1/lighting/console-sync', status, reply);
+    assert.deepEqual([sent.method, sent.body], ['POST', changes]);
+    return s.got.findLast((m) => m.type.startsWith('sw'));
+  };
+  assert.deepEqual(push(200, { ids: {}, graph: { devices: [] }, types: [] }), { type: 'swSynced', job: 'job1', answer: { ids: {}, graph: { devices: [] }, types: [] } });
+  assert.equal(push(409, { detail: { code: 'console_outdated' } }).type, 'swOutdated');
+  assert.match(push(404, { detail: 'Not Found' }).text, /too old/);
+  assert.match(push(404, { detail: 'Production job not found' }).text, /job not found/);
+  assert.match(push(422, { detail: [] }).text, /Nothing was changed/);
+  assert.match(push(0, 'the network is gone').text, /can’t be reached/);
+});
+
 test('it is allowed in the browser, and no screen sees the key', () => {
   const s = stage();
   assert.equal(s.status().step, 'off');

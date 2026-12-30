@@ -69,6 +69,7 @@ Shows that made place for another one are in the folder `earlier` there.
 | What you see | Try |
 |---|---|
 | It does not connect | The address should be the one you use in the browser. Update StageWire if it is an old version |
+| My changes are not sent | Your account has to be a manager or an admin, and StageWire a version that can take them |
 | The 3D view stays dark | Turn on **Live light** there. Your account has to be a manager or an admin |
 | A fixture has no channels | Choose its type in the patch |
 
