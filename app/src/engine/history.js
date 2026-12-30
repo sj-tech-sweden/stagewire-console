@@ -44,6 +44,7 @@ const TEXTS = (args, was, is) => {
     effectOff: () => 'took the effects off',
     clear: () => 'cleared the values',
     clearAll: () => 'cleared everything',
+    allOff: () => 'stopped everything',
     letGo: () => `let go of ${args.attr ? attr() : kindName(args.type)}`,
     giveBack: () => `gave back ${kindName(args.type)}`,
     setExec: () => `set up ${exec()}`,

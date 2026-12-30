@@ -19,6 +19,7 @@ body { overscroll-behavior: none; }
 .console :is(button, [role='slider'], .mark):focus-visible { outline: 2px solid var(--ec-text-info); outline-offset: 2px; }
 .console .ec-header .q-toolbar { min-height: 48px; }
 .console .ec-header__logo { height: 28px; }
+.bpm.q-btn { min-width: 76px; min-height: 44px; }
 .bpm .q-btn__content { gap: 6px; font-variant-numeric: tabular-nums; }
 
 /* ── The desk ── */
@@ -100,6 +101,8 @@ body.body--light .window__edit { background: rgb(255 255 255 / 0.78); }
 .key:not(:disabled):active, .key.is-down { transform: translateY(1px); background: color-mix(in srgb, var(--ec-text) 18%, var(--ec-surface)); }
 .key[aria-pressed='true'] { background: color-mix(in srgb, var(--ec-text) 16%, var(--ec-surface)); border-color: var(--ec-text-secondary); }
 .key--go { color: var(--ec-text-brand) !important; }
+.key--alloff { display: grid; place-content: center; justify-items: center; color: var(--ec-text-danger) !important; border-color: var(--ec-text-danger); }
+.key--alloff small { font-size: var(--ec-size-xs); line-height: 1; white-space: nowrap; }
 .key--flash.is-down { background: var(--ec-text); color: var(--ec-surface) !important; }
 .key.has-values { border-color: var(--lc-held); }
 .console .key:is(.key--store, .key--delete, .key--blackout)[aria-pressed='true'] { background: var(--lc-held); border-color: var(--lc-held); color: #fff; }
@@ -265,8 +268,8 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
 .exec__keys { display: grid; gap: 4px; }
 .exec__keys.is-double { grid-template-columns: 1fr 1fr; }
 .exec__keys .key { min-height: 28px; max-height: 72px; padding: 0; }
-.exec__level { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 2px 8px; font-size: var(--ec-size-xs); font-variant-numeric: tabular-nums; color: var(--ec-text-secondary); min-height: 28px; }
-.exec__level button { width: 32px; height: 28px; padding: 0; background: none; border: 0; }
+.exec__level { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 2px 8px; font-size: var(--ec-size-xs); font-variant-numeric: tabular-nums; color: var(--ec-text-secondary); min-height: 32px; }
+.exec__level button { width: 44px; height: 32px; padding: 0; background: none; border: 0; }
 .exec__empty { display: flex; flex: 1; align-items: center; flex-direction: column; justify-content: center; gap: 4px; font-size: var(--ec-size-sm) !important; color: var(--ec-text-secondary) !important; background: none; border: 0; }
 .exec.is-running { border-color: var(--lc-running); }
 .exec.is-running .exec__head { background: color-mix(in srgb, var(--ec-primary) 38%, var(--ec-surface)); }
@@ -622,6 +625,7 @@ button.encoder--more { display: flex; align-items: center; justify-content: cent
   .fader__cap { width: 48px; margin-left: -24px; }
   .fader__track { inset-inline: calc(50% - 5px); }
   .exec__keys .key { min-height: 40px; }
+  .exec__level button { height: 40px; }
 }
 
 /* ── Blind ── */

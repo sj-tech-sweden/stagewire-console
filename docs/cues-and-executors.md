@@ -25,6 +25,9 @@ If the executor has something in it already, the console asks:
 | **Add to cue** | Your values go into the cue that is running, or the last one. The rest of it stays |
 | **Replace cue** | Only what you hold now is left in it |
 
+When it says that there is **no dimmer in it**, the cue gives those fixtures a colour or a position and no light. They stay dark
+unless another cue lights them. Set a dimmer and store with **Add to cue** when that was not the idea.
+
 **Only this cue** keeps the cues after it as they are. See [Tracking](#tracking).
 
 ## Play
@@ -38,7 +41,10 @@ If the executor has something in it already, the console asks:
 
 These are the usual three. You can [choose others](#set-up-an-executor).
 
-At the right are the **grand master**, **blackout** and **■** for everything off: all executors, looks and effects.
+At the right are the **grand master**, **blackout** and **All off**, which stops all executors, looks and effects. One press too
+many? **Undo** brings back what ran.
+
+On a keyboard **Space** is Go for the cue list that was started last.
 
 ## The cue list
 

@@ -33,6 +33,9 @@ export const POOL_BUTTONS = {
   toggle: 'Tap for on, tap again for off',
   hold: 'On while it is held',
 };
+// The cue list that Space goes on with: the one that was started last, of those with more than one cue
+export const nextList = ({ show, running }) => show.executors.filter((x) => x.cues.length > 1 && running[x.id] && !running[x.id].off && !running[x.id].borrowed)
+  .sort((a, b) => running[b.id].order - running[a.id].order)[0];
 export const howOf = (preset) => preset.button ?? (['effect', 'look'].includes(preset.type) ? 'toggle' : 'select');
 // The fixtures that a preset brings itself, or null when it goes to the selected ones. None at all when they were deleted.
 export function fixturesOf(preset) {

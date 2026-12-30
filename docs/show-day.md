@@ -75,6 +75,6 @@ the blackout key says how many stay on. It is kept in the show, also after a res
 | A light stays on that should be off | Press **Clear** twice. Then look for **parked** at the top, for looks and effects that are green, and for a second executor |
 | A light stays dark | Look at the grand master and blackout, then at the fixture in the **Sheet** |
 | You changed something by mistake | **Undo**, or hold it for the last 40 steps |
-| Everything has to stop | **■** under the grand master, or **blackout** |
+| Everything has to stop | **All off** or **blackout**, beside the grand master. Undo brings back what All off stopped |
 
 More is in [Troubleshooting](troubleshooting.md).

@@ -16,7 +16,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
-import { failed, message, run, say, state, storeTo } from '../useConsole.js';
+import { failed, message, run, sayStored, state, storeTo } from '../useConsole.js';
 
 const keepNext = ref(false);
 const open = computed({ get: () => storeTo.value !== null, set: (value) => { if (!value) storeTo.value = null; } });
@@ -35,9 +35,9 @@ const between = computed(() => Number(no.value) > 0 && Number(no.value) < last.v
 const where = computed(() => (cue.value ? `It is at cue ${cue.value.no}, ${cue.value.name}` : ''));
 
 function store(how) {
-  const name = exec.value.name;
+  const { id, name } = exec.value;
   if (!run('storeCue', { exec: exec.value.id, how, keepNext: keepNext.value && (how === 'new' ? between.value : hasNext.value), ...(how === 'new' ? { no: no.value } : {}) })) return;
   open.value = false;
-  say(`Stored in ${name}. Press Clear twice to let go of the values`);
+  sayStored(name, id);
 }
 </script>

@@ -280,6 +280,7 @@ test('fader moves are recorded as curves and played back, wherever the fader was
   p.ask('to', { at: 30 });
   p.go(0.1);
   assert.deepEqual([exec(p, 2).level, p.state.master], [60, 50]);
+  p.engine.run('undo'); // everything off is a step of its own
   p.engine.run('undo');
   assert.equal(events(p).length, 0, 'one step back takes the recording away');
 });

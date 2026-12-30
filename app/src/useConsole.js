@@ -7,6 +7,7 @@ import EcPromptDialog from '@sj-tech-sweden/ui/vue/EcPromptDialog.vue';
 import { createEngine } from './engine/engine.js';
 import { ask as tellEngine, connect, earlierShow, GONE, hosted, level, link, now, outside } from './link.js';
 import { runCommand } from './engine/command.js';
+import { darkText } from './engine/dark.js';
 import { LOCKED } from './engine/lock.js';
 import { demoShow } from './engine/demo.js';
 import { canPlay, emptyShow, isShow, readShow } from './engine/show.js';
@@ -221,7 +222,7 @@ export function tapTarget(kind, item) {
   } else if (kind === 'presets') {
     if (item.type === 'effect' || item.type === 'time') say('Use Edit to change this one', true);
     else if (item.type === 'look') {
-      if (run('storeLook', { id: item.id })) say(`Look "${item.name}" updated`);
+      if (run('storeLook', { id: item.id })) sayLook(`Look "${item.name}" updated`, item);
     } else if (run('storePreset', { id: item.id, type: item.type })) say(`Preset "${item.name}" updated, and every cue that uses it`);
   } else storeInto(item);
   return true;
@@ -248,7 +249,7 @@ export function lookDone(keep) {
   if (keep && look && !run('storeLook', { id: look.id, only: true })) return;
   lookOf.value = null;
   run('clearAll');
-  if (keep && look) say(`Look "${look.name}" is changed`);
+  if (keep && look) sayLook(`Look "${look.name}" is changed`, look);
 }
 
 // The steps of an effect are made with the whole screen: the panel closes, and comes back at the end
@@ -275,6 +276,16 @@ export function blindKey() {
   else run('blind');
 }
 
+// Values without a dimmer are easily stored while something else gives the light
+export function sayStored(where, id) {
+  const dark = darkText(state.show, state.show.executors.find((x) => x.id === id).cues.map((cue) => cue.values));
+  say(dark ? `Stored in ${where}: ${dark}` : `Stored in ${where}. Press Clear twice to let go of the values`);
+}
+export function sayLook(what, look) {
+  const dark = darkText(state.show, [look.values]);
+  say(`${what}${dark ? `: ${dark}` : ''}`);
+}
+
 export function storeInto(exec) {
   if (shut()) return;
   if (exec.locked) return say(`Executor ${exec.id} is locked`, true);
@@ -282,7 +293,7 @@ export function storeInto(exec) {
   if (!holding.value) return say('Set some values first, then store them', true);
   if (exec.cues.length) storeTo.value = exec.id;
   else ask(`Store in executor ${exec.id}`, 'Name', 'New look', (name) => {
-    if (run('storeCue', { exec: exec.id, name })) say(`Stored in executor ${exec.id}. Press Clear twice to let go of the values`);
+    if (run('storeCue', { exec: exec.id, name })) sayStored(`executor ${exec.id}`, exec.id);
   });
 }
 

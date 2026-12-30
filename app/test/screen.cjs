@@ -54,6 +54,43 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
     }
     await shot('2-programmer');
 
+    // the keyboard works wherever the hand was last
+    if (!small) {
+      const line = page.locator('#command-line');
+      const selected = () => page.locator('.mark.is-picked').count();
+      const picked = await selected();
+      const had = await tilt.innerText();
+      const group = page.locator('.groups .cell', { hasText: 'Spots odd' }); // that key has the focus then
+      await press(group);
+      await press(group);
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(80);
+      assert.equal(await tilt.innerText(), before, `${name}: Ctrl+Z`);
+      await page.keyboard.press('Control+Shift+z');
+      await page.waitForTimeout(80);
+      assert.equal(await tilt.innerText(), had, `${name}: Ctrl+Shift+Z`);
+      assert.equal(await selected(), picked);
+      await page.keyboard.type('1 thru 2 at 30');
+      assert.equal(await line.inputValue(), '1 thru 2 at 30');
+      await page.keyboard.press('Control+a'); // stays a key of the field
+      await page.keyboard.press('Delete');
+      // Space is Go of the list that runs, also with a key that was just clicked
+      await press(page.getByRole('button', { name: 'Blackout' }));
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(80);
+      assert.equal(await page.getByRole('button', { name: 'Blackout' }).getAttribute('aria-pressed'), 'true');
+      assert.match(await page.locator('.command__message').innerText(), /^Cue \d+ in /);
+      await press(page.getByRole('button', { name: 'Blackout' }));
+      // one press too many
+      const runs = () => page.locator('.exec.is-running').count();
+      const count = await runs();
+      await press(page.getByRole('button', { name: 'All executors off' }));
+      assert.equal(await runs(), 0);
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(80);
+      assert.equal(await runs(), count, `${name}: everything runs again`);
+    }
+
     // store it in executor 8, let go, and run it
     await press(page.getByRole('button', { name: 'Store', exact: true }));
     await part('Faders');

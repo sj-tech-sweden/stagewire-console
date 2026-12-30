@@ -1,8 +1,8 @@
 <template>
   <div class="form">
     <ec-select
-      v-model="picked" outlined dense label="Fixture type" :options="options" empty-label="Nothing in the library has that name"
-      :new-label="(text) => `Make &quot;${text}&quot; yourself`" @create="build"
+      v-model="picked" outlined dense label="Fixture type" remote :options="found" empty-label="Nothing in the library has that name"
+      :new-label="(text) => `Make &quot;${text}&quot; yourself`" @create="build" @search="(text) => { typed = text; }"
     />
     <div class="type-links">
       <button type="button" class="link" @click="build('')">Make your own type</button>
@@ -25,6 +25,7 @@
 import { computed, ref, watch } from 'vue';
 import EcSelect from '@sj-tech-sweden/ui/vue/EcSelect.vue';
 import { libraryModes, libraryOptions } from '../library.js';
+import { search } from '../search.js';
 import { attrsOf, leftAlone, pixelsOf, typeName } from '../engine/patch.js';
 import { state } from '../useConsole.js';
 import { fixtureKey } from '../engine/fixtures.js';
@@ -43,14 +44,16 @@ const modesOf = (t) => {
 };
 const mine = computed(() => [...new Map((state.show.types ?? []).map((t) => [nameOf(t), t]))].map(([value, t]) => {
   const count = modesOf(t).length;
-  return { label: typeName(t), caption: `In this show. ${count > 1 ? `${count} modes` : modeName(t)}`, value };
+  return { label: typeName(t), caption: `In this show. ${count > 1 ? `${count} modes` : modeName(t)}`, maker: t.maker, model: t.model, value };
 }));
 const kept = computed(() => ownFixtures.value.filter((f) => !(state.show.types ?? []).some((t) => t.own && fixtureKey(t) === fixtureKey(f)))
-  .map((f) => ({ label: typeName(f), caption: `My fixtures. ${f.types.length > 1 ? `${f.types.length} modes` : modeName(f.types[0])}`, value: `own ${fixtureKey(f)}` })));
+  .map((f) => ({ label: typeName(f), caption: `My fixtures. ${f.types.length > 1 ? `${f.types.length} modes` : modeName(f.types[0])}`, maker: f.maker, model: f.model, value: `own ${fixtureKey(f)}` })));
 const options = computed(() => [...mine.value, ...kept.value, ...libraryOptions]);
 
 const picked = ref(null);
 const mode = ref(0);
+const typed = ref('');
+const found = computed(() => search(options.value, typed.value));
 const modes = computed(() => {
   if (typeof picked.value === 'number') return libraryModes(picked.value);
   if (picked.value?.startsWith('own ')) return ownFixtures.value.find((f) => `own ${fixtureKey(f)}` === picked.value)?.types ?? [];

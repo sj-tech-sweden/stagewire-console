@@ -19,7 +19,7 @@ import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
 import TimeField from './TimeField.vue';
 import { TYPES, typeOf } from '../engine/rig.js';
 import { timeText } from '../engine/time.js';
-import { naming, run, say, state } from '../useConsole.js';
+import { naming, run, say, sayLook, state } from '../useConsole.js';
 
 const titles = { look: 'New look', time: 'New fade time' };
 const open = computed({ get: () => !!naming.value, set: (value) => { if (!value) naming.value = ''; } });
@@ -41,6 +41,7 @@ function save() {
     : type === 'look' ? run('storeLook', { name: text })
       : run('storePreset', { type, name: text, include: include.value });
   open.value = false;
-  if (ok && type !== 'time') say(`Saved "${state.show.presets.at(-1).name}". Press Clear twice to let go of the values`);
+  if (ok && type === 'look') sayLook(`Saved "${state.show.presets.at(-1).name}"`, state.show.presets.at(-1));
+  else if (ok && type !== 'time') say(`Saved "${state.show.presets.at(-1).name}". Press Clear twice to let go of the values`);
 }
 </script>
