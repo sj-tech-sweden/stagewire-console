@@ -70,6 +70,7 @@ import { computed, ref, watch } from 'vue';
 import EcNumberField from '@sj-tech-sweden/ui/vue/EcNumberField.vue';
 import TypePicker from './TypePicker.vue';
 import { freeAddress, leftAlone, LIMITS, MAX_UNIVERSE, placesIn, sizeOf, typeIn, typeName } from '../engine/patch.js';
+import { changeTypes } from '../changeTypes.js';
 import { NUMBER, confirmDelete, engine, refresh, state } from '../useConsole.js';
 import { canReset, editType, resetType } from '../useTypes.js';
 
@@ -129,8 +130,11 @@ function startType() {
   changing.value = true;
 }
 function setType() {
-  changing.value = !change('patchType', { ids: props.ids, type: type.value });
-  [misfit.value, problem.value] = [problem.value, ''];
+  problem.value = '';
+  changeTypes('patchType', { ids: props.ids, type: type.value }, (wrong) => {
+    misfit.value = wrong;
+    if (!wrong) changing.value = false;
+  });
 }
 function remove() {
   confirmDelete(one.value ? `fixture ${one.value.id}, also from groups, presets and cues` : `${props.ids.length} fixtures, also from groups, presets and cues`, () => change('patchRemove', { ids: props.ids }));

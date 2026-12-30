@@ -786,14 +786,45 @@ const sizes = process.argv[3] ? { [process.argv[3]]: all[process.argv[3]] } : al
       await give('Martin MAC Aura', 'Extended');
       await use.waitFor({ state: 'detached' });
       assert.match(await about.innerText(), /MAC Aura, Extended/);
-      // One that doesn't fit says so where the button is
+      const undo = async () => { // on a phone the list makes room for the form
+        if (small) await press(dialog.getByRole('button', { name: 'All fixtures' }));
+        await press(dialog.locator('.patch__tools').getByRole('button', { name: 'Undo' }));
+        if (small) await press(patched.nth(0));
+      };
+      // One that would overlap the next gets another address suggested, and nothing changes before the answer
+      if (small) await press(dialog.getByRole('button', { name: 'All fixtures' }));
+      await press(patched.nth(0));
+      await give('Martin MAC Aura XIP', 'Ludicrous');
+      await page.getByRole('heading', { name: 'Move fixture 1 to a new address?' }).waitFor();
+      await page.waitForTimeout(300);
+      assert.match(await page.locator('.moves').innerText(), /1\.001[^]*1\.101–193[^]*share channels: 1, 2, 3, 4/);
+      await shot('11-move');
+      assert.ok(await page.locator('.moves').evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${name}: the suggestion is too wide`);
+      await press(page.getByRole('button', { name: 'Cancel' }).last());
+      await page.locator('.moves').waitFor({ state: 'detached' });
+      assert.match(await patched.nth(0).innerText(), /1\.001–025/);
+      await press(use);
+      await press(page.getByRole('button', { name: 'Keep the address' }));
+      await page.locator('.moves').waitFor({ state: 'detached' });
+      assert.match(await patched.nth(0).innerText(), /1\.001–093/);
+      await undo();
+      await give('Martin MAC Aura XIP', 'Ludicrous');
+      await press(page.getByRole('button', { name: 'Move it' }));
+      await page.locator('.moves').waitFor({ state: 'detached' });
+      assert.match(await patched.nth(0).innerText(), /1\.101–193/);
+      await undo();
+      assert.match(await patched.nth(0).innerText(), /1\.001–025/);
+      if (small) await press(dialog.getByRole('button', { name: 'All fixtures' }));
+      await press(patched.nth(3));
+      // At the end of the universe there is no keeping it
       await dialog.getByLabel('Address', { exact: true }).fill('488');
       await press(dialog.getByRole('button', { name: 'Set address' }));
       await give('Martin MAC Aura XIP', 'Ludicrous');
+      await page.locator('.moves').waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Keep the address' }).count(), 0);
+      await press(page.getByRole('button', { name: 'Cancel' }).last());
+      await page.locator('.moves').waitFor({ state: 'detached' });
       const why = dialog.locator('.patch__form .problem');
-      assert.match(await why.innerText(), /past address 512/);
-      const [text, key] = [await why.boundingBox(), await use.boundingBox()];
-      assert.ok(key.y - text.y - text.height < 40 && key.y > text.y, `${name}: the problem is not beside the button`);
       // and what is wrong with an address is said beside the address
       const field = dialog.getByLabel('Address', { exact: true });
       await field.fill('500');

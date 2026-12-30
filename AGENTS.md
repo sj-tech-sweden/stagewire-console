@@ -25,6 +25,8 @@
   `{ rest, ranges }` as their `how`. `about(channels)` says which channel each value of the console turns. Values that are
   `raw` in `rig.js` mean something else on every type: never hand them from one type to another, and move them by channel
   name when a type changes (`moveRaw` in `patch.js`). The library keeps ranges packed as text (`pack` in `library.js`).
+- **Bigger modes:** the screen runs what gives fixtures another type or mode through `changeTypes` (`app/src/changeTypes.js`). It asks before
+  fixtures move (`suggestAddresses` in `patch.js`), and the new addresses go along in the same command as `at`. The sync never moves one.
 - **Cells** (`app/src/engine/cells.js`): a type has `pixels`, and only when it needs them `grid` (how they sit) and `cells`
   (which channel is for which). A fixture has a copy of `pixels` and `grid`; `spotOf` says where one is as it hangs.
   `app/src/qxf.js` reads and writes QLC+'s files, and `engine/make-library.js` makes the library with the same code.

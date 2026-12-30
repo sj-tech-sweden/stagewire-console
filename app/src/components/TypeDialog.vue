@@ -149,7 +149,8 @@ import { addressText, badType, pixelsOf, ROLES } from '../engine/patch.js';
 import { ownFixtures } from '../link.js';
 import { writeFixture } from '../qxf.js';
 import { addFine, asRole, CELL_KINDS, cellCount, fillCells, FINE, gridProblem, lightUp, newRow, readModes, typeOfMode } from '../typeDraft.js';
-import { NUMBER, download, engine, refresh, run, state } from '../useConsole.js';
+import { changeTypes } from '../changeTypes.js';
+import { NUMBER, download, run, state } from '../useConsole.js';
 import { draft as opened, keepOwn, ownOf } from '../useTypes.js';
 
 const CORNERS = [['', 'Top left'], ['right', 'Top right'], ['bottom', 'Bottom left'], ['right bottom', 'Bottom right']].map(([value, label]) => ({ value, label }));
@@ -323,7 +324,7 @@ const over = computed(() => rows.value.length > 512 || users.value.some((f) => f
 const footprint = computed(() => {
   if (rows.value.length > 512) return 'A universe has 512 channels, so this is too many';
   const past = users.value.find((f) => f.address && f.address + rows.value.length - 1 > 512);
-  if (past) return `Fixture ${past.id} starts on ${addressText(past)}, and would go past address 512. Give it another address first`;
+  if (past) return `Fixture ${past.id} starts on ${addressText(past)}, and would go past address 512. You get another address to choose when you save`;
   const fits = Math.floor(512 / rows.value.length);
   const used = users.value.length ? `. ${users.value.length} fixture${users.value.length > 1 ? 's use' : ' uses'} it` : '';
   return `${fits} of them fit${fits === 1 ? 's' : ''} in a universe${used}`;
@@ -384,14 +385,18 @@ function keep() {
   const lost = homeless.value.find((g) => homeIn(g) === null);
   if (lost) return void (problem.value = `Choose which mode ${usersText(lost.id)} instead of ${lost.name || 'the deleted one'}`);
   const taking = types.map((t, i) => ({ ...t, takes: homeless.value.filter((g) => homeIn(g) === i).map((g) => g.id) }));
-  if (from === 'show') problem.value = engine.run('typesSave', { types: taking, gone: gone.map((m) => m.id).filter(Boolean) }) ?? '';
-  else if (also.value) {
-    // Only the modes that the show has
-    const changed = draft.modes.flatMap((m, i) => here.value.filter((t) => t.mode === m.was).map((t) => ({ ...types[i], id: t.id })));
-    if (changed.length) problem.value = engine.run('typesSave', { types: changed }) ?? '';
-  }
-  refresh();
-  if (problem.value) return;
+  const after = (wrong) => {
+    problem.value = wrong;
+    if (!wrong) kept({ gone, done, from, was, wanted, types });
+  };
+  if (from === 'show') return changeTypes('typesSave', { types: taking, gone: gone.map((m) => m.id).filter(Boolean) }, after);
+  // Only the modes that the show has
+  const changed = also.value ? draft.modes.flatMap((m, i) => here.value.filter((t) => t.mode === m.was).map((t) => ({ ...types[i], id: t.id }))) : [];
+  if (changed.length) changeTypes('typesSave', { types: changed }, after);
+  else after('');
+}
+// It is in the show, and now in My fixtures
+function kept({ gone, done, from, was, wanted, types }) {
   if (from === 'own' || also.value) {
     // The show can have fewer modes than My fixtures. Those stay.
     const old = from === 'show' ? (ownFixtures.value.find((f) => fixtureKey(f) === was) ?? ownOf(draft))?.types ?? [] : [];

@@ -36,6 +36,9 @@
         <p v-if="outside.length" class="problem" role="alert">
           {{ outside.length === 1 ? 'One fixture has' : `${outside.length} fixtures have` }} too many channels for the address in StageWire, and no address here: {{ names(outside.map((f) => `${f.id} on ${f.sw.was.address}`)) }}. Choose another address in Patch.
         </p>
+        <p v-if="overlaps.length" class="problem" role="alert">
+          These fixtures share channels now, with the addresses from StageWire: {{ names(overlaps) }}. That is fine if they should always do the same. Otherwise give them other addresses in Patch.
+        </p>
         <section v-if="plan && busy" class="form" aria-label="What is new">
           <template v-if="lines.length">
             <h3>{{ first ? 'In this job' : 'Changed in StageWire' }}</h3>
@@ -97,7 +100,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import EcDialog from '@sj-tech-sweden/ui/vue/EcDialog.vue';
 import EcSelect from '@sj-tech-sweden/ui/vue/EcSelect.vue';
-import { addressText, typeIn, typeName } from '../engine/patch.js';
+import { addressText, clashes, typeIn, typeName } from '../engine/patch.js';
 import { leftOut } from '../engine/sync.js';
 import { askStagewire, hosted, link, stagewire } from '../link.js';
 import { sameName } from '../stagewire.js';
@@ -129,6 +132,14 @@ function choose(id) {
 const some = (count, what) => `${count} ${what}${count === 1 ? '' : what.endsWith('s') ? 'es' : 's'}`;
 const NAMES = { name: 'name', address: 'address', type: 'type or mode', spot: 'place' };
 const names = (list) => (list.length > 8 ? `${list.slice(0, 8).join(', ')} and ${list.length - 8} more` : list.join(', '));
+// What the last sync put on top of each other, until that is solved. StageWire's addresses are not changed here
+const clashed = ref([]); // [id, id]
+const pairs = () => [...clashes(state.show)].flatMap(([id, others]) => others.filter((other) => other > id).map((other) => [id, other]));
+const overlaps = computed(() => {
+  const now = clashes(state.show);
+  return [...new Set(clashed.value.filter(([a, b]) => now.get(a)?.includes(b)).flat())].sort((a, b) => a - b);
+});
+watch(() => job.value?.id, () => { clashed.value = []; });
 const outside = computed(() => leftOut(state.show));
 const fieldLines = (change) => Object.entries(NAMES).flatMap(([key, name]) => {
   const ids = change.filter((c) => !c.what.includes('link') && c.what.includes(key)).map((c) => c.id);
@@ -209,9 +220,13 @@ const label = computed(() => (first.value && incoming.value ? 'Bring in the rig'
 
 function go() {
   const [sent, took, title] = [sends.value, incoming.value, job.value.title];
+  const before = new Set(pairs().map(String));
   sync({
     answers: { ...answers }, send: canSend.value, others: others.value,
-    done: () => say(sent ? `The rig here and in "${title}" are the same now.` : took ? `The rig of "${title}" is here. Undo brings the old one back.` : ''),
+    done: () => {
+      clashed.value = pairs().filter((pair) => !before.has(String(pair)));
+      say(sent ? `The rig here and in "${title}" are the same now.` : took ? `The rig of "${title}" is here. Undo brings the old one back.` : '');
+    },
   });
 }
 const light = computed(() => {
