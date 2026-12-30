@@ -93,9 +93,15 @@ try {
 }
 
 const files = createFiles(options.data, time);
+// Who we are to the lights. The same at every start, see engine/lights/output.h
+let id = files.read('sender-id').trim();
+if (!/^[0-9a-f]{32}$/.test(id)) {
+  id = crypto.randomUUID().replaceAll('-', '');
+  files.save('sender-id', id);
+}
 let quitting = false;
 const lights = createLights(path.join(options.app, process.platform === 'win32' ? 'lights.exe' : 'lights'), [
-  ...(options.times ? ['--times'] : []), ...(options['pretend-midi'] ? ['--pretend-midi'] : []), ...(options['pretend-sound'] ? ['--pretend-sound', options['pretend-sound']] : []),
+  '--id', id, ...(options.times ? ['--times'] : []), ...(options['pretend-midi'] ? ['--pretend-midi'] : []), ...(options['pretend-sound'] ? ['--pretend-sound', options['pretend-sound']] : []),
 ], files, {
   tick: () => host && frame(),
   second: () => host && call('idle', seconds()),

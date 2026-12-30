@@ -4,17 +4,16 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
-#include <random>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #ifdef _WIN32
-#define NOMINMAX
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -22,6 +21,7 @@
 #else
 #include <arpa/inet.h>
 #include <cerrno>
+#include <fcntl.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -147,6 +147,14 @@ static void put16(uint8_t *at, int value) { at[0] = uint8_t(value >> 8); at[1] =
 class Lights
 {
 public:
+    /** `id` says who we are, as 32 hex digits, for receivers that keep sources apart. It stays the same after an accident:
+        another one would leave the old levels standing beside the new ones for 2.5 seconds. */
+    explicit Lights(const std::string &id)
+    {
+        for (size_t i = 0; i < sizeof m_id && i * 2 + 1 < id.size(); i++)
+            m_id[i] = uint8_t(strtol(id.substr(i * 2, 2).c_str(), nullptr, 16));
+    }
+
     void set(const std::string &protocol, const std::string &network, const std::string &target)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -163,6 +171,13 @@ public:
         own.sin_family = AF_INET;
         const int yes = 1;
         m_to = 0;
+        // A network that can't keep up must not hold up the beat. Then it says so, and the next packet is newer anyway
+#ifdef _WIN32
+        u_long now = 1;
+        ioctlsocket(m_socket, FIONBIO, &now);
+#else
+        fcntl(m_socket, F_SETFL, fcntl(m_socket, F_GETFL) | O_NONBLOCK);
+#endif
         if (m_socket == INVALID_SOCKET || inet_pton(AF_INET, network.c_str(), &own.sin_addr) != 1 || bind(m_socket, reinterpret_cast<sockaddr *>(&own), sizeof own) != 0)
             m_why = lastError();
         else if (!target.empty())
@@ -172,7 +187,7 @@ public:
         }
         else if (m_sacn)
         {
-            // Which card, and also to programs on this computer: QLC+ switches that off
+            // On this network, and also to programs on this computer
             setsockopt(m_socket, IPPROTO_IP, IP_MULTICAST_IF, reinterpret_cast<const char *>(&own.sin_addr), sizeof own.sin_addr);
             const unsigned char loop = 1;
 #ifdef _WIN32
@@ -280,23 +295,11 @@ private:
         return out(p, sizeof p, m_to, 6454);
     }
 
-    static const uint8_t *id()
-    {
-        // Who we are, for receivers that keep sources apart. A new one at every start, as a program that was started again counts from 0
-        static uint8_t made[16];
-        std::random_device random;
-        for (uint8_t &b : made)
-            b = uint8_t(random());
-        made[6] = uint8_t((made[6] & 0x0f) | 0x40);
-        made[8] = uint8_t((made[8] & 0x3f) | 0x80);
-        return made;
-    }
-
     std::mutex m_mutex;
     SOCKET m_socket = INVALID_SOCKET;
     bool m_sacn = true;
     uint32_t m_to = 0; // as the network has it, 0 is multicast
-    const uint8_t *m_id = id();
+    uint8_t m_id[16] = {};
     std::map<int, Bytes> m_levels, m_sent;
     std::map<int, uint8_t> m_number;
     std::string m_why;

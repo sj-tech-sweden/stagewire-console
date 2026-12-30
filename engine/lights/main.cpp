@@ -18,7 +18,7 @@
 //         ["sound", number, {...}]     the answer to A
 //         ["ltc", [[h, m, s, f, drop, frames per second, seconds ago], ...]]
 //
-//   lights [--times] [--pretend-midi] [--pretend-sound <file>]
+//   lights [--id <32 hex digits>] [--times] [--pretend-midi] [--pretend-sound <file>]
 //
 // It stops when the input ends, so it never outlives the rules. The levels stay as they are when those are only late.
 
@@ -129,7 +129,7 @@ int main(int argc, char **argv)
 {
     sayWhenItBreaks();
     bool timed = false, pretendMidi = false;
-    std::string pretendSound;
+    std::string pretendSound, id;
     for (int i = 1; i < argc; i++)
     {
         const std::string one = argv[i];
@@ -137,6 +137,8 @@ int main(int argc, char **argv)
         pretendMidi = pretendMidi || one == "--pretend-midi";
         if (one == "--pretend-sound" && i + 1 < argc)
             pretendSound = argv[++i];
+        else if (one == "--id" && i + 1 < argc)
+            id = argv[++i];
     }
 #ifdef _WIN32
     WSADATA wsa;
@@ -149,7 +151,7 @@ int main(int argc, char **argv)
     stayAwake();
 
     Speaker speaker;
-    Lights lights;
+    Lights lights(id);
     Midi midi({[&](const std::string &name, const Midi::Bytes &bytes) { speaker.say(message("midi", name, bytes)); },
                [&](const Midi::Names &names) { speaker.say("[\"ports\"," + json(names) + "]"); },
                [&](const std::string &name, bool open) { speaker.say("[\"opened\"," + json(name) + (open ? ",true]" : ",false]")); },

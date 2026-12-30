@@ -50,6 +50,7 @@ if(APPLE)
     target_link_libraries(lights PRIVATE "-framework Foundation" objc)
 elseif(WIN32)
     target_link_libraries(lights PRIVATE ws2_32 winmm dbghelp)
+    target_compile_definitions(lights PRIVATE NOMINMAX) # else windows.h takes the names min and max
 endif()
 if(NOT MSVC)
     target_compile_options(lights PRIVATE -Wall -Wextra)

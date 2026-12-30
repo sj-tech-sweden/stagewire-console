@@ -37,7 +37,8 @@ const heard = (protocol, universe, dmx) => {
   if (watch && watch[0] === universe && dmx[watch[1] - 1] === watch[2]) { watch[3](); watch = null; }
 };
 const sacn = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-sacn.on('message', (m) => m.length >= 638 && m.toString('latin1', 4, 13) === 'ASC-E1.17' && heard('sacn', m.readUInt16BE(113), m.subarray(126, 638)));
+const sources = new Set(); // who sent it
+sacn.on('message', (m) => m.length >= 638 && m.toString('latin1', 4, 13) === 'ASC-E1.17' && sources.add(m.toString('hex', 22, 38)) && heard('sacn', m.readUInt16BE(113), m.subarray(126, 638)));
 const artnet = dgram.createSocket({ type: 'udp4', reuseAddr: true });
 artnet.on('message', (m) => m.toString('latin1', 0, 7) === 'Art-Net' && m.readUInt16LE(8) === 0x5000 && heard('artnet', m.readUInt16LE(14), m.subarray(18)));
 
@@ -1006,6 +1007,7 @@ const choose = async (page, field, option) => {
   assert.equal(await stopped, 0);
   assert.equal(fs.readFileSync(path.join(data, 'playing.json'), 'utf8'), ''); // nothing goes on by itself the next time
   console.log('PASS  it stops when asked');
+  assert.match([...sources].join(), /^[0-9a-f]{12}4[0-9a-f]{19}$/); // one source all the time, for lights that keep them apart
 })().then(() => 0, (e) => { console.error(e.stack.slice(0, 1500)); return 1; }).then((code) => {
   program?.removeAllListeners('exit');
   program?.kill('SIGKILL');

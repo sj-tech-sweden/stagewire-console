@@ -52,8 +52,8 @@ jobs:
       - run: npm ci && npm install --no-save playwright && npx playwright install chromium
         working-directory: engine/console
       - run: python3 engine/package.py
-      # In the Electron of the app, as people have it
-      - run: echo "ELECTRON=$(node -p "require('./desktop/node_modules/electron')")" >> "$GITHUB_ENV"
+      # In the Electron of the app, as people have it. The first time it also says that it downloads that
+      - run: echo "ELECTRON=$(node -p "require('./desktop/node_modules/electron')" | tail -n 1)" >> "$GITHUB_ENV"
       # A Mac can make up a MIDI controller, so there the console finds one through the system
       - run: node engine/console/test.cjs desktop/console "" engine/build/fake_midi
       - run: npm run dist
@@ -94,7 +94,7 @@ jobs:
         working-directory: engine/console
       - run: python engine/package.py
       - shell: bash
-        run: echo "ELECTRON=$(node -p "require('./desktop/node_modules/electron')")" >> "$GITHUB_ENV"
+        run: echo "ELECTRON=$(node -p "require('./desktop/node_modules/electron')" | tail -n 1)" >> "$GITHUB_ENV"
       - run: node engine/console/test.cjs desktop/console
       - run: npm run dist
         working-directory: desktop
