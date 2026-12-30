@@ -98,6 +98,9 @@ The version in `desktop/package.json` is the one that the app shows, with the co
 
 The release called `try` always has the newest build. Real versions come from release-please: it keeps a pull
 request open with the next number and the changelog, and merging that makes the release with the apps on it.
+The release is marked as a preview until the Windows file is there, so the app doesn't tell people about it too early. The Mac files follow when the Mac
+build is ready. When GitHub had no Mac and cancelled it, run the failed jobs again.
+What people read on the release comes from `.github/release-notes`: write a short `<version>.md` there before you merge. Without one it shows the changelog.
 It reads the commit messages, which start with `feat:` or `fix:`. For its pull request to start the tests it needs
 a secret called `RELEASE_PLEASE_TOKEN`; without one, Actions must be allowed to create pull requests.
 
