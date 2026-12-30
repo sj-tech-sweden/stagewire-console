@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { createEngine } from '../src/engine/engine.js';
 import { emptyShow, readShow } from '../src/engine/show.js';
 import { demoShow } from '../src/engine/demo.js';
-import { hasChanges, isEmpty, isNothing, planRig, questions, sentOf, settle } from '../src/engine/sync.js';
+import { hasChanges, isEmpty, isNothing, leftOut, planRig, questions, sentOf, settle } from '../src/engine/sync.js';
 import { changesFor, rigFrom, withIds } from '../src/stagewire.js';
 
 const layout = (...attributes) => ({ channels: attributes.map((attribute, i) => ({ offset: i + 1, attribute })) });
+const TEN = { id: 'par10', name: '10ch', footprint: 10, visual: layout('dimmer', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'zoom', 'pan', 'tilt') };
 const job = () => ({
   job: { id: 'job1', title: 'Gala', stage_width_cm: 1000, stage_height_cm: 600, venue_stage_deck_height_cm: 100 },
   types: [{ id: 'par', name: 'My par', manufacturer: 'Acme', modes: [{ id: 'par4', name: '4ch', footprint: 4, visual: layout('dimmer', 'red', 'green', 'blue') }] }],
@@ -107,6 +108,47 @@ test('what is changed here goes to StageWire, and only that', () => {
   s.sync();
   assert.equal(s.node('f2').attributes.dmx_address, null);
   s.same();
+});
+
+test('a mode with too many channels for the end of the universe leaves the fixture without an address, and says so', () => {
+  const s = setup();
+  s.node('f1').attributes.dmx_address = 505;
+  s.sync();
+  assert.deepEqual([s.get('Par 1').address, leftOut(s.show())], [505, []]);
+  s.raw.types[0].modes.push(TEN);
+  // only the type changes there
+  s.node('f1').attributes.fixture_mode_id = 'par10';
+  s.node('f2').attributes.fixture_mode_id = 'par10';
+  s.sync();
+  assert.deepEqual(['Par 1', 'Par 2'].map((name) => [s.get(name).address, s.show().types.find((t) => t.id === s.get(name).type).mode]), [[null, '10ch'], [5, '10ch']]);
+  assert.deepEqual(leftOut(s.show()).map((f) => [f.id, f.sw.was.address]), [[1, '1.505']]);
+  s.same(); // StageWire keeps its address
+  // another address goes there
+  s.run('patchAddress', { ids: [1], universe: 2, address: 1 });
+  assert.deepEqual(leftOut(s.show()), []);
+  s.sync();
+  assert.equal(s.node('f1').attributes.universe, 2);
+  s.same();
+  // one that is taken off its address here on purpose is not left out
+  s.run('patchAddress', { ids: [1], address: null });
+  assert.deepEqual(leftOut(s.show()), []);
+});
+
+test('the end of the universe counts for the type and the address that were chosen, wherever they came from', () => {
+  const s = setup();
+  const big = { maker: 'Own', model: 'Big', mode: '', own: true, channels: Array.from({ length: 10 }, (_, i) => [`c${i}`, i ? '' : 'dim']) };
+  s.run('patchType', { ids: [1], type: big });
+  s.node('f1').attributes.dmx_address = 505;
+  s.sync({ send: false });
+  assert.deepEqual([s.get('Par 1').address, leftOut(s.show()).map((f) => f.id)], [null, [1]], 'the type from here, the address from there');
+  // an address that was changed here and not sent
+  const t = setup();
+  t.raw.types[0].modes.push(TEN);
+  t.run('patchAddress', { ids: [1], universe: 1, address: 505 });
+  t.node('f1').attributes.fixture_mode_id = 'par10';
+  t.sync({ send: false });
+  assert.deepEqual([t.get('Par 1').address, leftOut(t.show()).map((f) => f.id)], [null, [1]]);
+  assert.ok(!hasChanges(t.plan()), 'StageWire keeps the address it has');
 });
 
 test('new fixtures and trusses go there, with what they hang on and what their channels do', () => {
