@@ -24,12 +24,24 @@ export function rgbOf(colour) {
   return two ? one.map((c, i) => Math.round((c + two[i]) / 2)) : one;
 }
 
+// Works something out once for each thing it is asked about. Not with a WeakMap: Qt's JavaScript crashes when it looks
+// in one after a key has been cleaned away. So it forgets everything now and then instead.
+const MOST = 200;
+export function remembered(find) {
+  const known = new Map();
+  return (thing) => {
+    if (!known.has(thing)) {
+      if (known.size >= MOST) known.clear();
+      known.set(thing, find(thing));
+    }
+    return known.get(thing);
+  };
+}
+
 // What the console has to know about a list of channels, the same for every frame:
 // { mixes, wheel, focus, prism, extras, rest, seen }. The first four are places in the list, extras are the
 // places of x1, x2 and on, and rest is where values stay that nobody has touched.
-const known = new WeakMap();
-export function about(channels) {
-  if (known.has(channels)) return known.get(channels);
+export const about = remembered((channels) => {
   const all = (roles) => roles.every((role) => channels.some(([, r]) => r === role));
   const first = (role) => channels.findIndex(([, r]) => r === role);
   const coloured = ([, role, how]) => role === 'wheel' && rangesOf(how).some((r) => r[3]);
@@ -50,10 +62,8 @@ export function about(channels) {
   rests('prism', restOf(at(place.prism)));
   if (restOf(at(place.focus))) rest.focus = Math.round(restOf(at(place.focus)) / 0.255) / 10;
   extras.forEach((i, x) => rests(`x${x + 1}`, channels[i][1] === 'gobo' ? at(i)?.[0] ?? 0 : restOf(at(i))));
-  const found = { mixes, ...place, extras, rest, slots: coloured(channels[place.wheel] ?? ['', '']) };
-  known.set(channels, found);
-  return found;
-}
+  return { mixes, ...place, extras, rest, slots: coloured(channels[place.wheel] ?? ['', '']) };
+});
 
 // The channel that a value of the console turns: [name, role, how]
 export function channelOf(channels, attr) {

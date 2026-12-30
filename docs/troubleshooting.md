@@ -11,6 +11,7 @@ Go down this list. The first ones are the most common.
    [choose how to send](patch.md#send-dmx). If it says **Lights: problem**, tap it to read what is wrong.
 2. **Is anything on in the console?** The stage shows levels. If they are 0, look at the grand master, blackout and the executor.
 3. **Is it the right network?** Choose the network of the DMX node in the same window. Wi-Fi and cable are separate choices.
+   When the computer gets another address on the same network, the console goes on by itself.
 4. **Is it the right universe?** Universe 1 in the patch is **Art-Net universe 0**.
 5. **Does multicast get through?** Type the address of the node under **Only to this address** and try again.
 6. **Does the computer allow it?**
@@ -51,7 +52,8 @@ These come from Apple's documents and other people's reports. The console itself
 
 **The computer won't open it.** It is not signed yet. See [Install it](getting-started.md#1-install-it).
 
-**"The lighting engine did not start".** Another program may use port 7790. The message says where the log is.
+**"The lighting engine did not start".** The console waits up to a minute and a half for it, because a virus scanner can make the first start slow. Open the
+console again. If that does not help, another program may use port 7790. The message says where the log is.
 
 **"Show not saved" at the top.** The disk is full, or the console may not write there. Tap the message and save to a file at once.
 

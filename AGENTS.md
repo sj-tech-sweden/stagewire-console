@@ -53,6 +53,8 @@
   part of `engine/console/test.cjs` shows it at once, so run that when Qt is updated.
 - **Names that keep coming and going** in the rules belong in a `Map`, not in an object with `delete`, as `moves` and `clocks` in `engine.js`. Qt's
   JavaScript up to 6.11.2 mixes such an object up and then crashes. Plain numbers as names, as in `state.running`, are fine.
+- **No `WeakMap` or `WeakSet`** in the rules. Qt's JavaScript, 6.4 to 6.12 at least, crashes when it looks in one after a key has been cleaned
+  away. Use `remembered()` in `channels.js`.
 - **Several windows** on one computer are separate pages (`app/src/windows.js`), numbered by `#window=2`. What only the screen knows and
   every window needs, such as `armed`, goes through `share()`. The app opens and remembers them (`desktop/main.cjs`).
 - **Executors** 1 to 16 have a fader; from 101 on they are one button (`isKey` in `desk.js`).

@@ -1,6 +1,7 @@
 name: Release Please
 # Keeps a pull request open with the next version and what is new in it. Merging that one makes the release,
-# and the Engine workflow then puts the Mac and Windows apps on it.
+# and the Engine workflow then puts the Mac and Windows apps on it (.github/publish.sh).
+# What people read on the release is in .github/release-notes: <version>.md if there is one, and how to install it.
 on:
   push:
     branches: [main]
@@ -14,8 +15,28 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: googleapis/release-please-action@v5
+        id: made
         with:
           # With GitHub's own token the pull request would not start the tests
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      - if: steps.made.outputs.release_created
+        uses: actions/checkout@v7
+      # Without files it is only a preview. The Engine workflow makes it the latest release.
+      - if: steps.made.outputs.release_created
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.made.outputs.tag_name }}
+          VERSION: ${{ steps.made.outputs.version }}
+          CHANGES: ${{ steps.made.outputs.body }}
+        run: |
+          news=".github/release-notes/$VERSION.md"
+          {
+            if [ -f "$news" ]; then cat "$news"; else printf '%s\n' "$CHANGES"; fi
+            echo
+            cat .github/release-notes/install.md
+            echo
+            echo "[Every change](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md)"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --prerelease --notes-file "$RUNNER_TEMP/notes.md"

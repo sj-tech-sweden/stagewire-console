@@ -10,8 +10,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer push takes the place of a build. Not of the build of a release: that one has a group of its own.
 concurrency:
-  group: engine-${{ github.ref }}
+  group: "engine-${{ github.ref }}${{ github.ref == 'refs/heads/main' && (contains(github.event.head_commit.message, 'release-please--') || startsWith(github.event.head_commit.message, 'chore(main): release')) && github.sha || '' }}"
   cancel-in-progress: true
 env:
   QT_VERSION: "6.10.2" # the version QLC+ builds its own releases with
@@ -135,10 +136,11 @@ jobs:
           path: desktop/out/StageWire-Console-*.exe
           if-no-files-found: error
 
-  # The latest version to try, on the repository's Releases page. Only when everything above passed, and
+  # The latest version to try, on the repository's Releases page. Only when the tests passed, and
   # not from Renovate's pull requests, because those would take the place of newer work.
+  # Windows does not wait for the Mac, because GitHub does not always have one: the Mac files come after it.
   download:
-    needs: [linux, mac, windows]
+    needs: [linux, windows]
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'renovate/'))
     runs-on: ubuntu-26.04
     permissions:
@@ -147,20 +149,21 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with:
-          pattern: "@(mac|windows)"
-          merge-multiple: true
-      - run: |
-          gh release delete try --cleanup-tag --yes || true
-          gh release create try --prerelease --target "$BUILT" --title "StageWire Console to try" --notes "Built from $BUILT. Not tried on real lights yet: try it on one fixture first.
+        with: { name: windows }
+      - run: .github/publish.sh *.exe
 
-          - **Mac:** arm64 is for Apple's own chips (M1 and later), x64 for Intel. Open the .dmg and drag the app to Applications. The first time, macOS stops it, because it is not signed: go to System Settings, Privacy & Security, and choose Open Anyway. Allow it on the local network when asked.
-          - **Windows:** run the .exe. If Windows warns, choose More info, then Run anyway. Allow it through the firewall when asked." *.dmg *.exe
-      # When this commit is a release (release-please.yml), the apps go there too
-      - if: github.ref == 'refs/heads/main'
-        run: |
-          tag=$(gh release view --json tagName --jq .tagName || true)
-          if [ -n "$tag" ] && [ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$BUILT" ]; then
-            gh release upload "$tag" *.dmg *.exe --clobber
-          fi
+  download-mac:
+    needs: [download, mac]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: mac }
+      - run: .github/publish.sh *.dmg

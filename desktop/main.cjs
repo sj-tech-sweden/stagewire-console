@@ -62,17 +62,35 @@ async function watchEngine() {
   startEngine();
 }
 
+// Something to look at while a slow computer starts the engine
+function showStarting() {
+  const window = new BrowserWindow({ width: 420, height: 160, frame: false, resizable: false, backgroundColor: '#0d1418', title: 'StageWire Console', webPreferences: { sandbox: true } });
+  const text = '<body style="margin:0;height:100vh;display:grid;place-content:center;text-align:center;font:16px system-ui;color:#e6edf0">Starting the lighting engine…<br><small style="opacity:.7">The first time can take a minute.</small>';
+  window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(text)}`);
+  return window;
+}
+
 async function open() {
   if (await answers()) watchEngine();
   else startEngine();
-  for (let i = 0; i < 100 && !(await answers()); i++) await wait(100);
-  if (!(await answers())) {
+  // The first start can take long, when a virus scanner looks at everything. Not when the engine keeps stopping.
+  const began = Date.now();
+  let starting;
+  let there;
+  while (!(there = await answers()) && failures < 5 && Date.now() - began < 90000) {
+    if (!starting && Date.now() - began > 3000) starting = showStarting();
+    await wait(100);
+  }
+  if (quitting) return;
+  if (!there) {
+    if (starting && !starting.isDestroyed()) starting.destroy();
     dialog.showErrorBox('The lighting engine did not start', `Something else may be using port ${PORT}. There is more in ${path.join(app.getPath('userData'), 'engine.log')}`);
     return app.exit(1);
   }
   session.defaultSession.setPermissionRequestHandler((_, permission, done) => done(permission === 'fullscreen'));
   const saved = savedWindows();
   for (const one of saved.length ? saved : [{ no: 1 }]) openWindow(one.no, one);
+  if (starting) [...windows.values()][0].once('show', () => { if (!starting.isDestroyed()) starting.destroy(); });
   for (const what of ['display-removed', 'display-metrics-changed']) screen.on(what, () => setTimeout(bringBack, 500));
 }
 
