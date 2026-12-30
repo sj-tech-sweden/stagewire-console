@@ -763,10 +763,13 @@ const choose = async (page, field, option) => {
   assert.deepEqual(problems, []);
 
   // A show with something in it that this version doesn't know: the lights stay as they are, and it says so
-  const restarted = async () => {
+  const crash = () => {
     program.removeAllListeners('exit');
     program.kill('SIGKILL');
-    await wait(300);
+    return wait(300);
+  };
+  const restarted = async () => {
+    await crash();
     await start();
     return open();
   };
@@ -891,6 +894,25 @@ const choose = async (page, field, option) => {
     };
   });
   console.log('PASS  it goes on when a fixture gets another type again and again');
+
+  // The network that was chosen has another address than the last time, as at another venue: it is found by its name
+  const [[card, [{ address: itsOwn }]]] = Object.entries(os.networkInterfaces()).map(([name, all]) => [name, all.filter((a) => a.family === 'IPv4' && !a.internal)]).filter(([, all]) => all.length);
+  const lightsFile = path.join(data, 'lights.json');
+  fs.writeFileSync(lightsFile, JSON.stringify({ protocol: 'sacn', network: '192.0.2.10', networkName: card, target: itsOwn }));
+  levels.sacn = {};
+  const elsewhere = await restarted();
+  await until(() => !!levels.sacn[1], true);
+  await elsewhere.getByRole('button', { name: /sACN, \d/ }).click();
+  await elsewhere.locator('.q-dialog').getByText(`${card}, ${itsOwn}`).waitFor();
+  fs.writeFileSync(lightsFile, JSON.stringify({ protocol: 'sacn', network: '192.0.2.10', networkName: 'Gone', target: '127.0.0.1' }));
+  await crash();
+  await start();
+  const lost = new WebSocket(`ws://127.0.0.1:${PORT}/`, { headers: { origin: `http://127.0.0.1:${PORT}` } });
+  let said;
+  lost.onmessage = ({ data: text }) => { const message = JSON.parse(text); if (message.type === 'lights') said = message.problem; };
+  await until(() => said, 'The network Gone, 192.0.2.10 is not there');
+  lost.close();
+  console.log('PASS  the lights go on when the network has another address');
   await browser.close();
 
   // It only stops for our own app

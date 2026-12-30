@@ -298,10 +298,15 @@ public:
 
     void set(const QJsonObject &wanted)
     {
-        m_set = wanted;
-        m_saver->save(m_file, QJsonDocument(wanted).toJson());
         QMutexLocker locker(&m_mutex);
+        const QJsonObject before = m_set;
+        m_set = wanted;
+        // reopen() finds the name of the network. One that is not there now keeps the name it had.
+        const QJsonValue network = wanted["network"];
+        if (!wanted.contains("networkName") && (network == before["network"] || network.toString() == m_using))
+            m_set["networkName"] = before["networkName"];
         reopen();
+        save();
     }
 
     QJsonObject status()
@@ -312,6 +317,8 @@ public:
         if (there != m_addresses)
             reopen();
         QJsonObject out = m_set;
+        if (!m_using.isEmpty())
+            out["network"] = m_using;
         out["networks"] = m_networks;
         out["problem"] = m_problem.isEmpty() && m_stuckSince && seconds() - m_stuckSince > 1 ? stuck() : m_problem;
         out["universes"] = int(m_patches.size());
@@ -336,6 +343,35 @@ private:
         const QString hint = "Check the cable, the network and the address.";
 #endif
         return QString("Nothing gets out to the lights (%1). %2").arg(m_why, hint);
+    }
+
+    void save()
+    {
+        m_saver->save(m_file, QJsonDocument(m_set).toJson());
+    }
+
+    // The address to send from. The one that was chosen, or else what the network with the same name has now: another
+    // router gives the computer another address. One that Windows and Mac make up without a router (169.254) comes last.
+    QString findNetwork()
+    {
+        const QString address = m_set["network"].toString(), name = m_set["networkName"].toString();
+        QString found;
+        for (const QJsonValue &one : m_networks)
+        {
+            const QString its = one["address"].toString();
+            if (its == address)
+            {
+                if (one["name"].toString() != name)
+                {
+                    m_set["networkName"] = one["name"];
+                    save();
+                }
+                return address;
+            }
+            if (!name.isEmpty() && one["name"].toString() == name && (found.isEmpty() || found.startsWith("169.254.")))
+                found = its;
+        }
+        return found;
     }
 
     static QStringList addresses()
@@ -368,14 +404,16 @@ private:
                 if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol && card.flags().testFlag(QNetworkInterface::IsUp))
                     m_networks.append(QJsonObject{{"address", entry.ip().toString()}, {"name", card.humanReadableName()}});
 
-        const QString protocol = m_set["protocol"].toString(), network = m_set["network"].toString(), target = m_set["target"].toString();
+        const QString protocol = m_set["protocol"].toString(), target = m_set["target"].toString(), network = findNetwork();
+        m_using = network;
         if (protocol != "sacn" && protocol != "artnet")
             return;
         QLCIOPlugin *plugin = m_plugins->plugin(protocol == "sacn" ? "E1.31" : "ArtNet");
         const int line = plugin && m_addresses.contains(network) ? plugin->outputs().indexOf(network) : -1;
         if (line < 0)
         {
-            m_problem = plugin ? QString("The network %1 is not there").arg(network) : QString("The output plugin is missing");
+            const QString chosen = m_set["network"].toString(), name = m_set["networkName"].toString();
+            m_problem = plugin ? QString("The network %1 is not there").arg(name.isEmpty() ? chosen : name + ", " + chosen) : QString("The output plugin is missing");
             return;
         }
         for (int universe : m_levels.keys())
@@ -447,6 +485,7 @@ private:
     QString m_file;
     Saver *m_saver;
     QJsonObject m_set;
+    QString m_using; // the address of the network that is used now, empty when it is not there
     QMutex m_mutex;
     QMap<int, QByteArray> m_levels, m_sent;
     std::map<int, std::unique_ptr<OutputPatch>> m_patches;
