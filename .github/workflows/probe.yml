@@ -7,7 +7,10 @@ permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix: { on: [macos-26, macos-15] }
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
