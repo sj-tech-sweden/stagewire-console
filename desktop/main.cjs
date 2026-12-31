@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const PORT = 7790;
+const NAME = app.getName();
+const beside = require('./package.json').beside ? require('./beside.cjs') : null; // only in a test version
 const address = `http://127.0.0.1:${PORT}/`;
 // `npm start` runs what engine/package.py made for this computer, an installed app has it inside
 const parts = app.isPackaged ? path.join(process.resourcesPath, 'console') : path.join(__dirname, 'console');
@@ -40,7 +42,7 @@ function startEngine() {
   delete env.NODE_OPTIONS; // made for something else on this computer
   engine = spawn(process.execPath, [path.join(parts, 'main.mjs'), '--port', PORT, '--app', parts, '--data', path.join(data, 'show')], { detached: true, stdio: ['ignore', log, log], windowsHide: true, env });
   engine.unref();
-  note(`StageWire Console ${app.getVersion()} on ${process.platform} ${process.getSystemVersion()} started its engine, process ${engine.pid}`);
+  note(`${NAME} ${app.getVersion()} on ${process.platform} ${process.getSystemVersion()} started its engine, process ${engine.pid}`);
   engine.once('error', (error) => { failures = 9; console.error(error); });
   engine.once('exit', (code, signal) => {
     note(`The engine stopped with ${signal ?? `code ${code}`}${quitting ? ', because the app was closed' : ''}`);
@@ -63,13 +65,14 @@ async function watchEngine() {
 
 // Something to look at while a slow computer starts the engine
 function showStarting() {
-  const window = new BrowserWindow({ width: 420, height: 160, frame: false, resizable: false, backgroundColor: '#0d1418', title: 'StageWire Console', webPreferences: { sandbox: true } });
+  const window = new BrowserWindow({ width: 420, height: 160, frame: false, resizable: false, backgroundColor: '#0d1418', title: NAME, webPreferences: { sandbox: true } });
   const text = '<body style="margin:0;height:100vh;display:grid;place-content:center;text-align:center;font:16px system-ui;color:#e6edf0">Starting the lighting engine…<br><small style="opacity:.7">The first time can take a minute.</small>';
   window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(text)}`);
   return window;
 }
 
 async function open() {
+  if (beside && !(await beside.prepare(address, parts))) return app.exit(0);
   if (await answers()) watchEngine();
   else startEngine();
   // The first start can take long, when a virus scanner looks at everything. Not when the engine keeps stopping.
@@ -135,7 +138,7 @@ function openAnother() {
 function openWindow(no, { bounds, maximized, full }) {
   const place = bounds && (reachable(bounds) ? bounds : onFirstScreen(bounds));
   const window = new BrowserWindow({
-    width: 1440, height: 900, ...place, minWidth: 380, minHeight: 600, backgroundColor: '#0d1418', title: 'StageWire Console', show: false,
+    width: 1440, height: 900, ...place, minWidth: 380, minHeight: 600, backgroundColor: '#0d1418', title: NAME, show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   windows.set(no, window);
@@ -146,6 +149,7 @@ function openWindow(no, { bounds, maximized, full }) {
     for (const what of ['move', 'resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) window.on(what, saveSoon);
     saveSoon();
   });
+  if (beside) window.on('page-title-updated', (event, title) => { event.preventDefault(); window.setTitle(title.replace('StageWire Console', NAME)); });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(`${address}#window=`)) openAnother();
     else if (/^https?:\/\//.test(url)) shell.openExternal(url);
@@ -177,7 +181,7 @@ async function askToQuit() {
   asking = false;
   if (quitting) return;
   const choice = dialog.showMessageBoxSync(ours(), {
-    type: 'question', message: 'Quit StageWire Console?', detail: `It stops sending to the lights. ${lost ? "The show can't be saved, so the last changes will be gone. Cancel, and keep it with Save to a file." : 'The show is saved.'}`, buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1,
+    type: 'question', message: `Quit ${NAME}?`, detail: `It stops sending to the lights. ${lost ? "The show can't be saved, so the last changes will be gone. Cancel, and keep it with Save to a file." : 'The show is saved.'}`, buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1,
   });
   if (choice === 0) quit();
 }

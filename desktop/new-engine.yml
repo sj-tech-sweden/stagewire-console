@@ -1,0 +1,10 @@
+# The test version with the new engine, that stands beside the released app: see beside.cjs. Goes away with the test.
+extends: ./electron-builder.yml
+appId: se.sj-tech.stagewire-console.new-engine
+productName: StageWire New Engine
+artifactName: StageWire-New-Engine-TEST-${os}-${arch}.${ext}
+files: [main.cjs, beside.cjs, package.json]
+extraMetadata: { name: stagewire-new-engine, productName: StageWire New Engine, beside: true }
+win:
+  icon: build/icon-new-engine.png
+  target: [{ target: nsis, arch: [x64] }]

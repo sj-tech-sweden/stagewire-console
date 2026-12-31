@@ -1,0 +1,53 @@
+name: New engine to test
+# A Windows app with the new engine, to install beside the released one. Publishes nothing. Goes away with the test.
+on:
+  push:
+    branches: [claude/project-thread-vca2nx]
+    paths: [desktop/**, .github/workflows/new-engine.yml]
+permissions:
+  contents: read
+env:
+  BUILT: ${{ github.sha }}
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: python engine/build.py
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci && npm run build
+        working-directory: app
+      - run: npm ci
+        working-directory: desktop
+      - run: npm ci && npm install --no-save playwright && npx playwright install chromium
+        working-directory: engine/console
+      - run: python engine/package.py
+      - run: node desktop/mark-page.cjs
+      - run: npx electron-builder --publish never --config new-engine.yml
+        working-directory: desktop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: new-engine
+          path: desktop/out/StageWire-New-Engine-*.exe
+          if-no-files-found: error
+      - shell: pwsh
+        run: |
+          Start-Process (Get-ChildItem desktop/out/StageWire-New-Engine-*.exe).FullName /S -Wait
+          $new = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "StageWire New Engine.exe" | Select-Object -First 1
+          node desktop/test.cjs $new.FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh release download try --pattern "*.exe" --dir released
+          Start-Process (Get-ChildItem released/*.exe).FullName /S -Wait
+          $old = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter "StageWire Console.exe" | Select-Object -First 1
+          Get-ChildItem "$env:LOCALAPPDATA/Programs" -Directory
+          if (-not (Test-Path $new.FullName)) { echo "the released app took the place of the test version"; exit 1 }
+          node desktop/test-beside.cjs $old.FullName $new.FullName beside.png
+          exit $LASTEXITCODE
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: new-engine picture, path: beside.png, if-no-files-found: ignore }
