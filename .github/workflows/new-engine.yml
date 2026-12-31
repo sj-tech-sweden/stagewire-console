@@ -3,7 +3,7 @@ name: New engine to test
 on:
   push:
     branches: [claude/project-thread-vca2nx]
-    paths: [desktop/**, .github/workflows/new-engine.yml]
+    paths: [desktop/**, engine/**, app/**, .github/workflows/new-engine.yml]
 permissions:
   contents: read
 env:
