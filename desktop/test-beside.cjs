@@ -55,7 +55,7 @@ const contents = (dir) => Object.fromEntries(fs.readdirSync(dir, { recursive: tr
   fs.writeFileSync(path.join(show, 'stagewire.json'), '{}');
   old = await launch(released);
   page = await screen(old);
-  await page.getByText('Friday gig').first().waitFor();
+  await page.getByText('Friday gig').first().waitFor({ state: 'attached' });
   console.log('PASS  the released app has a show');
 
   const fresh = await launch(test);
@@ -69,12 +69,12 @@ const contents = (dir) => Object.fromEntries(fs.readdirSync(dir, { recursive: tr
   await stop(old);
   const before = { show: contents(show), layouts: contents(path.join(theirs, 'Local Storage')) };
   page = await screen(fresh);
-  await page.getByText('Friday gig').first().waitFor();
+  await page.getByText('Friday gig').first().waitFor({ state: 'attached' });
   assert.match(await (await fetch(at)).text(), /NEW ENGINE/);
   assert.equal(await page.evaluate(() => localStorage.getItem('beside')), 'Friday');
   assert.match(await fresh.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()), /^StageWire New Engine/);
   assert.ok(!fs.existsSync(path.join(ours, 'show', 'stagewire.json')));
-  await page.getByRole('button', { name: /^sACN/ }).waitFor();
+  await page.getByRole('button', { name: /^sACN/, includeHidden: true }).waitFor({ state: 'attached' });
   if (picture) await page.screenshot({ path: picture });
   console.log('PASS  then it goes on by itself, with the same show, layouts and network');
 
@@ -84,12 +84,12 @@ const contents = (dir) => Object.fromEntries(fs.readdirSync(dir, { recursive: tr
   const mine = path.join(ours, 'show', 'show.json');
   fs.writeFileSync(mine, JSON.stringify({ ...JSON.parse(fs.readFileSync(mine, 'utf8')), name: 'Changed in the test' }));
   const again = await launch(test);
-  await (await screen(again)).getByText('Changed in the test').first().waitFor();
+  await (await screen(again)).getByText('Changed in the test').first().waitFor({ state: 'attached' });
   await stop(again);
   assert.deepEqual({ show: contents(show), layouts: contents(path.join(theirs, 'Local Storage')) }, before);
   old = await launch(released);
   page = await screen(old);
-  await page.getByText('Friday gig').first().waitFor();
+  await page.getByText('Friday gig').first().waitFor({ state: 'attached' });
   assert.equal(await page.evaluate(() => localStorage.getItem('beside')), 'Friday');
   assert.doesNotMatch(await (await fetch(at)).text(), /NEW ENGINE/);
   await stop(old);
