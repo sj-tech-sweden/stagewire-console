@@ -64,6 +64,20 @@ test('a controller that takes a while to open is not called busy, and works when
   assert.deepEqual(sent[0], [192, 0]);
 });
 
+test('a controller that is switched off while it opens is let go of', () => {
+  const asked = [];
+  const host = createHost({ send() {}, save() {}, saveMidi() {}, lights: () => '{}', midiPorts: () => JSON.stringify([TOUCH]), midiOpen: (name, on) => { asked.push(on); return on ? undefined : true; }, midiSend() {} }, '', 10);
+  host.opened(1);
+  host.idle(11);
+  const set = (on) => host.message(1, JSON.stringify({ type: 'midi', set: { name: TOUCH, on } }), 11.1);
+  set(false);
+  assert.deepEqual(asked, [true, false]);
+  set(false);
+  assert.deepEqual(asked, [true, false]); // once
+  set(true);
+  assert.deepEqual(asked, [true, false, true]);
+});
+
 test('a fader moves its executor on every screen, and the motor leaves the hand alone', () => {
   const { state, play, after, said, told, run } = setup();
   said();

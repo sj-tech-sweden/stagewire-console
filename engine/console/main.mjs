@@ -112,7 +112,8 @@ const lights = createLights(path.join(options.app, process.platform === 'win32' 
     if (quitting) return;
     // Without it there is no light. The app starts everything again, and what played goes on
     console.error(`the lights program stopped with ${why}`);
-    process.exit(4);
+    // What is being written still gets its moment
+    Promise.race([files.done(), new Promise((done) => setTimeout(done, 500))]).then(() => process.exit(4));
   },
 });
 const web = createWeb((...answer) => call('web', ...answer, seconds()), (what, text) => call('socket', what, text, seconds()));

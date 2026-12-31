@@ -516,6 +516,21 @@ const choose = async (page, field, option) => {
   await until(() => !!levels.artnet[2], true).catch(async () => {
     throw new Error(`no Art-Net on ${JSON.stringify(cards)}: ${await again.locator('.q-dialog').innerText()}`);
   });
+  // Levels that stand still go out ten times a second only, and what goes wrong is still said all the time
+  await again.getByRole('combobox', { name: 'Network' }).click();
+  await again.locator('.q-menu .q-item', { hasText: 'This computer only' }).click();
+  const only = again.getByLabel('Only to this address');
+  await only.fill('192.0.2.1');
+  await only.press('Tab');
+  await again.getByText(/^Nothing gets out to the lights \(.+\)/).waitFor();
+  for (let i = 0; i < 40; i++) {
+    assert.equal(await again.getByText(/^Nothing gets out to the lights \(.+\)/).count(), 1);
+    await wait(100);
+  }
+  await only.fill('');
+  await only.press('Tab');
+  await again.getByRole('combobox', { name: 'Network' }).click();
+  await again.locator('.q-menu .q-item', { hasText: cards[0].address }).click();
   await again.getByRole('button', { name: 'Close' }).click();
   await again.locator('.q-dialog').waitFor({ state: 'detached' }); // it gives the focus back when it is gone
   await type(again, '101 at full');

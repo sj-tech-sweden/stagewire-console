@@ -41,8 +41,9 @@ export function createMidi(io, saved, { engine, run, tell, clock = { wanted: () 
   function open(d, now) {
     const on = d.set.on || clock.wanted() === d.name;
     if (!on) d.busy = false;
-    if (d.open === on) return;
+    if (d.open === on && !(d.asked && !on)) return;
     const done = io.midiOpen(d.name, on);
+    d.asked = on && done === undefined; // on its way, so switching it off has to be told
     d.busy = on && done === false; // tried again every second
     d.open = on && !!done;
     if (!d.open) {

@@ -53,6 +53,9 @@ export function createFiles(folder, time) {
     /** Whether the last try to write this file failed */
     failed: (name) => failed.has(name),
     list(name) { try { return fs.readdirSync(at(name)).filter((file) => file.endsWith('.json')).sort(); } catch { return []; } },
-    remove(name) { waiting.delete(name); fs.rmSync(at(name), { force: true }); },
+    remove(name) {
+      waiting.delete(name);
+      try { fs.rmSync(at(name), { force: true }); } catch (e) { console.error(`could not remove ${at(name)}: ${e.message}`); } // Windows, when something reads it
+    },
   };
 }

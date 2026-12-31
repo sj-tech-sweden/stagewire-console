@@ -1,6 +1,7 @@
 // Writes what the lights program says as JSON. It never has to read any.
 #pragma once
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -10,7 +11,7 @@ inline std::string json(double value)
 {
     // A comma in some languages, but this program never sets one
     char text[40];
-    snprintf(text, sizeof text, "%.6f", value);
+    snprintf(text, sizeof text, "%.6f", std::isfinite(value) ? value : 0); // JSON has no word for anything else
     return text;
 }
 inline std::string json(const std::string &value)

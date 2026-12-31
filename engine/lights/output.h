@@ -226,15 +226,18 @@ public:
         if (m_socket == INVALID_SOCKET || m_levels.empty())
             return;
         std::string why;
+        bool tried = false;
         for (const auto &[universe, levels] : m_levels)
         {
             if (!m_sacn && !repeat && m_sent[universe] == levels)
                 continue;
+            tried = true;
             if (!(m_sacn ? sacn(universe, levels) : artnet(universe, levels)))
                 why = lastError();
             m_sent[universe] = levels;
         }
-        m_why = why;
+        if (tried) // Art-Net that stands still sends nothing most times, and that says nothing about the network
+            m_why = why;
         m_count++;
     }
 
