@@ -881,6 +881,23 @@ const choose = async (page, field, option) => {
     assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'show.before.json'), 'utf8')).name, 'Friday');
   }
   console.log('PASS  a damaged show makes place for the one of the start before');
+  // Settings of the lights that make no sense are as if there were none, from a file and from a screen
+  const settings = path.join(data, 'lights.json');
+  const right = fs.readFileSync(settings, 'utf8');
+  fs.writeFileSync(settings, 'null');
+  const unset = await restarted();
+  await unset.getByText('Lights off').waitFor();
+  await unset.evaluate((at) => new Promise((done) => {
+    const socket = new WebSocket(at);
+    socket.onopen = () => { socket.send('{"type":"lights","set":null}'); socket.send('{"type":"again"}'); };
+    socket.onmessage = ({ data }) => { if (JSON.parse(data).type === 'lights' && !JSON.parse(data).protocol) { socket.close(); done(); } };
+  }), `ws://127.0.0.1:${PORT}/`);
+  await wait(300);
+  assert.equal(await unset.getByText('Lights off').count(), 1);
+  await crash();
+  fs.writeFileSync(settings, right);
+  await start();
+  console.log('PASS  damaged settings of the lights do not stop it');
   // When the show can't be written it says so, and it is saved as soon as that works again
   fs.writeFileSync(showFile, JSON.stringify(good));
   const full = await restarted();

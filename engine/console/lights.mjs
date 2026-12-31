@@ -30,8 +30,10 @@ export function createLights(program, args, files, hears) {
   const tellLines = (kind, ...lines) => tell(kind, lines.map(line).join('\n'));
 
   // ── The DMX ──
+  // Settings from a damaged file or another device can be anything
+  const settings = (found) => (found && typeof found === 'object' && !Array.isArray(found) ? found : {});
   let set = {};
-  try { set = JSON.parse(files.read('lights.json') || '{}'); } catch { /* as if it was never set */ }
+  try { set = settings(JSON.parse(files.read('lights.json') || '{}')); } catch { /* as if it was never set */ }
   let all = networks();
   let using = ''; // the address of the network that is used now, empty when it is not there
   let problem = '';
@@ -121,7 +123,7 @@ export function createLights(program, args, files, hears) {
     },
     set(next) {
       const { network, networkName } = set;
-      set = next;
+      set = settings(next);
       // One that is not there now keeps the name it had
       if (!('networkName' in set) && networkName && (set.network === network || set.network === using)) set.networkName = networkName;
       open();
