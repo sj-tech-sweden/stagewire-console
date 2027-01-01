@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 QLC_REPO = "https://github.com/mcallegari/qlcplus"
-QLC_COMMIT = "0f5f612ac4554ba28796cd5d00d43af1b0288d2d"
+QLC_COMMIT = "20e54a5145d404cf7f98718255ba75ab2b681367"
 RTMIDI_REPO = "https://github.com/thestk/rtmidi"
 MINIAUDIO_REPO = "https://github.com/mackron/miniaudio"
 MINIAUDIO_COMMIT = "877ea4a7c2601c7b0f2a44e83dfac42e6470fea6"  # 0.11.26
